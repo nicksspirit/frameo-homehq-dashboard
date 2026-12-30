@@ -17,3 +17,8 @@ Track HomeHQ work in Markdown files under `.scratch/`.
 - Each child ticket has a `Type:` of `research`, `prototype`, `grilling`, or `task`. Its `Status:` records whether it is `claimed` or `resolved`.
 - Use `Blocked by:` for prerequisite ticket numbers. Work on the first unclaimed ticket whose prerequisites are all resolved.
 - Set the ticket to `claimed` before work. When it is complete, add `## Answer`, set it to `resolved`, and link to it under `## Decisions so far` in the map.
+
+## Version control
+
+- Keep `.scratch/` as a local issue tracker. Do not commit it.
+- Record durable decisions, requirements, and operating guidance in the appropriate file under `docs/` before closing an issue.

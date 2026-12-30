@@ -1,6 +1,7 @@
 .reference/
 .local/
 /.agents/
+/.scratch/
 .DS_Store
 __pycache__/
 .signing/
