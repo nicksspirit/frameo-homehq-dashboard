@@ -1,0 +1,128 @@
+/* Slides (shared by Photos, Ambient, Home tile) */
+.slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; background: #1A1917; }
+.slide img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.slide img.is-broken { visibility: hidden; }
+.kb { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; background: linear-gradient(135deg, #3B3934, #111); }
+.blurfill { display: none; }
+.slide--fit .fitimg { position: absolute; top: 0; left: 50%; width: auto; height: 100%; transform: translateX(-50%); object-fit: contain; }
+
+.slide--pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #000; }
+.slide--collage { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: 1fr 1fr; gap: 6px; background: #000; }
+.pane { position: relative; overflow: hidden; }
+.pane--a { grid-row: 1 / 3; }
+
+.slide--polaroid .blurfill { width: 100%; height: 100%; }
+.polaroid {
+  position: absolute; left: 50%; top: 50%; margin: 0;
+  background: #FBF9F4; padding: 18px 18px 0; border-radius: 4px;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, .55);
+  translate: -50% -52%;
+}
+.polaroid-img { width: 660px; height: 470px; overflow: hidden; background: #ddd; }
+.polaroid--p .polaroid-img { width: 420px; height: 560px; }
+.polaroid figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; padding: 16px 6px 20px; color: var(--ink); font-size: 30px; }
+
+.slide--cover::after, .slide--pair::after, .slide--collage::after, .slide--fit::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 55%;
+  background: linear-gradient(0deg, rgba(0, 0, 0, .7), rgba(0, 0, 0, 0)); pointer-events: none;
+}
+.cap { position: absolute; left: 44px; bottom: 40px; z-index: 2; color: #fff; max-width: 70%; opacity: .7; }
+.cap-kicker { font-size: 15px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.cap-kicker b { color: var(--warm); }
+.cap-date { font-size: 88px; line-height: .95; margin-top: 8px; }
+.cap--m .cap-date { font-size: 60px; }
+
+/* Photos view chrome */
+.photos { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; color: #fff; overflow: hidden; }
+.ph-empty { display: grid; place-items: center; }
+.ph-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.photos.is-loud .cap { opacity: 1; }
+.ph-zone { position: absolute; top: 90px; bottom: 110px; z-index: 3; }
+.ph-zone--l { left: 0; width: 22%; }
+.ph-zone--c { left: 22%; width: 56%; }
+.ph-zone--r { right: 0; width: 22%; }
+.ph-top { position: absolute; top: 20px; right: 20px; z-index: 4; }
+.ph-bottom { position: absolute; right: 24px; bottom: 28px; z-index: 4; display: flex; gap: 10px; }
+.ph-btn {
+  height: var(--tap); min-width: var(--tap); padding: 0 17px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(0, 0, 0, .38);
+  font-size: 17px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+}
+.ph-btn:active { transform: scale(.92); }
+.ph-btn--fav { padding: 0 24px 0 20px; }
+.ph-btn--fav.is-on { background: #E4007C; }
+.ph-btn--fav.is-on .i { fill: currentColor; }
+
+.ph-status { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; pointer-events: none; }
+.photos:not(.ph-empty) .ph-status, .ph-empty .ph-top, .ph-empty .ph-bottom, .ph-empty .ph-zone { display: none; }
+
+/* Preact Photos and Gallery */
+.p-photos,
+.photo-stage { position: absolute; inset: 0; }
+.p-photos { background: #1a1917; color: #fff; overflow: hidden; }
+.photo-stage { isolation: isolate; }
+.photo-slides { position: absolute; inset: 0; overflow: hidden; }
+.photo-slides .slide { z-index: 0; }
+.photo-stage-empty { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 14px; background: #1a1917; color: rgba(255,255,255,.78); }
+.photo-stage-empty h2 { font: 400 38px/1.1 var(--serif); }
+.photo-zone { position: absolute; top: 88px; bottom: 100px; z-index: 2; width: 20%; }
+.photo-zone--prev { left: 0; }
+.photo-zone--next { right: 0; width: 22%; }
+.photo-topbar { position: absolute; left: 22px; right: 22px; top: 18px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 24px; pointer-events: none; }
+.photo-topbar > * { pointer-events: auto; }
+.photo-gallery-trigger,
+.photo-layouts,
+.photo-actions,
+.photo-action { background: rgba(17, 17, 17, .66); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.22); backdrop-filter: blur(14px); }
+.photo-gallery-trigger { height: 62px; padding: 0 22px 0 18px; border-radius: 999px; display: inline-flex; align-items: center; gap: 10px; color: #fff; font-size: 14px; font-weight: 650; letter-spacing: .04em; }
+.photo-gallery-trigger .i { opacity: .86; }
+.photo-layouts { display: flex; align-items: center; padding: 5px; border-radius: 999px; }
+.photo-layouts button { height: 50px; padding: 0 21px; border-radius: 999px; color: rgba(255,255,255,.72); font-size: 13px; font-weight: 650; letter-spacing: .05em; }
+.photo-layouts button.is-on { color: #242521; background: #f5f1e8; }
+.photo-actions { position: absolute; right: 22px; bottom: 24px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 999px; }
+.photo-action { width: 60px; height: 60px; border-radius: 999px; background: transparent; box-shadow: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.photo-action--fav { width: auto; padding: 0 23px; gap: 10px; font-size: 13px; font-weight: 650; letter-spacing: .045em; }
+.photo-action--fav.is-on { background: #e4007c; color: #fff; }
+.photo-action--fav.is-on .i { fill: currentColor; }
+.photo-action:disabled { opacity: .45; }
+.photo-details-hotspot { position: absolute; left: 22%; right: 22%; top: 94px; bottom: 114px; z-index: 2; }
+.photo-gallery-dialog { width: calc(100% - 44px); max-width: 1204px; height: calc(100% - 44px); max-height: 756px; margin: 22px auto; padding: 0; border: 0; border-radius: 26px; overflow: hidden; color: #22231f; background: #f6f2e9; box-shadow: 0 42px 100px rgba(0,0,0,.62); }
+.photo-gallery-dialog::backdrop { background: rgba(12,12,11,.76); backdrop-filter: blur(5px); }
+.photo-gallery { height: 100%; display: flex; flex-direction: column; }
+.photo-gallery-head { min-height: 150px; padding: 27px 30px 23px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; border-bottom: 1px solid #d9d3c6; background: #fbf8f1; }
+.photo-gallery-kicker { margin: 0 0 4px; color: #74786f; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.photo-gallery-head h1 { margin: 0; font: 400 55px/.93 var(--serif); letter-spacing: -.025em; }
+.photo-gallery-head > div > p:last-child { margin-top: 8px; color: #73786f; font-size: 14px; }
+.photo-gallery-head-actions { display: flex; align-items: center; gap: 10px; }
+.photo-gallery-upload { height: 50px; padding: 0 17px; border: 1px solid #cfc9bc; border-radius: 12px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.photo-gallery-upload:disabled { color: #868a81; cursor: default; }
+.photo-gallery-close { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: #e9e4d9; }
+.photo-gallery-library { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 350px; }
+.photo-gallery-grid { min-height: 0; padding: 24px 28px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 205px; align-content: start; gap: 16px; overflow: auto; }
+.photo-thumbnail { position: relative; min-width: 0; padding: 0; border-radius: 12px; overflow: hidden; background: #e2ddd1; text-align: left; outline: 2px solid transparent; outline-offset: -2px; }
+.photo-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+.photo-thumbnail > span:last-child { position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 12px 11px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.72)); font-size: 12px; font-weight: 600; }
+.photo-thumbnail.is-selected { outline-color: #e4007c; }
+.photo-thumbnail-fav { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: #e4007c; }
+.photo-thumbnail-fav .i { fill: currentColor; }
+.photo-gallery-detail { min-height: 0; display: flex; flex-direction: column; padding: 24px; border-left: 1px solid #d9d3c6; background: #efebe2; }
+.photo-gallery-preview { aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px; background: #d4cec2; }
+.photo-gallery-preview img { width: 100%; height: 100%; object-fit: cover; }
+.photo-gallery-detail-copy { padding: 18px 0 16px; }
+.photo-gallery-detail-copy h2 { font: 400 33px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.photo-gallery-detail-copy > p:last-child { margin-top: 7px; color: #73786f; font-size: 14px; }
+.photo-gallery-actions { display: grid; gap: 9px; margin-top: auto; }
+.photo-gallery-action { min-height: 52px; padding: 0 15px; border-radius: 10px; display: flex; align-items: center; gap: 10px; background: #fbf8f1; border: 1px solid #d2ccbf; font-size: 14px; font-weight: 600; }
+.photo-gallery-action--delete { color: #a52d24; }
+.photo-gallery-action:disabled { opacity: .55; }
+.photo-gallery-error { margin-top: 10px; color: #a52d24; font-size: 13px; }
+.photo-gallery-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; color: #777b72; text-align: center; }
+.photo-gallery-empty h2 { font: 400 30px/1 var(--serif); color: #2b2d28; }
+.photo-gallery-empty p { font-size: 14px; }
+.photo-gallery-empty--all { padding: 40px; }
+.photo-gallery-confirm { padding: 12px; border: 1px solid #d8a49e; border-radius: 10px; background: #fff7f4; }
+.photo-gallery-confirm p { color: #8c2e25; font-size: 13px; line-height: 1.4; }
+.photo-gallery-confirm > div { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }
+.photo-gallery-confirm button { min-height: 42px; border: 1px solid #d2ccbf; border-radius: 8px; background: #fbf8f1; font-size: 12px; font-weight: 600; }
+.photo-gallery-confirm .photo-gallery-action--delete { color: #a52d24; border-color: #d8a49e; }

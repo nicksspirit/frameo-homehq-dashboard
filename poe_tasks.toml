@@ -1,0 +1,37 @@
+[tool.poe.tasks]
+install = { cmd = "npm ci", cwd = "src/web", help = "Install dashboard dependencies from the lockfile" }
+dev = { cmd = "npm run dev", cwd = "src/web", help = "Run the dashboard development server" }
+check = { cmd = "npm run check", cwd = "src/web", help = "Check the dashboard TypeScript" }
+build = { cmd = "npm run build", cwd = "src/web", help = "Build the dashboard web app" }
+preview = { cmd = "npm run preview", cwd = "src/web", help = "Preview the built dashboard" }
+devices = { cmd = "adb devices -l", help = "List connected ADB devices" }
+test = { sequence = ["_test-integration", "_test-browser"], help = "Run local integration and browser tests" }
+test-device = { cmd = "python3 -m unittest discover -s tests/integration/device -v", help = "Run integration tests on the connected Frameo" }
+_test-integration = { cmd = "python3 -m unittest discover -s tests/integration -v" }
+_test-browser = { cmd = "npm test", cwd = "src/web" }
+_test-package = { cmd = "python3 -m unittest discover -s tests/smoke -v" }
+screenshot = { shell = 'adb -s "$(scripts/adb-device.sh)" exec-out screencap -p > "${HOMEHQ_SCREENSHOT:-/tmp/homehq-screen.png}"', help = "Capture the connected frame as /tmp/homehq-screen.png" }
+calendar-deps = { cmd = "bash scripts/fetch-calendar-deps.sh", help = "Fetch and verify Android iCalendar dependencies" }
+revert = { shell = 'adb -s "$(scripts/adb-device.sh)" uninstall com.amoah.homehq', help = "Remove HomeHQ and its app data from the frame" }
+
+[tool.poe.tasks.build-dashboard]
+help = "Build HomeHQ with the dashboard bundled"
+sequence = ["build", "_build-dashboard-apk", "_test-package"]
+
+[tool.poe.tasks._build-dashboard-apk]
+shell = 'HOMEHQ_PHOTO_SOURCE="${HOMEHQ_PHOTO_SOURCE:-$PWD/data/Photos-1-001}" HOMEHQ_KEYSTORE="${HOMEHQ_KEYSTORE:-$PWD/.signing/homehq.keystore}" DASHBOARD_SITE="$PWD/src/web/dist" bash src/android/build.sh'
+
+[tool.poe.tasks.deploy]
+help = "Build, install, and open HomeHQ on the frame"
+sequence = ["build-dashboard", "_install-dashboard", "_open-dashboard"]
+
+[tool.poe.tasks.install-dashboard]
+help = "Install and open the existing verified HomeHQ APK"
+sequence = ["_test-package", "_install-dashboard", "_open-dashboard"]
+
+[tool.poe.tasks._install-dashboard]
+shell = 'adb -s "$(scripts/adb-device.sh)" install -r src/android/build/homehq.apk'
+
+[tool.poe.tasks._open-dashboard]
+shell = 'adb -s "$(scripts/adb-device.sh)" shell am start -n com.amoah.homehq/.MainActivity'
+

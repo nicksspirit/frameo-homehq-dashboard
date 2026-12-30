@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+  <exclude domain="file" path="calendar.json" />
+  <exclude domain="file" path="calendar.json.bak" />
+  <exclude domain="file" path="calendar.json.new" />
+  <exclude domain="file" path="calendar-check.json" />
+  <exclude domain="file" path="calendar-check.json.bak" />
+  <exclude domain="file" path="calendar-check.json.new" />
+  <exclude domain="file" path="photos/" />
+  <exclude domain="database" path="homehq.db" />
+  <exclude domain="database" path="homehq.db-journal" />
+  <exclude domain="database" path="homehq.db-wal" />
+  <exclude domain="database" path="homehq.db-shm" />
+</full-backup-content>

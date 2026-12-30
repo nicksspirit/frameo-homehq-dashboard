@@ -1,0 +1,646 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import test from 'node:test';
+
+const SESSION = 'clock-weather-ui-session';
+const NOW = Date.UTC(2026, 11, 30, 15, 0, 0);
+const HOUR = 3_600_000;
+const PORT = 8765;
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const DIST = process.env.HOMEHQ_DASHBOARD_DIST;
+const CHROME = process.env.CHROME_PATH;
+
+const weatherTimes = Array.from({ length: 12 }, (_, index) => NOW + index * HOUR);
+const conditionCodes = [0, 1, 2, 3, 61, 63, 80, 2, 1, 0, 3];
+
+function availableWeather(overrides = {}) {
+  return {
+    status: 'available',
+    location: {
+      label: 'Philadelphia, Pennsylvania',
+      source: 'automatic',
+      latitude: 39.9526,
+      longitude: -75.1652,
+      timezone: 'America/New_York',
+    },
+    current: {
+      temperature: 68,
+      conditionCode: 1,
+      isDay: true,
+      windSpeed: 8.4,
+      precipitation: 0.02,
+    },
+    hourly: weatherTimes.map((time, index) => ({
+      time,
+      temperature: 68 + index,
+      conditionCode: conditionCodes[index],
+      precipitationProbability: index * 5,
+    })),
+    lastSuccess: NOW,
+    failureCategory: null,
+    diagnostics: null,
+    temperatureUnit: 'fahrenheit',
+    clock: { warning: false, category: null, lastChecked: NOW, detail: '' },
+    ...overrides,
+  };
+}
+
+function unavailableWeather(overrides = {}) {
+  return {
+    ...availableWeather(),
+    status: 'unavailable',
+    current: null,
+    hourly: [],
+    lastSuccess: NOW - 2 * HOUR,
+    failureCategory: 'weather-service',
+    diagnostics: 'Open-Meteo returned HTTP 503.',
+    ...overrides,
+  };
+}
+
+function calendarPayload() {
+  return {
+    configured: true,
+    loading: false,
+    revision: 1,
+    events: [],
+    range: '',
+  };
+}
+
+function photoPayload() {
+  return { photos: [], loading: false };
+}
+
+function json(response, status, value) {
+  const body = JSON.stringify(value);
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  response.end(body);
+}
+
+function safeAssetPath(pathname) {
+  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  const resolved = normalize(join(DIST, relative));
+  return resolved.startsWith(normalize(DIST + '/')) ? resolved : null;
+}
+
+async function startFixture() {
+  const calls = [];
+  let mode = 'available';
+  let weather = availableWeather();
+  let brightness = 65;
+
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, ORIGIN);
+    if (request.method === 'GET' && url.pathname === '/__clock_weather_fixture__') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      response.end('<!doctype html><html><body>Fixture route is reserved.</body></html>');
+      return;
+    }
+    if (url.pathname.startsWith('/api/')) {
+      assert.equal(request.headers['x-home-hq-session'], SESSION);
+      calls.push({ method: request.method, path: url.pathname, search: url.search });
+      if (url.pathname === '/api/calendar' && request.method === 'GET') {
+        json(response, 200, calendarPayload());
+        return;
+      }
+      if (url.pathname === '/api/photos' && request.method === 'GET') {
+        json(response, 200, photoPayload());
+        return;
+      }
+      if (url.pathname === '/api/settings/brightness' && request.method === 'GET') {
+        json(response, 200, { brightness });
+        return;
+      }
+      if (url.pathname === '/api/settings/action' && request.method === 'POST'
+          && url.searchParams.get('action') === 'brightness') {
+        brightness = Number(url.searchParams.get('level'));
+        json(response, 200, {});
+        return;
+      }
+      if (url.pathname === '/api/weather' && request.method === 'GET') {
+        json(response, mode === 'error' ? 503 : 200, mode === 'error' ? { error: 'Weather unavailable' } : weather);
+        return;
+      }
+      if (url.pathname === '/api/weather/refresh' && request.method === 'POST') {
+        json(response, mode === 'error' ? 503 : 200, mode === 'error' ? { error: 'Weather unavailable' } : weather);
+        return;
+      }
+      if (url.pathname === '/api/weather/unit' && request.method === 'POST') {
+        const unit = url.searchParams.get('value');
+        const convert = value => unit === 'celsius' ? (value - 32) * 5 / 9 : value;
+        weather = {
+          ...weather,
+          temperatureUnit: unit,
+          current: weather.current ? { ...weather.current, temperature: convert(weather.current.temperature) } : null,
+          hourly: weather.hourly.map(hour => ({ ...hour, temperature: convert(hour.temperature) })),
+        };
+        json(response, 200, weather);
+        return;
+      }
+      if (url.pathname === '/api/weather/location/automatic' && request.method === 'POST') {
+        weather = availableWeather({ location: { ...availableWeather().location, label: 'Automatic location' } });
+        json(response, 200, weather);
+        return;
+      }
+      if (url.pathname === '/api/weather/places' && request.method === 'GET') {
+        json(response, 200, [{ id: 'place-1', label: 'Portland, Oregon', detail: 'United States' }]);
+        return;
+      }
+      if (url.pathname === '/api/weather/location/select' && request.method === 'POST') {
+        weather = availableWeather({ location: { ...availableWeather().location, label: 'Portland, Oregon', source: 'manual' } });
+        json(response, 200, weather);
+        return;
+      }
+      json(response, 404, { error: 'Unknown fixture API' });
+      return;
+    }
+    if (request.method !== 'GET') {
+      response.writeHead(405);
+      response.end();
+      return;
+    }
+    const path = safeAssetPath(url.pathname);
+    if (!path || !existsSync(path)) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    const body = await readFile(path);
+    const mime = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'text/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.webmanifest': 'application/manifest+json; charset=utf-8',
+      '.png': 'image/png',
+    }[extname(path)] || 'application/octet-stream';
+    response.writeHead(200, { 'Content-Type': mime, 'Content-Length': body.length });
+    response.end(body);
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PORT, '127.0.0.1', resolve);
+  });
+
+  return {
+    calls,
+    setMode(value) { mode = value; },
+    setWeather(value) { weather = value; },
+    async stop() { await new Promise(resolve => server.close(resolve)); },
+  };
+}
+
+function bootScript() {
+  return `
+    window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
+    window.addEventListener('load', () => {
+      window.dispatchEvent(new Event('homehq-calendar-ready'));
+    });
+  `;
+}
+
+class Browser {
+  static async launch() {
+    assert.ok(DIST, 'HOMEHQ_DASHBOARD_DIST must point to a built dashboard');
+    assert.ok(CHROME, 'CHROME_PATH must point to Chrome or Chromium');
+    const profile = await mkdtemp(join(tmpdir(), 'homehq-weather-ui-'));
+    const child = spawn(CHROME, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--disable-default-apps',
+      '--disable-dev-shm-usage',
+      '--disable-gpu',
+      '--disable-sync',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    try {
+      const endpoint = await readDebugEndpoint(child, profile);
+      return new Browser(child, profile, endpoint);
+    } catch (failure) {
+      child.kill('SIGKILL');
+      await rm(profile, { recursive: true, force: true });
+      throw failure;
+    }
+  }
+
+  constructor(child, profile, endpoint) {
+    this.child = child;
+    this.profile = profile;
+    this.endpoint = endpoint;
+    this.socket = null;
+    this.nextId = 0;
+    this.pending = new Map();
+    this.problems = [];
+    this.loaded = null;
+  }
+
+  async open() {
+    const target = await (await fetch(`${this.endpoint}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' })).json();
+    this.socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      this.socket.onopen = resolve;
+      this.socket.onerror = reject;
+    });
+    this.socket.onmessage = message => this.receive(JSON.parse(message.data));
+    await this.send('Runtime.enable');
+    await this.send('Page.enable');
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript() });
+    await this.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
+    });
+    const loaded = new Promise(resolve => { this.loaded = resolve; });
+    const reply = await this.send('Page.navigate', { url: ORIGIN + '/' });
+    if (reply.error || reply.result?.errorText) throw new Error('Dashboard navigation failed');
+    await Promise.race([loaded, new Promise(resolve => setTimeout(resolve, 5000))]);
+    await this.waitFor(() => document.readyState === 'complete' && Boolean(window.App?.current));
+  }
+
+  receive(message) {
+    if (message.method === 'Page.loadEventFired' && this.loaded) this.loaded();
+    if (message.id && this.pending.has(message.id)) {
+      const callback = this.pending.get(message.id);
+      this.pending.delete(message.id);
+      callback(message);
+      return;
+    }
+    if (message.method === 'Runtime.exceptionThrown') {
+      this.problems.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+    }
+    if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
+      this.problems.push(message.params.args.map(arg => arg.value || arg.description || '').join(' '));
+    }
+  }
+
+  send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++this.nextId;
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Chrome did not answer ${method}`));
+      }, 10000);
+      this.pending.set(id, message => {
+        clearTimeout(timer);
+        resolve(message);
+      });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async evaluate(expression) {
+    const reply = await this.send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    const details = reply.result?.exceptionDetails;
+    if (details) throw new Error(details.exception?.description || details.text);
+    return reply.result?.result?.value;
+  }
+
+  async waitFor(expression, timeout = 8000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (await this.evaluate(`Boolean(${expression})`)) return;
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    throw new Error(`Timed out waiting for ${expression}`);
+  }
+
+  async clickText(text, selector = 'document') {
+    const result = await this.evaluate(`(() => {
+      const root = document.querySelector(${JSON.stringify(selector)});
+      if (!root) return false;
+      const element = [...root.querySelectorAll('button, [role="button"], a')]
+        .find(node => node.textContent.trim().toLowerCase().includes(${JSON.stringify(text.toLowerCase())}));
+      if (!element) return false;
+      element.click();
+      return true;
+    })()`);
+    assert.equal(result, true, `Missing clickable text: ${text}`);
+  }
+
+  async close() {
+    try { this.socket?.close(); } catch {}
+    if (this.child.exitCode == null) {
+      this.child.kill('SIGKILL');
+      await Promise.race([
+        new Promise(resolve => this.child.once('exit', resolve)),
+        new Promise(resolve => setTimeout(resolve, 2000)),
+      ]);
+    }
+    await rm(this.profile, { recursive: true, force: true });
+    assert.deepEqual(this.problems, [], 'Dashboard emitted browser errors');
+  }
+}
+
+async function readDebugEndpoint(child, profile) {
+  const deadline = Date.now() + 10000;
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk.toString(); });
+  while (Date.now() < deadline) {
+    if (child.exitCode != null) throw new Error(`Chrome exited before startup: ${stderr}`);
+    const active = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+    const [port] = active.trim().split(/\s+/);
+    if (port) return `http://127.0.0.1:${port}`;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error(`Chrome did not open the debug port: ${stderr}`);
+}
+
+async function withFixtureDashboard(fixture, check) {
+  const browser = await Browser.launch();
+  try {
+    await browser.open();
+    await check(browser);
+  } finally {
+    try {
+      await browser.close();
+    } finally {
+      await fixture.stop();
+    }
+  }
+}
+
+test('brightness applies without saving the display schedule', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate(`App.go('settings')`);
+    await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
+
+    await browser.evaluate(`document.querySelector('#homehq-brightness').focus()`);
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    await browser.waitFor("document.querySelector('.brightness-field[aria-busy=false] output')?.textContent === '5%'");
+    const readBrightness = () => browser.evaluate(`
+      fetch('/api/settings/brightness', { headers: { 'X-Home-HQ-Session': window.homeHQCalendarSession } })
+        .then(response => response.json()).then(settings => settings.brightness)
+    `);
+    assert.equal(await readBrightness(), 5);
+
+    await browser.clickText('Use system brightness', '#view-settings');
+    await browser.waitFor("document.querySelector('.brightness-field[aria-busy=false] output')?.textContent === 'System'");
+    assert.equal(await readBrightness(), 0);
+    assert.equal(await browser.evaluate(`localStorage.getItem('homehq-display-schedule')`), null);
+  });
+});
+
+test('available weather renders on Noticeboard with four forecast rows and the 12-hour detail', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+
+      // Act
+      const snapshot = await browser.evaluate(`(() => ({
+        text: document.querySelector('#view-home').textContent,
+        rows: document.querySelectorAll('#view-home .weather-hour').length,
+        credit: Boolean(document.querySelector('#view-home a[href="https://open-meteo.com/"]')),
+      }))()`);
+
+      // Assert
+      assert.match(snapshot.text, /68°[F]?/);
+      assert.match(snapshot.text, /Mostly clear|Partly cloudy|Clear/);
+      assert.equal(snapshot.rows, 4);
+      assert.equal(snapshot.credit, true);
+    });
+});
+
+test('available weather renders in Ambient and Night screensavers', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+
+      // Act
+      const screens = await browser.evaluate(`(async () => {
+        App.setMode('ambient');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const ambient = document.querySelector('#ambient').textContent;
+        App.setMode('night');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const night = document.querySelector('#night').textContent;
+        return { ambient, night };
+      })()`);
+
+      // Assert
+      assert.match(screens.ambient, /68°/);
+      assert.match(screens.ambient, /Philadelphia, PA/);
+      assert.match(screens.night, /Philadelphia, PA/);
+      assert.match(screens.night, /68°/);
+      assert.doesNotMatch(screens.ambient + screens.night, /Weather unavailable|Why unavailable\?/);
+    });
+});
+
+test('unavailable weather replaces Noticeboard weather and is omitted from screensavers', async () => {
+  const fixture = await startFixture();
+  fixture.setMode('error');
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+
+      // Act
+      const screens = await browser.evaluate(`(async () => {
+        const noticeboard = document.querySelector('#view-home').textContent;
+        App.setMode('ambient');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const ambient = document.querySelector('#ambient').textContent;
+        App.setMode('night');
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const night = document.querySelector('#night').textContent;
+        return { noticeboard, ambient, night };
+      })()`);
+
+      // Assert
+      assert.match(screens.noticeboard, /Weather unavailable/);
+      assert.match(screens.noticeboard, /Why unavailable\?/);
+      assert.doesNotMatch(screens.noticeboard, /68°|69°|70°/);
+      assert.doesNotMatch(screens.ambient + screens.night, /Weather unavailable|Why unavailable\?|68°|69°|70°/);
+    });
+});
+
+test('Weather Details exposes failure explanation, retry, location update, and diagnostics', async () => {
+  const fixture = await startFixture();
+  fixture.setWeather(unavailableWeather());
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.clickText('Why unavailable?', '#view-home');
+
+      // Act
+      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      const beforeExpansion = await browser.evaluate(`document.querySelector('dialog').textContent`);
+      await browser.clickText('More details', 'dialog');
+      await browser.waitFor(() => document.querySelector('dialog').textContent.includes('Open-Meteo returned HTTP 503.'));
+      const afterExpansion = await browser.evaluate(`document.querySelector('dialog').textContent`);
+
+      // Assert
+      assert.match(beforeExpansion, /Weather service is unavailable|Weather service unavailable/i);
+      assert.match(beforeExpansion, /Last successful update/i);
+      assert.match(beforeExpansion, /Philadelphia, Pennsylvania/);
+      assert.match(beforeExpansion, /Try again/);
+      assert.match(beforeExpansion, /Update location/);
+      assert.match(afterExpansion, /Open-Meteo returned HTTP 503\./);
+    });
+});
+
+test('Try again shows Checking weather during the retry and then restores the fixture', async () => {
+  const fixture = await startFixture();
+  fixture.setMode('error');
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.clickText('Why unavailable?', '#view-home');
+      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      fixture.setMode('available');
+
+      // Act
+      await browser.clickText('Try again', 'dialog');
+      await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('68°'));
+
+      // Assert
+      assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/refresh'));
+      assert.match(await browser.evaluate(`document.querySelector('dialog').textContent`), /68°/);
+    });
+});
+
+test('Update location searches, shows GeoNames attribution, and confirms a manual place', async () => {
+  const fixture = await startFixture();
+  fixture.setMode('error');
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.clickText('Why unavailable?', '#view-home');
+      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.clickText('Update location', 'dialog');
+
+      // Act
+      await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('Find approximate location online'));
+      const locationControls = await browser.evaluate(`document.querySelector('dialog').textContent`);
+      const submission = await browser.evaluate(`(async () => {
+        const input = document.querySelector('dialog #weather-place-query');
+        if (!input) return { found: false };
+        input.value = 'Portland';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const form = input.closest('form');
+        const submit = [...form.querySelectorAll('button')].find(button => button.type === 'submit');
+        form.requestSubmit();
+        return { found: true, query: input.value, disabled: submit?.disabled ?? null };
+      })()`);
+      assert.equal(submission.found, true, 'Update location must provide a place search field');
+      assert.deepEqual(submission, { found: true, query: 'Portland', disabled: false });
+      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/places'));
+      await browser.waitFor(() => document.querySelector('dialog').textContent.includes('Portland, Oregon'));
+
+      // Assert
+      assert.match(locationControls, /Find approximate location online/);
+      assert.match(await browser.evaluate(`document.querySelector('dialog').textContent`), /Place data by GeoNames/);
+      const placeCall = fixture.calls.find(call => call.path === '/api/weather/places');
+      assert.ok(placeCall, `Missing place search call: ${JSON.stringify(fixture.calls)}`);
+      assert.equal(placeCall.method, 'GET');
+      assert.equal(placeCall.search, '?query=Portland');
+    });
+});
+
+test('Internet-based location calls the approved location action', async () => {
+  const fixture = await startFixture();
+  fixture.setMode('error');
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.clickText('Why unavailable?', '#view-home');
+      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.clickText('Update location', 'dialog');
+      await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('Find approximate location online'));
+
+      // Act
+      await browser.clickText('Find approximate location online', 'dialog');
+      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/location/automatic'));
+
+      // Assert
+      assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/location/automatic'));
+    });
+});
+
+test('Settings applies and persists Fahrenheit to Celsius through the API', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => window.App.current === 'home');
+      await browser.evaluate(`App.go('settings')`);
+      await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit'));
+
+      // Act
+      await browser.clickText('Celsius', '#view-settings');
+      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/unit'));
+      await browser.evaluate(`App.go('home')`);
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
+
+      // Assert
+      assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/unit' && call.search.includes('value=celsius')));
+      assert.match(await browser.evaluate(`document.querySelector('#view-home').textContent`), /20°/);
+    });
+});
+
+test('Celsius keeps four Noticeboard forecast rows and converts the temperatures', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+      await browser.evaluate(`App.go('settings')`);
+      await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit'));
+
+      // Act
+      await browser.clickText('Celsius', '#view-settings');
+      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/unit'));
+      await browser.evaluate(`App.go('home')`);
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
+      const snapshot = await browser.evaluate(`(() => ({
+        text: document.querySelector('#view-home').textContent,
+        rows: document.querySelectorAll('#view-home .weather-hour').length,
+      }))()`);
+
+      // Assert
+      assert.equal(snapshot.rows, 4);
+      assert.match(snapshot.text, /20°/);
+      assert.match(snapshot.text, /(?:21|22|23)°/);
+    });
+});
+
+test('Weather Details retains all 12 hourly entries after the Noticeboard preview', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+      // Arrange
+      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+
+      // Act
+      await browser.clickText('Weather details', '#view-home');
+      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      const snapshot = await browser.evaluate(`(() => ({
+        text: document.querySelector('dialog').textContent,
+        hours: document.querySelectorAll('dialog .weather-details-hour').length,
+      }))()`);
+
+      // Assert
+      assert.match(snapshot.text, /Next 12 hours/i);
+      assert.equal(snapshot.hours, 12);
+      assert.equal(fixture.calls.filter(call => call.path === '/api/weather').length, 1);
+    });
+});

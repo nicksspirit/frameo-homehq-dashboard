@@ -1,0 +1,62 @@
+[data-calendar-v1] #view-calendar { padding: 0; overflow-y: auto; }
+[data-calendar-v1] .p-calendar { height: 100%; min-height: 0; padding-top: 24px; }
+[data-calendar-v1] .p-detail-head { padding-bottom: 12px; }
+[data-calendar-v1] .p-cal-modes button { min-height: 42px; }
+[data-calendar-v1] .p-cal-nav button:first-child,
+[data-calendar-v1] .p-cal-nav button:last-child { font-size: 24px; min-width: 44px; }
+[data-calendar-v1] .p-cal-all > div { max-height: 125px; overflow-y: auto; }
+[data-calendar-v1] .p-cal-hours > div { font-size: 13px; }
+[data-calendar-v1] .p-cal-event { font-size: 14px; }
+[data-calendar-v1] .p-cal-event small { font-size: 12px; }
+[data-calendar-v1] .p-cal-track .p-cal-overflow {
+  width: calc(100% - 6px);
+  left: 3px;
+  height: 36px;
+  justify-content: center;
+  align-items: flex-start;
+  font-weight: 600;
+}
+[data-calendar-v1] .p-cal-month { overflow-y: auto; min-height: 0; }
+[data-calendar-v1] .p-cal-month button { min-height: 83px; }
+[data-calendar-v1] .p-cal-month button > span { font-size: 13px; }
+.calendar-sync {
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  font-size: 14px;
+  color: var(--p-muted);
+}
+.calendar-sync [role=status] { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.calendar-sync-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.calendar-sync a { color: var(--p-accent); text-decoration: none; }
+.calendar-sync button:disabled { opacity: .65; }
+.calendar-dialog {
+  color: var(--ink);
+  background: var(--p-surface);
+  width: min(650px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+}
+.calendar-dialog::backdrop { background: rgba(20, 25, 21, .48); }
+.calendar-dialog section { position: relative; padding: 24px; }
+.calendar-dialog h2 { padding-right: 76px; overflow-wrap: anywhere; }
+.calendar-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cal-dialog-close { position: absolute; top: 12px; right: 12px; }
+.calendar-overlap-list { margin-top: 12px; }
+.calendar-overlap-list button { width: 100%; padding: 10px; margin: 3px 0; text-align: left; }
+.calendar-overlap-list button span { white-space: normal; }
+
+[data-calendar-v1] #view-home { padding: 0; overflow-y: auto; }
+[data-calendar-v1] .p-button:focus-visible,
+[data-calendar-v1] .p-cal-event:focus-visible,
+[data-calendar-v1] .p-cal-month button:focus-visible,
+[data-calendar-v1] .p-cal-modes button:focus-visible {
+  outline: 2px solid #345446;
+  outline-offset: 2px;
+}

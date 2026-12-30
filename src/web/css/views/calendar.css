@@ -1,0 +1,56 @@
+.p-calendar { display: flex; flex-direction: column; min-height: 100%; height: 100%; padding-bottom: 0; }
+.p-calendar .p-detail-head { flex: none; flex-wrap: wrap; gap: 12px; }
+.p-cal-controls, .p-cal-nav, .p-cal-modes { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.p-cal-controls { gap: 12px; }
+.p-cal-modes { padding: 3px; border: 1px solid var(--p-line); background: var(--paper-2); border-radius: 9px; }
+.p-cal-modes button { min-height: 36px; padding: 0 12px; border-radius: 6px; font-size: 13px; }
+.p-cal-modes button[aria-pressed=true] { color: var(--p-surface); background: var(--p-accent); }
+.p-cal-nav .p-button { min-height: 42px; }
+.p-cal-timeline { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-x: auto; --gutter: 64px; }
+.p-cal-timeline > div { min-width: calc(var(--gutter) + 100px * var(--days)); }
+.p-cal-days, .p-cal-all, .p-cal-grid { display: grid; grid-template-columns: var(--gutter) repeat(var(--days), minmax(100px, 1fr)); }
+.p-cal-days, .p-cal-all { border-top: 1px solid var(--p-line); background: var(--p-surface); }
+.p-cal-days > div, .p-cal-all > div { min-width: 0; border-left: 1px solid var(--p-line); padding: 8px; }
+.p-cal-days strong { margin-left: 4px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.p-cal-today { color: var(--p-accent); background: #e7ede5; }
+.p-cal-all > span { padding: 8px 4px; color: var(--p-muted); font-size: 12px; }
+.p-cal-all > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.p-cal-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.p-cal-hours > div { height: var(--hour); padding: 4px 16px 0 4px; text-align: right; color: var(--p-muted); font-size: 12px; }
+.p-cal-track {
+  position: relative;
+  border-left: 1px solid var(--p-line);
+  background: repeating-linear-gradient(to bottom, var(--p-line) 0 1px, transparent 1px var(--hour)), var(--p-surface);
+}
+.p-cal-event { min-width: 0; border-left: 3px solid var(--event-color); border-radius: 4px; background: #f0f0eb; font-size: 13px; }
+.p-cal-event:hover { background: #e6e8e2; }
+.p-cal-event span, .p-cal-event small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-cal-event span { font-weight: 600; line-height: 1.15; }
+.p-cal-event small { color: var(--p-muted); font-size: 11px; line-height: 1.1; }
+.p-cal-all .p-cal-event { max-width: 100%; padding: 5px 8px; }
+.p-cal-track .p-cal-event { position: absolute; display: flex; flex-direction: column; align-items: stretch; padding: 2px 6px; overflow: hidden; z-index: 1; }
+.p-cal-event:focus-visible { z-index: 3; }
+.p-cal-now { position: absolute; left: 0; right: 0; height: 2px; background: var(--p-accent); pointer-events: none; z-index: 2; }
+.p-cal-now span { display: inline-block; transform: translateY(-50%); padding: 2px 5px; border-radius: 4px; color: var(--p-surface); background: var(--p-accent); font-size: 11px; font-variant-numeric: tabular-nums; }
+.p-cal-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-content: start; padding-bottom: 12px; }
+.p-cal-month > span { padding: 6px 8px; }
+.p-cal-month button { display: flex; flex-direction: column; gap: 4px; min-height: 88px; padding: 8px; border-top: 1px solid var(--p-line); border-right: 1px solid var(--p-line); }
+.p-cal-month button:nth-child(7n) { border-right: 0; }
+.p-cal-month button:hover { background: var(--paper-2); }
+.p-cal-month button strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.p-cal-month button > span { width: 100%; border-left: 2px solid var(--event-color); padding-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.p-event-detail { border-top: 6px solid var(--event-color); }
+.p-event-detail h2 { margin-block: 8px; font: 400 42px/1 var(--serif); }
+.p-event-detail p + p { margin-top: 8px; }
+.p-calendar:has(.p-cal-month) { height: auto; }
+
+@media (max-width: 700px) {
+  .p-calendar { height: 100%; min-height: 500px; }
+  .p-cal-timeline { --gutter: 42px; }
+  .p-cal-hours > div { font-size: 10px; padding-right: 4px; }
+  .p-cal-modes button { padding: 0 8px; }
+  .p-cal-month button { min-height: 40px; gap: 2px; padding: 2px; }
+  .p-cal-month > span { font-size: 10px; padding: 4px 0; }
+  .p-cal-month button > span { width: 8px; height: 3px; padding: 0; background: var(--event-color); font-size: 0; }
+  .p-cal-month button > small { font-size: 0; }
+}

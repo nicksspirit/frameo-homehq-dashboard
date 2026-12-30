@@ -1,0 +1,713 @@
+package com.amoah.homehq;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+final class WeatherRepository implements AutoCloseable {
+  interface ActionCallback {
+    void complete(String error);
+  }
+
+  interface SearchCallback {
+    void complete(JSONArray places, String error);
+  }
+
+  interface PermissionCallback {
+    void complete(boolean granted);
+  }
+
+  static final String CHECKING = "Checking weather\u2026";
+  static final String INTERNET = LocationRepository.INTERNET;
+  static final String UNAVAILABLE = "weather_unavailable";
+  private static final long REFRESH_INTERVAL_MS = 30L * 60L * 1000L;
+  private static final int MAX_RESPONSE_BYTES = 512 * 1024;
+  private static final String FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+  
+  private final Context context;
+  private final HomeHQDatabase database;
+  private final WeatherSource source = new WeatherSource();
+  private final LocationRepository locations;
+  private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+  private final Map<String, LocationRepository.Place> searchedPlaces = new ConcurrentHashMap<>();
+  private volatile State published = new State();
+  private volatile JSONObject snapshot;
+  private volatile String error;
+  private ScheduledFuture<?> scheduled;
+  private boolean loading = true;
+  private boolean active;
+  private boolean requesting;
+  private boolean updatingLocation;
+  private boolean searching;
+  private long nextRefreshAt;
+  private int generation;
+  private boolean closed;
+
+  WeatherRepository(Context context) {
+    this.context = context.getApplicationContext();
+    this.database = new HomeHQDatabase(this.context);
+    this.locations = new LocationRepository(this.context);
+    worker.execute(this::restore);
+  }
+
+  synchronized void active(boolean value) {
+    boolean resumed = value && !active;
+    active = value;
+    if (!value) {
+      ++generation;
+      requesting = false;
+      if (scheduled != null) scheduled.cancel(false);
+      scheduled = null;
+      return;
+    }
+    if (resumed) nextRefreshAt = 0;
+    schedule();
+  }
+
+  synchronized JSONObject state() throws JSONException {
+    State state = published;
+    boolean checking = requesting || loading;
+    JSONObject result = new JSONObject()
+        .put("loading", loading)
+        .put("checking", checking)
+        .put("status", checking ? CHECKING : JSONObject.NULL)
+        .put("searching", searching)
+        .put("updatingLocation", updatingLocation)
+        .put("temperatureUnit", state.temperatureUnit)
+        .put("lastSuccessAt", state.lastSuccessAt)
+        .put("lastAttemptAt", state.lastAttemptAt)
+        .put("error", error == null ? JSONObject.NULL : error)
+        .put("unavailable", snapshot == null)
+        .put("location", locationJson(state.location))
+        .put("snapshot", snapshot == null ? JSONObject.NULL : snapshot)
+        .put("attribution", new JSONObject()
+            .put("weather", "Weather data by Open-Meteo.com")
+            .put("weatherUrl", "https://open-meteo.com/")
+            .put("place", "Place data by GeoNames")
+            .put("placeUrl", "https://www.geonames.org/"));
+    if (error != null && state.failureCategory != null) {
+      result.put("details", new JSONObject()
+          .put("category", state.failureCategory)
+          .put("message", message(state.failureCategory))
+          .put("technical", state.failureDetail == null ? JSONObject.NULL : state.failureDetail));
+    }
+    return result;
+  }
+
+  synchronized void refresh(boolean manual) {
+    if (closed || !active || loading) return;
+    long now = System.currentTimeMillis();
+    if (!manual && now < nextRefreshAt) return;
+    if (requesting || updatingLocation) return;
+    requesting = true;
+    snapshot = null;
+    error = null;
+    schedule();
+    int operation = ++generation;
+    worker.execute(() -> updateWeather(operation, now));
+  }
+
+  synchronized void updateLocation(ActionCallback callback) {
+    if (closed || loading) {
+      callback.complete("Weather is busy. Try again in a moment.");
+      return;
+    }
+    if (!LocationRepository.permitted(context)) {
+      callback.complete("Approximate location permission is needed.");
+      return;
+    }
+    if (updatingLocation || requesting) {
+      callback.complete("Weather is busy. Try again in a moment.");
+      return;
+    }
+    updatingLocation = true;
+    error = null;
+    schedule();
+    int operation = ++generation;
+    AtomicBoolean answered = new AtomicBoolean();
+    Runnable timeout = () -> {
+      if (!answered.compareAndSet(false, true)) return;
+      synchronized (WeatherRepository.this) {
+        if (operation != generation) return;
+        updatingLocation = false;
+        snapshot = null;
+        error = "Android did not return a location.";
+        recordFailure(LocationRepository.NOT_FOUND, "Location request timed out.");
+        schedule();
+      }
+      callback.complete("Android did not return a location.");
+    };
+    worker.schedule(timeout, 25, TimeUnit.SECONDS);
+    worker.execute(() -> locations.automatic((place, category, detail) -> {
+      if (!answered.compareAndSet(false, true)) return;
+      if (place == null) {
+        synchronized (WeatherRepository.this) {
+          if (operation != generation) return;
+          updatingLocation = false;
+          snapshot = null;
+          error = detail;
+          recordFailure(category, detail);
+          schedule();
+        }
+        callback.complete(detail);
+        return;
+      }
+      worker.execute(() -> {
+        String problem = saveAutomaticLocation(place);
+        synchronized (WeatherRepository.this) {
+          if (operation != generation) return;
+          updatingLocation = false;
+          if (problem != null) error = problem;
+          schedule();
+        }
+        callback.complete(problem);
+        if (problem == null) refresh(true);
+      });
+    }));
+  }
+
+  synchronized void updateLocation(String query, SearchCallback callback) {
+    if (closed || loading) {
+      callback.complete(new JSONArray(), "Weather is busy. Try again in a moment.");
+      return;
+    }
+    if (searching) {
+      callback.complete(new JSONArray(), "Place search is already in progress.");
+      return;
+    }
+    searching = true;
+    worker.execute(() -> locations.search(query, (places, category, detail) -> {
+      JSONArray result = new JSONArray();
+      for (LocationRepository.Place place : places) {
+        try {
+          result.put(new JSONObject().put("id", place.id).put("label", place.label)
+              .put("latitude", place.latitude).put("longitude", place.longitude)
+              .put("timezone", place.timezone));
+          searchedPlaces.put(place.id, place);
+        } catch (JSONException ignored) {
+        }
+      }
+      synchronized (WeatherRepository.this) {
+        searching = false;
+        if (detail != null) error = detail;
+      }
+      callback.complete(result, detail);
+    }));
+  }
+
+  synchronized void selectPlace(String id, ActionCallback callback) {
+    if (closed || loading) {
+      callback.complete("Weather is busy. Try again in a moment.");
+      return;
+    }
+    if (id == null || id.isEmpty()) {
+      callback.complete("Select a place from the search results.");
+      return;
+    }
+    worker.execute(() -> {
+      String problem = null;
+      try {
+        LocationRepository.Place place = findPlace(id);
+        if (place == null) problem = "That place is no longer available. Search again.";
+        else problem = savePlacedLocation("manual", place);
+      } catch (RuntimeException failure) {
+        problem = "Could not save that place. Try again.";
+      }
+      synchronized (WeatherRepository.this) {
+        if (problem != null) {
+          snapshot = null;
+          error = problem;
+          recordFailure(UNAVAILABLE, problem);
+        }
+      }
+      callback.complete(problem);
+      if (problem == null) refresh(true);
+    });
+  }
+
+  synchronized void setTemperatureUnit(String unit, ActionCallback callback) {
+    String value = HomeHQDatabase.CELSIUS.equals(unit) ? HomeHQDatabase.CELSIUS
+        : HomeHQDatabase.FAHRENHEIT.equals(unit) ? HomeHQDatabase.FAHRENHEIT : null;
+    if (value == null) {
+      callback.complete("Choose Fahrenheit or Celsius.");
+      return;
+    }
+    worker.execute(() -> {
+      String problem = null;
+      try {
+        ContentValues values = new ContentValues();
+        values.put("temperature_unit", value);
+        database.getWritableDatabase().update("weather_preferences", values, "id=1", null);
+        published = new State(value, published.lastSuccessAt, published.lastAttemptAt,
+            published.failureCategory, published.failureDetail, published.location);
+      } catch (RuntimeException failure) {
+        problem = "Could not save the temperature unit.";
+      }
+      synchronized (WeatherRepository.this) {
+        if (problem != null) error = problem;
+        else schedule();
+      }
+      callback.complete(problem);
+      if (problem == null) refresh(true);
+    });
+  }
+
+  synchronized void onPermissionResult(String permission, boolean granted, PermissionCallback callback) {
+    if (!LocationRepository.PERMISSION.equals(permission)) {
+      callback.complete(false);
+      return;
+    }
+    callback.complete(granted);
+  }
+
+  private void restore() {
+    State state;
+    try {
+      state = readState();
+      published = state;
+      if (state.location == null) {
+        synchronized (this) {
+          loading = false;
+          if (state.location == null) {
+            error = LocationRepository.permitted(context) ? "Frame Location is not set. Update the location." : "Location permission is needed.";
+            recordFailure(LocationRepository.permitted(context) ? LocationRepository.NOT_FOUND : LocationRepository.PERMISSION, error);
+          }
+          schedule();
+        }
+        return;
+      }
+    } catch (RuntimeException failure) {
+      synchronized (this) {
+        loading = false;
+        error = "Weather settings could not be opened.";
+        schedule();
+      }
+      return;
+    }
+    try {
+      Location location = state.location;
+      WeatherSnapshot weather = source.forecast(location);
+      synchronized (this) {
+        publish(weather, location, System.currentTimeMillis());
+        loading = false;
+        schedule();
+      }
+    } catch (WeatherFailure failure) {
+      synchronized (this) {
+        loading = false;
+        error = failure.publicMessage;
+        recordFailure(failure.category, failure.technical);
+        schedule();
+      }
+    } catch (RuntimeException failure) {
+      synchronized (this) {
+        loading = false;
+        error = "Weather service unavailable.";
+        recordFailure(UNAVAILABLE, failure.getClass().getSimpleName());
+        schedule();
+      }
+    }
+  }
+
+  private void updateWeather(int operation, long attemptAt) {
+    State state;
+    try {
+      state = readState();
+      published = state;
+    } catch (RuntimeException failure) {
+      finishFailure(operation, new WeatherFailure(UNAVAILABLE, "Weather service unavailable.",
+          failure.getClass().getSimpleName()));
+      return;
+    }
+    if (state.location == null) {
+      String category = LocationRepository.permitted(context) ? LocationRepository.NOT_FOUND
+          : LocationRepository.PERMISSION;
+      finishFailure(operation, new WeatherFailure(category,
+          "Weather needs a Frame Location. Update the location.", "Frame Location is not set."));
+      return;
+    }
+    try {
+      WeatherSnapshot weather = source.forecast(state.location);
+      synchronized (this) {
+        if (closed || operation != generation) return;
+        publish(weather, state.location, attemptAt);
+      }
+    } catch (WeatherFailure failure) {
+      finishFailure(operation, failure);
+    } catch (RuntimeException failure) {
+      finishFailure(operation, new WeatherFailure(UNAVAILABLE, "Weather service unavailable.",
+          failure.getClass().getSimpleName()));
+    } finally {
+      synchronized (this) {
+        if (!closed && operation == generation) {
+          requesting = false;
+          schedule();
+        }
+      }
+    }
+  }
+
+  private void finishFailure(int operation, WeatherFailure failure) {
+    synchronized (this) {
+      if (closed || operation != generation) return;
+      snapshot = null;
+      error = failure.publicMessage;
+      nextRefreshAt = System.currentTimeMillis() + REFRESH_INTERVAL_MS;
+      recordFailure(failure.category, failure.technical);
+      requesting = false;
+      schedule();
+    }
+  }
+
+  private synchronized void publish(WeatherSnapshot weather, Location location, long attemptAt) {
+    snapshot = weather.json;
+    error = null;
+    nextRefreshAt = attemptAt + REFRESH_INTERVAL_MS;
+    ContentValues values = new ContentValues();
+    values.put("last_success_at", attemptAt);
+    values.put("last_attempt_at", attemptAt);
+    values.putNull("failure_category");
+    values.putNull("failure_detail");
+    values.put("failure_at", 0);
+    database.getWritableDatabase().update("weather_preferences", values, "id=1", null);
+    published = new State(published, published.location, attemptAt, attemptAt, null, null);
+  }
+
+  private synchronized void recordFailure(String category, String detail) {
+    ContentValues values = new ContentValues();
+    values.put("last_attempt_at", System.currentTimeMillis());
+    values.put("failure_category", category);
+    values.put("failure_detail", detail);
+    values.put("failure_at", System.currentTimeMillis());
+    try {
+      database.getWritableDatabase().update("weather_preferences", values, "id=1", null);
+    } catch (RuntimeException ignored) {
+    }
+    published = new State(published, published.location, published.lastSuccessAt,
+        values.getAsLong("last_attempt_at"), category, detail);
+  }
+
+  private State readState() {
+    SQLiteDatabase db = database.getReadableDatabase();
+    String temperatureUnit = HomeHQDatabase.FAHRENHEIT;
+    long lastSuccessAt = 0;
+    long lastAttemptAt = 0;
+    String failureCategory = null;
+    String failureDetail = null;
+    Location location = null;
+    try (Cursor row = db.query("weather_preferences",
+        new String[]{"temperature_unit", "last_success_at", "last_attempt_at",
+            "failure_category", "failure_detail"}, "id=1", null, null, null, null)) {
+      if (row.moveToFirst()) {
+        temperatureUnit = row.getString(0);
+        lastSuccessAt = row.getLong(1);
+        lastAttemptAt = row.getLong(2);
+        failureCategory = row.isNull(3) ? null : row.getString(3);
+        failureDetail = row.isNull(4) ? null : row.getString(4);
+      }
+    }
+    try (Cursor row = db.query("frame_location",
+        new String[]{"source", "label", "latitude", "longitude", "timezone", "updated_at"},
+        "id=1", null, null, null, null)) {
+      if (row.moveToFirst()) {
+        location = new Location(row.getString(0), row.getString(1), row.getDouble(2),
+            row.getDouble(3), row.getString(4), row.getLong(5));
+      }
+    }
+    return new State(temperatureUnit, lastSuccessAt, lastAttemptAt, failureCategory,
+        failureDetail, location);
+  }
+
+  private String saveAutomaticLocation(LocationRepository.Place place) {
+    return savePlacedLocation("automatic", place);
+  }
+
+  private String savePlacedLocation(String placeSource, LocationRepository.Place place) {
+    String timezone = place.timezone;
+    if (timezone == null || timezone.isEmpty()) {
+      try {
+        JSONObject response = source.json(FORECAST_URL + "?latitude=" + place.latitude
+            + "&longitude=" + place.longitude + "&timezone=auto&current=temperature_2m");
+        timezone = response.optString("timezone", "");
+        if (timezone.isEmpty()) return "Weather service did not return the location time zone.";
+      } catch (IOException | JSONException failure) {
+        return "Weather service unavailable.";
+      }
+    }
+    return saveLocation(placeSource, place.label, place.latitude, place.longitude, timezone);
+  }
+
+  private String saveLocation(String source, String label, double latitude, double longitude,
+      String timezone) {
+    try {
+      ContentValues values = new ContentValues();
+      values.put("id", 1);
+      values.put("source", source);
+      values.put("label", label);
+      values.put("latitude", latitude);
+      values.put("longitude", longitude);
+      values.put("timezone", timezone);
+      values.put("updated_at", System.currentTimeMillis());
+      database.getWritableDatabase().insertWithOnConflict("frame_location", null, values,
+          SQLiteDatabase.CONFLICT_REPLACE);
+      published = new State(published,
+          new Location(source, label, latitude, longitude, timezone, values.getAsLong("updated_at")),
+          published.lastSuccessAt, published.lastAttemptAt, published.failureCategory,
+          published.failureDetail);
+      return null;
+    } catch (RuntimeException failure) {
+      android.util.Log.w("HomeHQ", "Could not save Frame Location", failure);
+      return "Could not save Frame Location. Try again.";
+    }
+  }
+
+  private LocationRepository.Place findPlace(String id) {
+    return searchedPlaces.get(id);
+  }
+
+  private void schedule() {
+    if (scheduled != null) scheduled.cancel(false);
+    scheduled = null;
+    if (closed || !active || loading) return;
+    long now = System.currentTimeMillis();
+    long delay = Math.max(0, nextRefreshAt - now);
+    scheduled = worker.schedule(() -> refresh(false), delay, TimeUnit.MILLISECONDS);
+  }
+
+  private static Object locationJson(Location location) throws JSONException {
+    if (location == null) return JSONObject.NULL;
+    return new JSONObject().put("source", location.source).put("label", location.label)
+        .put("latitude", location.latitude).put("longitude", location.longitude)
+        .put("timezone", location.timezone).put("updatedAt", location.updatedAt);
+  }
+
+  private static String message(String category) {
+    if (LocationRepository.PERMISSION.equals(category)) return "Location permission is needed.";
+    if (LocationRepository.NOT_FOUND.equals(category)) return "Frame Location could not be found.";
+    if (INTERNET.equals(category)) return "No internet connection.";
+    return "Weather service unavailable.";
+  }
+
+  @Override public synchronized void close() {
+    closed = true;
+    ++generation;
+    if (scheduled != null) scheduled.cancel(false);
+    worker.shutdownNow();
+    database.close();
+  }
+
+  private static final class State {
+    final String temperatureUnit;
+    final long lastSuccessAt;
+    final long lastAttemptAt;
+    final String failureCategory;
+    final String failureDetail;
+    final Location location;
+
+    State() {
+      this(HomeHQDatabase.FAHRENHEIT, 0, 0, null, null, null);
+    }
+
+    State(String temperatureUnit, long lastSuccessAt, long lastAttemptAt,
+        String failureCategory, String failureDetail, Location location) {
+      this.temperatureUnit = temperatureUnit;
+      this.lastSuccessAt = lastSuccessAt;
+      this.lastAttemptAt = lastAttemptAt;
+      this.failureCategory = failureCategory;
+      this.failureDetail = failureDetail;
+      this.location = location;
+    }
+
+    State(State previous, Location location, long lastSuccessAt, long lastAttemptAt,
+        String failureCategory, String failureDetail) {
+      this(previous.temperatureUnit, lastSuccessAt, lastAttemptAt, failureCategory,
+          failureDetail, location);
+    }
+  }
+
+  private static final class Location {
+    final String source;
+    final String label;
+    final double latitude;
+    final double longitude;
+    final String timezone;
+    final long updatedAt;
+
+    Location(String source, String label, double latitude, double longitude, String timezone,
+        long updatedAt) {
+      this.source = source;
+      this.label = label;
+      this.latitude = latitude;
+      this.longitude = longitude;
+      this.timezone = timezone;
+      this.updatedAt = updatedAt;
+    }
+  }
+
+  private static final class WeatherSnapshot {
+    final JSONObject json;
+    final long providerTime;
+
+    WeatherSnapshot(JSONObject json, long providerTime) {
+      this.json = json;
+      this.providerTime = providerTime;
+    }
+  }
+
+  private static final class WeatherFailure extends Exception {
+    final String category;
+    final String publicMessage;
+    final String technical;
+
+    WeatherFailure(String category, String publicMessage, String technical) {
+      super(publicMessage);
+      this.category = category;
+      this.publicMessage = publicMessage;
+      this.technical = technical;
+    }
+  }
+
+  private final class WeatherSource {
+    WeatherSnapshot forecast(Location location) throws WeatherFailure {
+      try {
+        boolean fahrenheit = HomeHQDatabase.FAHRENHEIT.equals(readUnit());
+        String url = FORECAST_URL
+            + "?latitude=" + location.latitude + "&longitude=" + location.longitude
+            + "&current=temperature_2m,apparent_temperature,weather_code,is_day,"
+            + "wind_speed_10m,wind_direction_10m"
+            + "&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m"
+            + "&forecast_hours=12&timezone=auto&timeformat=unixtime"
+            + "&temperature_unit=" + (fahrenheit ? "fahrenheit" : "celsius")
+            + "&wind_speed_unit=mph&precipitation_unit=inch";
+        JSONObject response = json(url);
+        return validate(response, location);
+      } catch (WeatherFailure failure) {
+        throw failure;
+      } catch (IOException failure) {
+        throw new WeatherFailure(INTERNET, "Weather service unavailable.", failure.toString());
+      } catch (JSONException | RuntimeException failure) {
+        throw new WeatherFailure(UNAVAILABLE, "Weather service unavailable.", failure.toString());
+      }
+    }
+
+    private String readUnit() {
+      return readState().temperatureUnit;
+    }
+
+    private WeatherSnapshot validate(JSONObject response, Location location)
+        throws JSONException, WeatherFailure {
+      String timezone = response.optString("timezone", null);
+      if (timezone == null || timezone.isEmpty())
+        throw invalid("Missing weather timezone");
+      JSONObject current = response.getJSONObject("current");
+      JSONObject hourly = response.getJSONObject("hourly");
+      if (!current.has("time")) throw invalid("Missing time");
+      long currentTime = current.getLong("time");
+      double temperature = number(current, "temperature_2m", -150, 150);
+      double apparent = number(current, "apparent_temperature", -150, 150);
+      int code = (int) number(current, "weather_code", 0, 99);
+      int daylight = (int) number(current, "is_day", 0, 1);
+      double wind = number(current, "wind_speed_10m", 0, 500);
+      int windDirection = (int) number(current, "wind_direction_10m", 0, 360);
+      JSONArray times = hourly.getJSONArray("time");
+      JSONArray temperatures = hourly.getJSONArray("temperature_2m");
+      JSONArray probabilities = hourly.getJSONArray("precipitation_probability");
+      JSONArray codes = hourly.getJSONArray("weather_code");
+      JSONArray winds = hourly.getJSONArray("wind_speed_10m");
+      if (times.length() < 12 || temperatures.length() < 12 || probabilities.length() < 12
+          || codes.length() < 12 || winds.length() < 12)
+        throw invalid("Incomplete hourly forecast");
+      JSONArray result = new JSONArray();
+      long previous = Long.MIN_VALUE;
+      for (int i = 0; i < 12; i++) {
+        long time = times.getLong(i);
+        if (time <= previous) throw invalid("Forecast timestamps are not ordered");
+        previous = time;
+        double hourlyTemperature = bounded(temperatures.getDouble(i), -150, 150,
+            "Hourly temperature");
+        int probability = (int) bounded(probabilities.getDouble(i), 0, 100,
+            "Hourly precipitation probability");
+        int hourlyCode = (int) bounded(codes.getDouble(i), 0, 99, "Hourly weather code");
+        double hourlyWind = bounded(winds.getDouble(i), 0, 500, "Hourly wind");
+        result.put(new JSONObject().put("time", time).put("temperature", hourlyTemperature)
+            .put("precipitationProbability", probability).put("weatherCode", hourlyCode)
+            .put("windSpeed", hourlyWind));
+      }
+      return new WeatherSnapshot(new JSONObject()
+          .put("current", new JSONObject()
+              .put("time", currentTime)
+              .put("temperature", temperature)
+              .put("apparentTemperature", apparent)
+              .put("weatherCode", code)
+              .put("isDay", daylight == 1)
+              .put("windSpeed", wind)
+              .put("windDirection", windDirection))
+          .put("hourly", result)
+          .put("timezone", timezone)
+          .put("timezoneAbbreviation", response.optString("timezone_abbreviation"))
+          .put("utcOffsetSeconds", response.optInt("utc_offset_seconds"))
+          .put("locationLabel", location.label)
+          .put("locationSource", location.source)
+          .put("fetchedAt", System.currentTimeMillis()), currentTime);
+    }
+
+    JSONObject json(String url) throws IOException, JSONException {
+      HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+      try {
+        connection.setConnectTimeout(10_000);
+        connection.setReadTimeout(10_000);
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Accept", "application/json");
+        int status = connection.getResponseCode();
+        if (status != 200) throw new IOException("Provider HTTP " + status);
+        try (InputStream input = connection.getInputStream()) {
+          ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+          byte[] buffer = new byte[8192];
+          for (int count; (count = input.read(buffer)) != -1;) {
+            if (bytes.size() + count > MAX_RESPONSE_BYTES) throw new IOException("Provider response too large");
+            bytes.write(buffer, 0, count);
+          }
+          return new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        }
+      } finally {
+        connection.disconnect();
+      }
+    }
+
+    private double number(JSONObject object, String name, double min, double max)
+        throws JSONException, WeatherFailure {
+      if (!object.has(name)) throw invalid("Missing " + name);
+      return bounded(object.getDouble(name), min, max, name);
+    }
+
+    private double bounded(double value, double min, double max, String name)
+        throws WeatherFailure {
+      if (!Double.isFinite(value) || value < min || value > max) throw invalid("Invalid " + name);
+      return value;
+    }
+
+    private WeatherFailure invalid(String detail) {
+      return new WeatherFailure(UNAVAILABLE, "Weather service unavailable.", detail);
+    }
+  }
+
+}

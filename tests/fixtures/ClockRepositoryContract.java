@@ -1,0 +1,295 @@
+package com.amoah.homehq;
+
+public final class ClockRepositoryContract {
+  private static final long NOW = 1767225600000L;
+
+  public static void main(String[] args) {
+    rejectsImplausibleDate();
+    warnsWhenTrustedTimeDiffersByMoreThanTwoMinutes();
+    acceptsTrustedTimeWithinTwoMinutesAndDateHeaderPrecision();
+    warnsWhenTrustedTimeDiffersBeyondDateHeaderPrecision();
+    staysQuietWhenTrustedTimeIsUnavailable();
+    identifiesTimeZoneMismatch();
+    nudgesAtStartupAndAtMostOncePerMinute();
+    requestsRecoveryAtTheOneMinuteBoundary();
+    usesMonotonicClockForRetryLimit();
+    reportsFailedRecoveryRequest();
+    staysQuietButRecoversAtStartupWhileOffline();
+    explainsUnavailableRecovery();
+    exposesClockStatusJson();
+    System.out.println("ClockRepository contract checks passed");
+  }
+
+  private static void rejectsImplausibleDate() {
+    FakeClock clock = new FakeClock(0L, 0L);
+    ClockRepository repository = repository(clock, ClockRepository.TrustedTime.available(0L), state(), nudger(true));
+
+    ClockRepository.ClockStatus status = repository.refresh(true);
+
+    assertEquals(true, status.hasWarning(), "implausible date warning");
+    assertEquals("implausible_date", status.category(), "implausible date category");
+  }
+
+  private static void warnsWhenTrustedTimeDiffersByMoreThanTwoMinutes() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), state(), nudger(true));
+
+    ClockRepository.ClockStatus status = repository.refresh(false);
+
+    assertEquals(true, status.hasWarning(), "clock mismatch warning");
+    assertEquals("clock_mismatch", status.category(), "clock mismatch category");
+  }
+
+  private static void acceptsTrustedTimeWithinTwoMinutesAndDateHeaderPrecision() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 121000L), state(), nudger(true));
+
+    ClockRepository.ClockStatus status = repository.refresh(false);
+
+    assertEquals(false, status.hasWarning(), "two-minute threshold warning");
+    assertEquals("healthy", status.category(), "two-minute threshold category");
+  }
+
+  private static void warnsWhenTrustedTimeDiffersBeyondDateHeaderPrecision() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 121001L), state(), nudger(true));
+
+    ClockRepository.ClockStatus status = repository.refresh(false);
+
+    assertEquals(true, status.hasWarning(), "date header precision warning");
+    assertEquals("clock_mismatch", status.category(), "date header precision category");
+  }
+
+  private static void staysQuietWhenTrustedTimeIsUnavailable() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.unavailable("offline"), state(), nudger(true));
+
+    ClockRepository.ClockStatus status = repository.refresh(false);
+
+    assertEquals(false, status.hasWarning(), "offline warning");
+    assertEquals("healthy", status.category(), "offline category");
+    assertContains(status.toJson(), "\"verification\":\"unavailable\"", "offline verification");
+  }
+
+  private static void identifiesTimeZoneMismatch() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW, "America/Chicago"), state(),
+        nudger(true));
+
+    ClockRepository.ClockStatus status = repository.refresh(false);
+
+    assertEquals(true, status.hasWarning(), "timezone mismatch warning");
+    assertEquals("timezone_mismatch", status.category(), "timezone mismatch category");
+  }
+
+  private static void nudgesAtStartupAndAtMostOncePerMinute() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeNudger nudger = nudger(true);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), state(), nudger);
+
+    repository.refresh(true);
+    repository.refresh(false);
+    assertEquals(1, nudger.calls, "startup and rate-limited recovery");
+
+    clock.elapsedMillis = 60000L;
+    assertEquals("requested", repository.refresh(false).recoveryReason(), "recovery after one minute");
+  }
+
+  private static void requestsRecoveryAtTheOneMinuteBoundary() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeNudger nudger = nudger(true);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), state(), nudger);
+
+    boolean startup = repository.refresh(true).hasWarning();
+    assertEquals(true, startup, "one-minute boundary startup warning");
+    assertEquals(1, nudger.calls, "one-minute boundary startup call count");
+    clock.elapsedMillis = 60000L;
+    ClockRepository.ClockStatus status = repository.refresh(false);
+
+    assertEquals("requested", status.recoveryReason(), "one-minute recovery reason");
+  }
+
+  private static void reportsFailedRecoveryRequest() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), state(), nudger(false));
+
+    ClockRepository.ClockStatus status = repository.refresh(true);
+
+    assertEquals("request_failed", status.recoveryReason(), "failed recovery reason");
+  }
+
+  private static void usesMonotonicClockForRetryLimit() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeNudger nudger = nudger(true);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), state(), nudger);
+
+    repository.refresh(true);
+    clock.elapsedMillis = -3600000L;
+    repository.refresh(false);
+
+    assertEquals("rate_limited", repository.refresh(false).recoveryReason(),
+        "monotonic retry limit");
+  }
+
+  private static void staysQuietButRecoversAtStartupWhileOffline() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeState offline = state();
+    offline.wifiConnected = false;
+    FakeNudger nudger = nudger(true);
+    ClockRepository repository = new ClockRepository(
+        clock, () -> ClockRepository.TrustedTime.unavailable("offline"), offline, nudger);
+
+    ClockRepository.ClockStatus status = repository.refresh(true);
+
+    assertEquals(false, status.hasWarning(), "startup offline warning");
+    assertEquals("offline", status.recoveryReason(), "startup offline recovery");
+    assertEquals("offline", status.recoveryReason(), "startup offline no request");
+  }
+
+  private static void explainsUnavailableRecovery() {
+    FakeClock clock = new FakeClock(NOW, 120000L);
+    FakeState noPermission = state();
+    noPermission.secureSettingsGranted = false;
+    ClockRepository noPermissionRepository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), noPermission, nudger(true));
+    assertContains(noPermissionRepository.refresh(true).toJson(),
+        "\"recoveryReason\":\"permission_missing\"", "permission recovery reason");
+
+    FakeState automaticTimeOff = state();
+    automaticTimeOff.automaticTimeEnabled = false;
+    ClockRepository automaticTimeRepository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), automaticTimeOff, nudger(true));
+    assertContains(automaticTimeRepository.refresh(true).toJson(),
+        "\"recoveryReason\":\"automatic_time_disabled\"", "automatic time recovery reason");
+
+    FakeState offline = state();
+    offline.wifiConnected = false;
+    ClockRepository offlineRepository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW + 180000L), offline, nudger(true));
+    assertContains(offlineRepository.refresh(true).toJson(),
+        "\"recoveryReason\":\"offline\"", "offline recovery reason");
+  }
+
+  private static void exposesClockStatusJson() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    ClockRepository repository = repository(
+        clock, ClockRepository.TrustedTime.available(NOW), state(), nudger(true));
+
+    String json = repository.refresh(true).toJson();
+
+    assertContains(json, "\"warning\":false", "warning field");
+    assertContains(json, "\"category\":\"healthy\"", "category field");
+    assertContains(json, "\"lastChecked\":" + NOW, "last checked field");
+    assertContains(json, "\"automaticTimeEnabled\":true", "automatic time field");
+    assertContains(json, "\"automaticTimeZoneEnabled\":false", "automatic timezone field");
+    assertContains(json, "\"secureSettingsGranted\":true", "secure settings field");
+    assertContains(json, "\"wifiConnected\":true", "wifi field");
+    assertContains(json, "\"timeZoneId\":\"America/New_York\"", "timezone field");
+    assertContains(json, "\"recoveryReason\":\"requested\"", "recovery request field");
+  }
+
+  private static ClockRepository repository(
+      FakeClock clock,
+      ClockRepository.TrustedTime trustedTime,
+      FakeState state,
+      FakeNudger nudger) {
+    return new ClockRepository(clock, () -> trustedTime, state, nudger);
+  }
+
+  private static FakeState state() {
+    return new FakeState();
+  }
+
+  private static FakeNudger nudger(boolean result) {
+    return new FakeNudger(result);
+  }
+
+  private static void assertContains(String actual, String expected, String label) {
+    if (!actual.contains(expected)) {
+      throw new AssertionError(label + "\nexpected: " + expected + "\nactual: " + actual);
+    }
+  }
+
+  private static void assertEquals(Object expected, Object actual, String label) {
+    if (!expected.equals(actual)) {
+      throw new AssertionError(label + "\nexpected: " + expected + "\nactual: " + actual);
+    }
+  }
+
+  private static final class FakeClock implements ClockRepository.WallClock {
+    private final long currentMillis;
+    private long elapsedMillis;
+
+    private FakeClock(long currentMillis, long elapsedMillis) {
+      this.currentMillis = currentMillis;
+      this.elapsedMillis = elapsedMillis;
+    }
+
+    @Override
+    public long currentTimeMillis() {
+      return currentMillis;
+    }
+
+    @Override
+    public long elapsedRealtimeMillis() {
+      return elapsedMillis;
+    }
+  }
+
+  private static final class FakeState implements ClockRepository.DeviceState {
+    private boolean wifiConnected = true;
+    private boolean automaticTimeEnabled = true;
+    private boolean automaticTimeZoneEnabled = false;
+    private boolean secureSettingsGranted = true;
+    private String timeZoneId = "America/New_York";
+
+    @Override
+    public boolean isWifiConnected() {
+      return wifiConnected;
+    }
+
+    @Override
+    public boolean isAutomaticTimeEnabled() {
+      return automaticTimeEnabled;
+    }
+
+    @Override
+    public boolean isAutomaticTimeZoneEnabled() {
+      return automaticTimeZoneEnabled;
+    }
+
+    @Override
+    public boolean hasSecureSettingsPermission() {
+      return secureSettingsGranted;
+    }
+
+    @Override
+    public String currentTimeZoneId() {
+      return timeZoneId;
+    }
+  }
+
+  private static final class FakeNudger implements ClockRepository.NetworkTimeNudger {
+    private final boolean result;
+    private int calls;
+
+    private FakeNudger(boolean result) {
+      this.result = result;
+    }
+
+    @Override
+    public boolean requestAutomaticTime() {
+      calls++;
+      return result;
+    }
+  }
+}

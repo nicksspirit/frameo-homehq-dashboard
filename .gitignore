@@ -1,0 +1,13 @@
+.reference/
+.local/
+/.agents/
+.DS_Store
+__pycache__/
+.signing/
+/.env
+/data/Photos-1-001/
+/src/android/build/
+/src/android/.deps/
+src/web/node_modules/
+src/web/dist/
+/src/web.zip

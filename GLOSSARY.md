@@ -1,0 +1,25 @@
+# HomeHQ
+
+HomeHQ gives a household a shared Frameo display for time, weather, calendar events, photos, tasks, and shopping.
+
+## Language
+
+**Weather Snapshot**:
+The current conditions and short forecast supplied for a location and shown across HomeHQ's weather displays.
+_Avoid_: Live weather, weather data
+
+**Weather Details**:
+The owner-facing explanation of a **Weather Snapshot**'s availability, location, and update status.
+_Avoid_: Weather error, diagnostics
+
+**Frame Location**:
+The physical place associated with the Frameo for its **Weather Snapshot**.
+_Avoid_: Home location, current location
+
+**Clock Status**:
+The owner-facing state of the Frameo's Android time and timezone, including whether the displayed clock needs attention.
+_Avoid_: Clock error, time health
+
+**Temperature Unit**:
+The device-level preference for displaying temperatures in Fahrenheit or Celsius.
+_Avoid_: Units, weather units

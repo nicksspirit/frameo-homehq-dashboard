@@ -1,0 +1,34 @@
+{
+  "latitude": 40.75,
+  "longitude": -73.99,
+  "timezone": "America/New_York",
+  "timezone_abbreviation": "EST",
+  "utc_offset_seconds": -18000,
+  "current": {
+    "time": 1798791300,
+    "interval": 900,
+    "temperature_2m": 37.4,
+    "apparent_temperature": 32.1,
+    "weather_code": 3,
+    "is_day": 1,
+    "wind_speed_10m": 8.2,
+    "wind_direction_10m": 270
+  },
+  "current_units": {
+    "temperature_2m": "°F",
+    "apparent_temperature": "°F",
+    "wind_speed_10m": "mp/h"
+  },
+  "hourly_units": {
+    "temperature_2m": "°F",
+    "precipitation_probability": "%",
+    "wind_speed_10m": "mp/h"
+  },
+  "hourly": {
+    "time": [1798786800, 1798790400, 1798794000, 1798797600, 1798801200, 1798804800, 1798808400, 1798812000, 1798815600, 1798819200, 1798822800, 1798826400],
+    "temperature_2m": [35.8, 36.2, 37.4, 38.1, 39.0, 39.7, 40.1, 40.6, 40.2, 39.4, 38.7, 37.9],
+    "precipitation_probability": [8, 8, 10, 12, 15, 18, 20, 18, 14, 12, 10, 8],
+    "weather_code": [3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 2, 3],
+    "wind_speed_10m": [7.8, 8.0, 8.2, 8.7, 9.1, 9.4, 9.2, 8.9, 8.4, 8.0, 7.7, 7.5]
+  }
+}

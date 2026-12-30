@@ -1,0 +1,195 @@
+package com.amoah.homehq;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+final class LocationRepository {
+  static final String PERMISSION = "location_unavailable";
+  static final String NOT_FOUND = "location_not_found";
+  static final String INTERNET = "no_internet";
+  private static final String GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
+  private static final long LOCATION_TIMEOUT_MS = 15_000;
+  private static final long GEOCODER_TIMEOUT_MS = 8_000;
+  private static final int SEARCH_RESULTS = 8;
+  private static final int MAX_RESPONSE_BYTES = 256 * 1024;
+
+  interface AutomaticCallback {
+    void complete(Place place, String category, String detail);
+  }
+
+  interface SearchCallback {
+    void complete(List<Place> places, String category, String detail);
+  }
+
+  static final class Place {
+    final String id;
+    final String label;
+    final double latitude;
+    final double longitude;
+    final String timezone;
+
+    Place(String id, String label, double latitude, double longitude, String timezone) {
+      this.id = id;
+      this.label = label;
+      this.latitude = latitude;
+      this.longitude = longitude;
+      this.timezone = timezone == null ? "" : timezone;
+    }
+  }
+
+  private final Context context;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final ExecutorService geocoder = Executors.newCachedThreadPool(runnable -> {
+    Thread thread = new Thread(runnable, "homehq-geocoder");
+    thread.setDaemon(true);
+    return thread;
+  });
+
+  LocationRepository(Context context) {
+    this.context = context.getApplicationContext();
+  }
+
+  static boolean permitted(Context context) {
+    return true;
+  }
+
+  void automatic(AutomaticCallback callback) {
+    geocoder.execute(() -> {
+      try {
+        JSONObject result = readJson((HttpURLConnection) URI.create("https://ipwho.is/").toURL().openConnection());
+        if (!result.optBoolean("success", true)) {
+          callback.complete(null, NOT_FOUND, result.optString("message", "Internet location was not found."));
+          return;
+        }
+        double latitude = result.getDouble("latitude");
+        double longitude = result.getDouble("longitude");
+        JSONObject timezone = result.optJSONObject("timezone");
+        String zone = timezone == null ? "" : timezone.optString("id", "");
+        List<String> parts = new ArrayList<>();
+        add(parts, result.optString("city", ""));
+        add(parts, result.optString("region", ""));
+        add(parts, result.optString("country", ""));
+        String label = parts.isEmpty() ? "Approximate internet location" : String.join(", ", parts);
+        callback.complete(new Place(id(latitude, longitude), label, latitude, longitude, zone), null, null);
+      } catch (IOException | org.json.JSONException | RuntimeException failure) {
+        callback.complete(null, INTERNET, "Internet location is unavailable. Check Wi-Fi or search for a place.");
+      }
+    });
+  }
+
+  void search(String query, SearchCallback callback) {
+    String text = query == null ? "" : query.trim();
+    if (text.length() < 2) {
+      callback.complete(new ArrayList<>(), null, null);
+      return;
+    }
+    AtomicBoolean completed = new AtomicBoolean();
+    Runnable timeout = () -> {
+      if (completed.compareAndSet(false, true)) callback.complete(new ArrayList<>(), INTERNET,
+          "Place search took too long. Try again.");
+    };
+    main.postDelayed(timeout, GEOCODER_TIMEOUT_MS);
+    geocoder.execute(() -> {
+      List<Place> places = new ArrayList<>();
+      String category = null;
+      String detail = null;
+      try {
+        String url = GEOCODING_URL + "?name="
+            + URLEncoder.encode(text, StandardCharsets.UTF_8.name())
+            + "&count=" + SEARCH_RESULTS + "&language=en&format=json";
+        HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        try {
+          connection.setConnectTimeout(8_000);
+          connection.setReadTimeout(8_000);
+          connection.setUseCaches(false);
+          connection.setRequestProperty("Accept", "application/json");
+          int status = connection.getResponseCode();
+          if (status == 400) {
+            category = null;
+          } else if (status != 200) {
+            category = INTERNET;
+            detail = "Place search service is unavailable.";
+          } else {
+            JSONObject response = readJson(connection);
+            JSONArray results = response.optJSONArray("results");
+            if (results != null) {
+              for (int i = 0; i < results.length() && i < SEARCH_RESULTS; i++) {
+                JSONObject result = results.optJSONObject(i);
+                if (result == null || !result.has("latitude") || !result.has("longitude")) continue;
+                double latitude = result.getDouble("latitude");
+                double longitude = result.getDouble("longitude");
+                String id = result.has("id") ? result.get("id").toString() : id(latitude, longitude);
+                places.add(new Place(id, placeLabel(result), latitude, longitude,
+                    result.optString("timezone", "")));
+              }
+            }
+          }
+        } finally {
+          connection.disconnect();
+        }
+      } catch (IOException | org.json.JSONException | RuntimeException failure) {
+        category = INTERNET;
+        detail = "No internet connection.";
+      }
+      List<Place> result = places;
+      String resultCategory = category;
+      String resultDetail = detail;
+      main.post(() -> {
+        if (!completed.compareAndSet(false, true)) return;
+        main.removeCallbacks(timeout);
+        callback.complete(result, resultCategory, resultDetail);
+      });
+    });
+  }
+
+  private static JSONObject readJson(HttpURLConnection connection) throws IOException {
+    try (InputStream input = connection.getInputStream()) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      for (int count; (count = input.read(buffer)) != -1;) {
+        if (bytes.size() + count > MAX_RESPONSE_BYTES)
+          throw new IOException("Place response too large");
+        bytes.write(buffer, 0, count);
+      }
+      try {
+        return new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      } catch (org.json.JSONException failure) {
+        throw new IOException("Invalid place response", failure);
+      }
+    }
+  }
+
+  private static String placeLabel(JSONObject place) {
+    List<String> parts = new ArrayList<>();
+    add(parts, place.optString("name", ""));
+    add(parts, place.optString("admin1", ""));
+    add(parts, place.optString("country", ""));
+    return parts.isEmpty() ? "Approximate location" : String.join(", ", parts);
+  }
+
+  private static String id(double latitude, double longitude) {
+    return String.format(Locale.US, "geocoder:%.5f,%.5f", latitude, longitude);
+  }
+
+  private static void add(List<String> parts, String value) {
+    if (value != null && !value.trim().isEmpty() && !parts.contains(value.trim())) parts.add(value.trim());
+  }
+}
