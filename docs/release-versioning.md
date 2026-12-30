@@ -14,3 +14,7 @@ When the dashboard is bundled into an APK, the build writes the web UI version t
 Use prerelease identifiers such as `0.1.0-beta.1` during beta development. Increment the prerelease number for another beta of the same version. Use `1.0.0` for the first stable release. After `1.0.0`, follow SemVer: increment the patch number for compatible fixes, the minor number for compatible features, and the major number for incompatible changes.
 
 Do not track local family photos, `.env`, signing keys, local agent skills, Android build output, fetched Android dependencies, web dependencies, generated web output, or the archived web workspace in Git. Track source files, documentation, scripts, tests, and dependency lockfiles.
+
+## Git baseline
+
+The initial source baseline is commit `711549a` on `main`. `.scratch/` is local issue tracking and is not part of the baseline or later Git commits. Record durable decisions and requirements in the appropriate `docs/` file.
