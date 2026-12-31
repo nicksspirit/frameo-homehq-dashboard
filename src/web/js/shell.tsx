@@ -4,6 +4,7 @@ import { signal } from '@preact/signals';
 import { dashboardClock } from './dashboard-clock';
 import type { Dashboard } from './calendar-types';
 import { transitionShell, initialShellState, type PageView, type ShellState } from './core/shell-state';
+import { initialClockGestureState, transitionClockGesture } from './core/clock-gesture';
 import { Icon } from './components/primitives';
 import { Screensaver } from './views/ambient';
 import { WeatherDetailsPanel } from './weather-ui';
@@ -37,6 +38,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
   const nightLayer = useRef<HTMLButtonElement>(null);
   const focusBeforeScreensaver = useRef<HTMLElement | null>(null);
   const clockHold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clockGesture = useRef(initialClockGestureState);
   const state = shellState.value;
   const screensaverActive = state.displayMode === 'ambient' || state.displayMode === 'night';
 
@@ -48,6 +50,20 @@ function DashboardShell({ app }: { app: Dashboard }) {
   function toggleNightDashboard() {
     app.resetIdle();
     app.setMode(app.mode === 'nightdash' ? 'day' : 'nightdash');
+  }
+
+  function handleClockTap() {
+    const transition = transitionClockGesture(clockGesture.current, { type: 'tap', now: performance.now() });
+    clockGesture.current = transition.state;
+    if (transition.effect === 'open-screensaver') {
+      app.resetIdle();
+      app.setMode(app.scheduledMode());
+    }
+  }
+
+  function cancelClockGesture() {
+    cancelClockHold();
+    clockGesture.current = transitionClockGesture(clockGesture.current, { type: 'cancel' }).state;
   }
 
   useLayoutEffect(() => {
@@ -93,22 +109,29 @@ function DashboardShell({ app }: { app: Dashboard }) {
         <Icon name={page.icon} size={26} /><span>{page.label}</span>
       </button>)}
       <button type="button" class={styles.clock} id="railClock"
-        aria-label="Clock. Long press to toggle Night dashboard mode"
+        aria-label="Clock. Double tap for the screensaver. Long press to toggle Night dashboard mode"
+        onClick={event => event.preventDefault()}
         onPointerDown={event => {
           if (event.button !== 0) return;
           cancelClockHold();
           clockHold.current = setTimeout(() => {
             clockHold.current = null;
-            toggleNightDashboard();
+            const transition = transitionClockGesture(clockGesture.current, { type: 'hold' });
+            clockGesture.current = transition.state;
+            if (transition.effect === 'toggle-night-dashboard') toggleNightDashboard();
           }, 800);
         }}
-        onPointerUp={cancelClockHold}
-        onPointerLeave={cancelClockHold}
-        onPointerCancel={cancelClockHold}
+        onPointerUp={() => {
+          if (clockHold.current === null) return;
+          cancelClockHold();
+          handleClockTap();
+        }}
+        onPointerLeave={cancelClockGesture}
+        onPointerCancel={cancelClockGesture}
         onKeyDown={event => {
           if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
           event.preventDefault();
-          toggleNightDashboard();
+          handleClockTap();
         }}>
         <ClockReadout app={app} />
       </button>
@@ -163,7 +186,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
       </div>
     </dialog>
     {state.displayMode === 'ambient' && <button ref={ambientLayer} id="ambient" class={styles.ambientLayer} type="button" aria-label="Wake HomeHQ"
-      onClick={() => { app.setMode('day'); app.go('home'); }}
+      onClick={() => app.wakeAmbient()}
       >
       <Screensaver app={app} screen="ambient" />
     </button>}

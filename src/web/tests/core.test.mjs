@@ -6,6 +6,7 @@ import { frameApi } from '../js/frame-api.ts';
 import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
 import { installNativeNavigation } from '../js/native-navigation.ts';
 import { nextAmbientStartFor, scheduledDisplayMode } from '../js/core/display-schedule.ts';
+import { initialClockGestureState, transitionClockGesture } from '../js/core/clock-gesture.ts';
 import { PageTimers } from '../js/core/page-timers.ts';
 import { convertSnapshotTemperature, normalizeWeatherFailure } from '../js/core/weather.ts';
 import { LatestWinsQueue } from '../js/core/latest-wins-queue.ts';
@@ -249,6 +250,25 @@ test('scheduled display changes at the configured start and end minute', () => {
   assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 1, 21, 15)), 'night');
 });
 
+test('sidebar clock gesture state separates tap, double tap, hold, and cancel', () => {
+  const first = transitionClockGesture(initialClockGestureState, { type: 'tap', now: 1000 });
+  assert.deepEqual(first, {
+    state: { phase: 'awaiting-second-tap', lastTapAt: 1000 }, effect: 'wait-for-second-tap',
+  });
+  assert.deepEqual(transitionClockGesture(first.state, { type: 'tap', now: 1300 }), {
+    state: initialClockGestureState, effect: 'open-screensaver',
+  });
+  assert.deepEqual(transitionClockGesture(first.state, { type: 'tap', now: 1450 }), {
+    state: { phase: 'awaiting-second-tap', lastTapAt: 1450 }, effect: 'wait-for-second-tap',
+  });
+  assert.deepEqual(transitionClockGesture(first.state, { type: 'hold' }), {
+    state: initialClockGestureState, effect: 'toggle-night-dashboard',
+  });
+  assert.deepEqual(transitionClockGesture(first.state, { type: 'cancel' }), {
+    state: initialClockGestureState, effect: 'none',
+  });
+});
+
 test('overnight schedule keeps Ambient through midnight and finds the next start', () => {
   const schedule = { delay: 2, unit: 'minutes', ambient: '20:00', night: '06:00' };
   assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 2, 2, 0)), 'ambient');
@@ -265,6 +285,23 @@ test('Ambient wake returns to Today in Day mode', () => {
   assert.equal(awake.displayMode, 'day');
   assert.deepEqual(awake.floatingView, { kind: 'none' });
   assert.equal(awake.idleSeconds, 0);
+});
+
+test('Ambient wake starts a full new idle period and uses the current schedule at its deadline', () => {
+  const asleep = { ...initialShellState, pageView: 'home', displayMode: 'ambient', idleSeconds: 120 };
+  let state = transitionShell(asleep, { type: 'wake-ambient' });
+
+  for (let second = 0; second < 119; second++) {
+    state = transitionShell(state, { type: 'idle-tick', scheduledMode: 'night', homeAfter: 60, saverAfter: 120 });
+  }
+
+  assert.equal(state.displayMode, 'day');
+  assert.equal(state.pageView, 'home');
+  assert.equal(state.idleSeconds, 119);
+
+  state = transitionShell(state, { type: 'idle-tick', scheduledMode: 'night', homeAfter: 60, saverAfter: 120 });
+  assert.equal(state.displayMode, 'night');
+  assert.equal(state.idleSeconds, 120);
 });
 
 test('returns to Today at 60 seconds and dismisses its floating view', () => {
