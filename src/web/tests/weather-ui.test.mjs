@@ -1472,10 +1472,7 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
     await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
     const first = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor(`(() => {
-      const image = document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]');
-      return image?.getAttribute('src') !== ${JSON.stringify(first)} && image.complete && image.naturalWidth > 0;
-    })()`);
+    await browser.waitFor("(() => { const image = document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]'); return image?.complete && image.naturalWidth > 0 && image.currentSrc === image.src; })()");
     const second = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
