@@ -144,7 +144,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
       </div>}
     </div>
 
-    <dialog ref={dialog} id="floating-dialog" class={styles.dialog} aria-label={floatingTitle(state)}
+    <dialog ref={dialog} id="floating-dialog" class={`${styles.dialog}${state.floatingView.kind === 'photo-gallery' ? ` ${styles.galleryDialog}` : ''}`} aria-label={floatingTitle(state)}
       onCancel={event => { event.preventDefault(); app.closeSheet(); }}
       onClick={event => { if (event.target === dialog.current) app.closeSheet(); }}>
       <div id="floating-view-content">

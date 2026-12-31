@@ -13,6 +13,7 @@ test = { sequence = ["test-web-core", "test-java-core", "test-java-http", "_test
 test-web-core = { cmd = "node --experimental-strip-types --test tests/core.test.mjs", cwd = "src/web", help = "Run pure web core tests without a DOM or Vite" }
 test-java-core = { cmd = "python3 -m unittest discover -s tests/java/core -p test_java_core.py -v", help = "Run Java functional core tests on the host JVM" }
 test-web-browser = { cmd = "npm test", cwd = "src/web", help = "Run dashboard browser tests" }
+test-web-layout = { cmd = "python3 scripts/run-web-layout-tests.py", help = "Run dashboard layout checks at 1280x800" }
 openapi = { cmd = "bash scripts/openapi.sh generate", help = "Generate and validate the OpenAPI document from the Java route catalog" }
 openapi-check = { cmd = "bash scripts/openapi.sh check", help = "Validate OpenAPI and fail when the committed document is stale" }
 test-java-http = { sequence = ["openapi-check", "_fetch-java-http-deps", "_test-java-http"], help = "Run the host black-box Java HTTP contract suite" }
