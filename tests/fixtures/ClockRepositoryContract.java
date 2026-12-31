@@ -1,5 +1,7 @@
 package com.amoah.homehq;
 
+import com.amoah.homehq.clock.ClockRepository;
+
 public final class ClockRepositoryContract {
   private static final long NOW = 1767225600000L;
 
@@ -72,7 +74,7 @@ public final class ClockRepositoryContract {
 
     assertEquals(false, status.hasWarning(), "offline warning");
     assertEquals("healthy", status.category(), "offline category");
-    assertContains(status.toJson(), "\"verification\":\"unavailable\"", "offline verification");
+    assertEquals(false, status.trustedTime().isAvailable(), "offline verification");
   }
 
   private static void identifiesTimeZoneMismatch() {
@@ -161,22 +163,21 @@ public final class ClockRepositoryContract {
     noPermission.secureSettingsGranted = false;
     ClockRepository noPermissionRepository = repository(
         clock, ClockRepository.TrustedTime.available(NOW + 180000L), noPermission, nudger(true));
-    assertContains(noPermissionRepository.refresh(true).toJson(),
-        "\"recoveryReason\":\"permission_missing\"", "permission recovery reason");
+    assertEquals("permission_missing", noPermissionRepository.refresh(true).recoveryReason(),
+        "permission recovery reason");
 
     FakeState automaticTimeOff = state();
     automaticTimeOff.automaticTimeEnabled = false;
     ClockRepository automaticTimeRepository = repository(
         clock, ClockRepository.TrustedTime.available(NOW + 180000L), automaticTimeOff, nudger(true));
-    assertContains(automaticTimeRepository.refresh(true).toJson(),
-        "\"recoveryReason\":\"automatic_time_disabled\"", "automatic time recovery reason");
+    assertEquals("automatic_time_disabled", automaticTimeRepository.refresh(true).recoveryReason(),
+        "automatic time recovery reason");
 
     FakeState offline = state();
     offline.wifiConnected = false;
     ClockRepository offlineRepository = repository(
         clock, ClockRepository.TrustedTime.available(NOW + 180000L), offline, nudger(true));
-    assertContains(offlineRepository.refresh(true).toJson(),
-        "\"recoveryReason\":\"offline\"", "offline recovery reason");
+    assertEquals("offline", offlineRepository.refresh(true).recoveryReason(), "offline recovery reason");
   }
 
   private static void exposesClockStatusJson() {
@@ -184,17 +185,17 @@ public final class ClockRepositoryContract {
     ClockRepository repository = repository(
         clock, ClockRepository.TrustedTime.available(NOW), state(), nudger(true));
 
-    String json = repository.refresh(true).toJson();
+    ClockRepository.ClockStatus status = repository.refresh(true);
 
-    assertContains(json, "\"warning\":false", "warning field");
-    assertContains(json, "\"category\":\"healthy\"", "category field");
-    assertContains(json, "\"lastChecked\":" + NOW, "last checked field");
-    assertContains(json, "\"automaticTimeEnabled\":true", "automatic time field");
-    assertContains(json, "\"automaticTimeZoneEnabled\":false", "automatic timezone field");
-    assertContains(json, "\"secureSettingsGranted\":true", "secure settings field");
-    assertContains(json, "\"wifiConnected\":true", "wifi field");
-    assertContains(json, "\"timeZoneId\":\"America/New_York\"", "timezone field");
-    assertContains(json, "\"recoveryReason\":\"requested\"", "recovery request field");
+    assertEquals(false, status.hasWarning(), "warning");
+    assertEquals("healthy", status.category(), "category");
+    assertEquals(NOW, status.lastChecked(), "last checked");
+    assertEquals(true, status.automaticTimeEnabled(), "automatic time");
+    assertEquals(false, status.automaticTimeZoneEnabled(), "automatic timezone");
+    assertEquals(true, status.secureSettingsGranted(), "secure settings");
+    assertEquals(true, status.wifiConnected(), "wifi");
+    assertEquals("America/New_York", status.timeZoneId(), "timezone");
+    assertEquals("requested", status.recoveryReason(), "recovery request");
   }
 
   private static ClockRepository repository(

@@ -4,6 +4,10 @@ import com.amoah.homehq.calendar.CalendarRepository;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.settings.SettingsPolicy;
+import com.amoah.homehq.clock.ClockRepository;
+import com.amoah.homehq.core.DashboardUrlPolicy;
+import com.amoah.homehq.core.NavigationPolicy;
+import com.amoah.homehq.core.PortalPolicy;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -439,10 +443,10 @@ public class MainActivity extends Activity {
    * check both URL inputs: never load or save file:, content: or javascript:.
    */
   private static boolean isWebUrl(String url) {
-    String scheme = Uri.parse(url).getScheme();
-    if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) return true;
-    Log.w(TAG, "Ignoring non-web dashboard URL (scheme " + scheme + ")");
-    return false;
+    com.amoah.homehq.core.Result<Boolean, DashboardUrlPolicy.Error> result =
+        DashboardUrlPolicy.isWebUrl(url);
+    if (!result.isOk() || !result.value) Log.w(TAG, "Ignoring non-web dashboard URL");
+    return result.isOk() && result.value;
   }
 
   /**
@@ -450,12 +454,9 @@ public class MainActivity extends Activity {
    * tokens, and any app with READ_LOGS (or anyone with ADB) can read the log.
    */
   static String forLog(String url) {
-    Uri u = Uri.parse(url);
-    String port = u.getPort() == -1 ? "" : ":" + u.getPort();
-    String path = u.getEncodedPath() == null ? "" : u.getEncodedPath();
-    boolean hidden = u.getEncodedUserInfo() != null || u.getEncodedQuery() != null
-        || u.getEncodedFragment() != null;
-    return u.getScheme() + "://" + u.getHost() + port + path + (hidden ? " (query, fragment or user info not logged)" : "");
+    com.amoah.homehq.core.Result<String, DashboardUrlPolicy.Error> result =
+        DashboardUrlPolicy.safeLogValue(url);
+    return result.isOk() ? result.value : "(invalid URL not logged)";
   }
 
   // Some WebViews report the page's certificate error before onPageStarted, so remember the
@@ -467,7 +468,7 @@ public class MainActivity extends Activity {
   }
 
   private void refreshClockStatus(boolean startup) {
-    ClockRepository repository = new ClockRepository(this, () -> {
+    ClockRepository repository = AndroidClockAdapters.create(this, () -> {
       boolean allowed = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
           == PackageManager.PERMISSION_GRANTED && wifiConnected()
           && Settings.Global.getInt(getContentResolver(), Settings.Global.AUTO_TIME, 1) == 1;
@@ -505,7 +506,8 @@ public class MainActivity extends Activity {
         result.put("current", current);
         result.put("hourly", hours);
       }
-      org.json.JSONObject clock = clockStatus == null ? new org.json.JSONObject() : new org.json.JSONObject(clockStatus.toJson());
+      org.json.JSONObject clock = clockStatus == null ? new org.json.JSONObject()
+          : AndroidClockAdapters.statusJson(clockStatus);
       clock.put("detail", clockDetail(clock));
       result.put("clock", clock);
       return result.toString();
@@ -616,9 +618,9 @@ public class MainActivity extends Activity {
   }
 
   private static boolean bundledUrl(String url) {
-    if (url == null) return false;
-    Uri uri = Uri.parse(url);
-    return "http".equals(uri.getScheme()) && DashboardServer.HOST.equals(uri.getAuthority());
+    com.amoah.homehq.core.Result<Boolean, DashboardUrlPolicy.Error> result =
+        DashboardUrlPolicy.isBundledUrl(url, DashboardServer.HOST);
+    return result.isOk() && result.value;
   }
 
   private void shareCalendarSession(WebView view, String url) {
@@ -765,8 +767,9 @@ public class MainActivity extends Activity {
       c.setReadTimeout(PROBE_TIMEOUT_MS);
       int code = c.getResponseCode();
       // Like Android: an empty 200 (some proxies send it for 204) also means online.
-      if (code == 204 || (code == 200 && c.getContentLength() == 0)) return PROBE_ONLINE;
-      if (code >= 200 && code < 400) {
+      PortalPolicy.Probe result = PortalPolicy.classifyResponse(code, c.getContentLength());
+      if (result == PortalPolicy.Probe.ONLINE) return PROBE_ONLINE;
+      if (result == PortalPolicy.Probe.PORTAL) {
         Log.i(TAG, "Wi-Fi sign-in page found (probe answered " + code + ")");
         return PROBE_PORTAL;
       }
@@ -779,31 +782,35 @@ public class MainActivity extends Activity {
   }
 
   private void onProbe(int result) {
-    if (!resumed) return;
-    if (portalMode) {
-      if (result == PROBE_ONLINE || !wifiConnected()) {
-        Log.i(TAG, result == PROBE_ONLINE ? "Signed in to Wi-Fi, back to the dashboard" : "Wi-Fi dropped during sign-in");
-        portalFound = false;
+    PortalPolicy.Probe probe = result == PROBE_ONLINE ? PortalPolicy.Probe.ONLINE
+        : result == PROBE_PORTAL ? PortalPolicy.Probe.PORTAL : PortalPolicy.Probe.FAILED;
+    PortalPolicy.Plan plan = PortalPolicy.plan(resumed, portalMode, wifiConnected(), portalDismissed,
+        portalFailed, offline.getVisibility() == View.VISIBLE, probe,
+        SystemClock.elapsedRealtime() - portalSince, PORTAL_GIVE_UP_MS);
+    if (resumed) portalFound = plan.portalFound;
+    switch (plan.action) {
+      case OPEN_PORTAL:
+        openPortal();
+        return;
+      case UPDATE_SIGN_IN:
+        setOfflineText();
+        return;
+      case RETURN_TO_DASHBOARD:
+        if (plan.dismissPortal) portalDismissed = true;
+        Log.i(TAG, result == PROBE_ONLINE ? "Signed in to Wi-Fi, back to the dashboard" : "Leaving Wi-Fi sign-in");
         leavePortal();
         return;
-      }
-      if (SystemClock.elapsedRealtime() - portalSince > PORTAL_GIVE_UP_MS) {
-        Log.w(TAG, "Wi-Fi sign-in page still up after 10 min, retrying the dashboard");
-        portalDismissed = true; // the offline screen offers "Sign in to Wi-Fi" instead
-        leavePortal();
-        return;
-      }
-      if (portalFailed && result == PROBE_PORTAL) {
+      case RELOAD_PORTAL:
         portalFailed = false;
         load(PORTAL_PROBE);
-      }
-      handler.postDelayed(portalCheck, PORTAL_CHECK_MS);
-      return;
+        handler.postDelayed(portalCheck, PORTAL_CHECK_MS);
+        return;
+      case CHECK_AGAIN:
+        handler.postDelayed(portalCheck, PORTAL_CHECK_MS);
+        return;
+      case NONE:
+        return;
     }
-    portalFound = result == PROBE_PORTAL;
-    if (!portalFound || offline.getVisibility() != View.VISIBLE) return;
-    if (portalDismissed) setOfflineText(); // offers the Sign in button instead
-    else openPortal();
   }
 
   /**
@@ -1034,28 +1041,13 @@ public class MainActivity extends Activity {
     return getPackageName() + "/" + NavigationService.class.getName();
   }
 
-  private boolean isNavigationEntry(String entry) {
-    return new ComponentName(this, NavigationService.class).equals(ComponentName.unflattenFromString(entry));
-  }
-
   private boolean isNavigationListed(String services) {
-    if (services == null) return false;
-    for (String entry : services.split(":")) {
-      if (isNavigationEntry(entry)) return true;
-    }
-    return false;
+    return NavigationPolicy.containsService(services, getPackageName(), NavigationService.class.getName());
   }
 
   /** The enabled services list without the navigation service. */
   private String withoutNavigation(String services) {
-    if (services == null) return "";
-    StringBuilder rest = new StringBuilder();
-    for (String entry : services.split(":")) {
-      if (entry.isEmpty() || isNavigationEntry(entry)) continue;
-      if (rest.length() > 0) rest.append(':');
-      rest.append(entry);
-    }
-    return rest.toString();
+    return NavigationPolicy.withoutService(services, getPackageName(), NavigationService.class.getName());
   }
 
   private void setNavigationServices(String services) {

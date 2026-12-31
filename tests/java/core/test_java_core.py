@@ -15,9 +15,13 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/Result.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/Strings.java",
+                ROOT / "src/android/src/com/amoah/homehq/core/DashboardUrlPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/core/NavigationPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/core/PortalPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/settings/SettingsPolicy.java",
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
                 pathlib.Path(__file__).with_name("SettingsPolicyTest.java"),
+                pathlib.Path(__file__).with_name("AppPolicyTest.java"),
             ]
 
             # Act
@@ -43,10 +47,18 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            app_policies = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.core.AppPolicyTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
 
             # Assert
             self.assertEqual(result.returncode, 0)
             self.assertEqual(settings.returncode, 0)
+            self.assertEqual(app_policies.returncode, 0)
 
 
 if __name__ == "__main__":
