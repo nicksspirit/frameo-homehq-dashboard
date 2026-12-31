@@ -23,6 +23,7 @@ _test-browser = { cmd = "npm test", cwd = "src/web" }
 _test-package = { cmd = "python3 -m unittest discover -s tests/smoke -v" }
 screenshot = { shell = 'adb -s "$(scripts/adb-device.sh)" exec-out screencap -p > "${HOMEHQ_SCREENSHOT:-/tmp/homehq-screen.png}"', help = "Capture the connected frame as /tmp/homehq-screen.png" }
 calendar-deps = { cmd = "bash scripts/fetch-calendar-deps.sh", help = "Fetch and verify Android iCalendar dependencies" }
+check-android-api23 = { shell = 'HOMEHQ_PHOTO_SOURCE="${HOMEHQ_PHOTO_SOURCE:-$PWD/data/Photos-1-001}" HOMEHQ_KEYSTORE="${HOMEHQ_KEYSTORE:-$PWD/.signing/homehq.keystore}" bash src/android/build.sh', help = "Compile and check Android references against the API 23 baseline" }
 revert = { shell = 'adb -s "$(scripts/adb-device.sh)" uninstall com.amoah.homehq', help = "Remove HomeHQ and its app data from the frame" }
 
 [tool.poe.tasks.build-dashboard]

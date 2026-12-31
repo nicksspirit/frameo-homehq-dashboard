@@ -52,6 +52,7 @@ JAVA_SOURCES=()
 while IFS= read -r -d '' source; do JAVA_SOURCES+=("$source"); done < <(find src -name '*.java' -print0)
 javac -nowarn -source 8 -target 8 -classpath "$JAR:${DEPS[0]}:${DEPS[1]}" -d build/classes \
   "${JAVA_SOURCES[@]}" build/gen/com/amoah/homehq/R.java
+python3 ../../scripts/check-android-api23.py --classes build/classes
 
 "$BT/d8" --min-api 23 --lib "$JAR" --output build build/biweekly-text.jar "${DEPS[1]}" $(find build/classes -name '*.class')
 unzip -q "${DEPS[0]}" 'biweekly/*.properties' -d build/java-resources
