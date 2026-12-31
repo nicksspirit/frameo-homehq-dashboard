@@ -13,7 +13,6 @@ import styles from './shell.module.css';
 export const shellState = signal<ShellState>(initialShellState);
 const shellClock = signal(new Date());
 export const idleSeconds = signal(0);
-let floatingMount: ((root: HTMLElement, close: () => void) => void) | null = null;
 
 const pages: Array<{ id: PageView; label: string; icon: 'home' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
   { id: 'home', label: 'Today', icon: 'home' },
@@ -48,14 +47,6 @@ function DashboardShell({ app }: { app: Dashboard }) {
         && previous.isConnected && !previous.closest('[hidden], [inert]');
       (visible ? previous : document.querySelector<HTMLElement>('#rail [aria-current="page"], #railClock'))?.focus();
     }
-  }, [state.floatingView]);
-
-  useLayoutEffect(() => {
-    if (state.floatingView.kind !== 'legacy' || !floatingMount) return;
-    const mount = floatingMount;
-    floatingMount = null;
-    const content = document.querySelector<HTMLElement>('[data-legacy-floating]');
-    if (content) mount(content, () => app.closeSheet());
   }, [state.floatingView]);
 
   useLayoutEffect(() => {
@@ -119,15 +110,11 @@ function DashboardShell({ app }: { app: Dashboard }) {
         {(state.floatingView.kind === 'calendar-event' || state.floatingView.kind === 'calendar-overlap') &&
           <CalendarFloatingView view={state.floatingView} close={() => app.closeSheet()} />}
         {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView close={() => app.closeSheet()} />}
+        {state.floatingView.kind === 'task-attribution' && <TaskAttributionView app={app} choreId={state.floatingView.choreId} />}
         {state.floatingView.kind === 'full-event-title' && <section class="sheet-pad">
           <h2 class="serif sheet-h">Full title</h2><p class="sheet-p">{state.floatingView.title}</p>
-          <button type="button" class={styles.legacyClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>
+          <button type="button" class={styles.dialogClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>
         </section>}
-        {state.floatingView.kind === 'legacy' && <>
-          <button class={styles.legacyClose} type="button" aria-label="Close" onClick={() => app.closeSheet()}>×</button>
-          <div data-legacy-floating class={`${styles.legacyPanel} ${state.floatingView.className}`}
-            dangerouslySetInnerHTML={{ __html: state.floatingView.content }} />
-        </>}
       </div>
     </dialog>
     {state.displayMode === 'ambient' && <button ref={ambientLayer} id="ambient" class={styles.ambientLayer} type="button" aria-label="Wake HomeHQ"
@@ -138,6 +125,25 @@ function DashboardShell({ app }: { app: Dashboard }) {
     {state.displayMode === 'night' && <button ref={nightLayer} id="night" type="button" class={styles.nightLayer} aria-label="Open Night dashboard"
       onClick={() => app.setMode('nightdash')}><Screensaver app={app} screen="night" /></button>}
   </div>;
+}
+
+function TaskAttributionView({ app, choreId }: { app: Dashboard; choreId: string }) {
+  const chore = app.state.chores.find(item => item.id === choreId);
+  if (!chore) return null;
+  return <section class="sheet-pad" aria-labelledby="task-attribution-title">
+    <div class="label">{chore.emoji} {app.esc(chore.title)}</div>
+    <h2 class="serif sheet-h" id="task-attribution-title">Who did it?</h2>
+    <div class="add-who add-who--big">
+      {app.state.people.map(person => <button type="button" class="who-btn" data-by={person.id}
+        style={app.pstyle(person)} onClick={() => {
+          app.emit('task-attribution', { choreId, personId: person.id });
+          app.closeSheet();
+        }}>
+        <span class="avatar" style={app.pstyle(person)}>{person.name[0]}</span><span>{person.name}</span>
+      </button>)}
+    </div>
+    <button type="button" class={styles.dialogClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>
+  </section>;
 }
 
 function ClockReadout({ app }: { app: Dashboard }) {
@@ -152,7 +158,7 @@ function floatingTitle(state: ShellState) {
     case 'calendar-event': return 'Calendar event';
     case 'calendar-overlap': return 'Overlapping calendar events';
     case 'full-event-title': return 'Full event title';
-    case 'legacy': return 'HomeHQ dialog';
+    case 'task-attribution': return 'Who did it?';
     default: return 'HomeHQ dialog';
   }
 }
@@ -177,8 +183,4 @@ export function currentShellState() {
 
 export function updateShellClock(now: Date) {
   shellClock.value = now;
-}
-
-export function setFloatingMount(mount: ((root: HTMLElement, close: () => void) => void) | null) {
-  floatingMount = mount;
 }

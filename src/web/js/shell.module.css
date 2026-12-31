@@ -141,8 +141,7 @@
 .nightLayer { display: grid; place-items: center; border: 0; background: #000; color: #fff; cursor: pointer; }
 .ambientLayer:focus-visible, .nightLayer:focus-visible { outline: 3px solid var(--alert); outline-offset: -6px; }
 
-.legacyPanel { position: relative; width: 620px; max-height: 90vh; overflow: auto; background: var(--paper); }
-.legacyClose {
+.dialogClose {
   position: absolute;
   z-index: 2;
   top: 14px;

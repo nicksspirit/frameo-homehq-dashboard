@@ -129,6 +129,7 @@ export interface LegacyEventMap {
   'photo-layout': LegacyLayout;
   'open-photo-gallery': undefined;
   'photo-details': undefined;
+  'task-attribution': { choreId: string; personId: string };
 }
 
 export interface LegacyView extends DashboardView {
@@ -162,11 +163,6 @@ export interface LegacyDashboard {
   off<K extends keyof LegacyEventMap>(name: K, listener: (value: LegacyEventMap[K]) => void): void;
   emit(name: string, value?: unknown): void;
   toast(message: string, options?: { icon?: string; ms?: number; tone?: string; undo?: () => void }): void;
-  sheet(html: string, options?: {
-    cls?: string;
-    onClose?: () => void;
-    onMount?: (root: HTMLElement, close: () => void) => void;
-  }): () => void;
   closeSheet(): void;
   centerOf(element: HTMLElement): { x: number; y: number };
   hold(element: HTMLElement, duration: number, callbacks: {

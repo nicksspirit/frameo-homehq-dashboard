@@ -9,9 +9,9 @@ export type FloatingView =
   | { kind: 'calendar-event'; eventId: string }
   | { kind: 'calendar-overlap'; eventIds: string[] }
   | { kind: 'full-event-title'; title: string }
+  | { kind: 'task-attribution'; choreId: string }
   | { kind: 'manage-stores' }
   | { kind: 'manage-usuals' }
-  | { kind: 'legacy'; content: string; className: string };
 
 export interface ShellState {
   pageView: PageView;

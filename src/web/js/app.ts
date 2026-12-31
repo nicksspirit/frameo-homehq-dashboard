@@ -1,6 +1,6 @@
 import { scheduledMode, screensaverDelay } from './display-settings';
 import { startIdleClock, type IdleScheduler } from './core/idle';
-import { mountDashboardShell, dispatchShell, currentShellState, setFloatingMount, updateShellClock } from './shell';
+import { mountDashboardShell, dispatchShell, currentShellState, updateShellClock } from './shell';
 import type { PageView, DisplayMode } from './core/shell-state';
 
 // Core shell: router, demo clock, idle/ambient, toasts, sheets, helpers.
@@ -177,22 +177,8 @@ import type { PageView, DisplayMode } from './core/shell-state';
     function kill() { dispatchShell({ type: 'toast', toast: null }); }
   };
 
-  // ------------------------------------------------------------ sheets (modal cards)
-  var sheetClose: (() => void) | null = null;
-  App.sheet = function (html: string, opts: { cls?: string; onClose?: () => void; onMount?: (root: HTMLElement, close: () => void) => void } = {}) {
-    if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
-    sheetClose = opts.onClose || null;
-    setFloatingMount(opts.onMount || null);
-    dispatchShell({ type: 'open-floating', view: { kind: 'legacy', content: html, className: opts.cls || '' } });
-    function close() { App.closeSheet(); }
-    return close;
-  };
   App.closeSheet = function () {
-    const onClose = sheetClose;
-    sheetClose = null;
-    setFloatingMount(null);
     if (currentShellState().floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' });
-    onClose?.();
   };
   App.openFloatingView = function (view: import('./core/shell-state').FloatingView) {
     if (currentShellState().floatingView.kind !== 'none') App.closeSheet();

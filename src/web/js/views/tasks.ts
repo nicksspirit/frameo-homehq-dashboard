@@ -106,22 +106,8 @@ import { PageTimers } from '../core/page-timers';
   }
 
   // "Anyone" chores ask who did it, so stars go to the right kid
-  function whoDidIt(c: import('../globals').LegacyChore, btn: HTMLElement) {
-    App.sheet('<div class="sheet-pad"><div class="label">' + c.emoji + ' ' + App.esc(c.title) + '</div><h2 class="serif sheet-h">Who did it?</h2>' +
-      '<div class="add-who add-who--big">' + D.people.map(function (p) {
-        return '<button class="who-btn" data-by="' + p.id + '" style="' + App.pstyle(p) + '">' + App.avatar(p, 88) + '<span>' + p.name + '</span></button>';
-      }).join('') + '</div></div>', {
-      onMount: function (s, close) {
-        s.addEventListener('click', function (e: MouseEvent) {
-          var target = e.target instanceof Element ? e.target : null;
-          var b = target?.closest<HTMLElement>('[data-by]');
-          if (!b) return;
-          close();
-          var fresh = V.el?.querySelector<HTMLElement>('[data-ch="' + c.id + '"]');
-          complete(c, fresh || btn, b.dataset.by);
-        });
-      }
-    });
+  function whoDidIt(c: import('../globals').LegacyChore) {
+    App.openFloatingView?.({ kind: 'task-attribution', choreId: c.id });
   }
 
   function onClick(e: MouseEvent) {
@@ -141,7 +127,7 @@ import { PageTimers } from '../core/page-timers';
         App.emit('data');
         return;
       }
-      if (c.who === 'any') return whoDidIt(c, t);
+      if (c.who === 'any') return whoDidIt(c);
       complete(c, t);
     }
   }
@@ -154,6 +140,11 @@ import { PageTimers } from '../core/page-timers';
     },
     resume: function () { timers.resume(); render(); },
     hide: function () { timers.pause(); },
+  });
+  App.on('task-attribution', function (selection) {
+    var chore = D.chores.find(function (item) { return item.id === selection.choreId; });
+    var button = V.el?.querySelector<HTMLElement>('[data-ch="' + selection.choreId + '"]');
+    if (chore && button) complete(chore, button, selection.personId);
   });
   App.on('time', function () { V.routine = null; });
 })();
