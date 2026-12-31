@@ -76,6 +76,9 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
     this.count = 0;
     this.timer = null;
     this.current = null;
+    this.pendingImage = null;
+    this.pendingReveal = null;
+    this.revealTimer = null;
   }) as unknown as LegacyDashboard['Slideshow'];
   var S = App.Slideshow.prototype;
 
@@ -119,6 +122,7 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
   };
 
   S.render = function (this: LegacySlideshow, slide: LegacySlide) {
+    if (this.pendingReveal) this.pendingReveal();
     var self = this;
     this.current = slide;
     var wrap = document.createElement('div');
@@ -135,13 +139,38 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
     var shown = false;
     function show() {
       if (shown) return; shown = true;
+      self.clearReveal(false);
       node.classList.add('is-in');
       node.style.opacity = '';
       old.forEach(function (o) { o.remove(); });
     }
-    if (first && !first.complete) { first.addEventListener('load', show); first.addEventListener('error', show); setTimeout(show, 2500); }
+    this.pendingImage = first;
+    this.pendingReveal = show;
+    if (first && !first.complete) this.armReveal();
     else show();
     if (this.o.onChange) this.o.onChange(slide);
+  };
+
+  S.armReveal = function (this: LegacySlideshow) {
+    if (!this.pendingReveal || !this.pendingImage) return;
+    if (this.revealTimer !== null) return;
+    if (this.pendingImage.complete) return this.pendingReveal();
+    this.pendingImage.addEventListener('load', this.pendingReveal);
+    this.pendingImage.addEventListener('error', this.pendingReveal);
+    this.revealTimer = setTimeout(this.pendingReveal, 2500);
+  };
+
+  S.clearReveal = function (this: LegacySlideshow, keepPending: boolean) {
+    if (this.revealTimer !== null) clearTimeout(this.revealTimer);
+    this.revealTimer = null;
+    if (this.pendingImage && this.pendingReveal) {
+      this.pendingImage.removeEventListener('load', this.pendingReveal);
+      this.pendingImage.removeEventListener('error', this.pendingReveal);
+    }
+    if (!keepPending) {
+      this.pendingImage = null;
+      this.pendingReveal = null;
+    }
   };
 
   S.next = function (this: LegacySlideshow) {
@@ -163,6 +192,14 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = setInterval(function () { self.next(); }, this.o.interval);
   };
-  S.start = function (this: LegacySlideshow) { if (!this.current) this.next(); if (!this.timer) this.restart(); };
-  S.stop = function (this: LegacySlideshow) { if (this.timer !== null) clearInterval(this.timer); this.timer = null; };
+  S.start = function (this: LegacySlideshow) {
+    if (!this.current) this.next();
+    else if (this.pendingReveal) this.armReveal();
+    if (!this.timer) this.restart();
+  };
+  S.stop = function (this: LegacySlideshow) {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.clearReveal(true);
+  };
 })();

@@ -100,10 +100,15 @@ export interface LegacySlideshow {
   count: number;
   timer: ReturnType<typeof setInterval> | null;
   current: LegacySlide | null;
+  pendingImage: HTMLImageElement | null;
+  pendingReveal: (() => void) | null;
+  revealTimer: ReturnType<typeof setTimeout> | null;
   refill(): void;
   take(predicate?: (photo: LegacyPhoto) => boolean): LegacyPhoto | null;
   pick(): LegacySlide | null;
   render(slide: LegacySlide): void;
+  armReveal(): void;
+  clearReveal(keepPending: boolean): void;
   next(): void;
   prev(): void;
   setLayout(layout: LegacyLayout): void;

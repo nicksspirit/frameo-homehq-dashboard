@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { photos, photoStatus, setPhotoFavourite, deletePhoto, type PhotoRecord } from '../photo-client';
 import type { Dashboard } from '../calendar-types';
 import '../../css/views/photos.css';
@@ -10,7 +10,7 @@ type Slideshow = InstanceType<Dashboard['Slideshow']> & {
   next(): void;
   prev(): void;
   setLayout(layout: Layout): void;
-  o: { captions: boolean };
+  o: { layout: Layout; captions: boolean };
 };
 
 let app: Dashboard;
@@ -131,19 +131,29 @@ function SlideshowStage({ layout, details, active, onLayoutChange }: {
   const show = useRef<Slideshow | null>(null);
   const [current, setCurrent] = useState<PhotoRecord[]>([]);
 
-  useEffect(() => {
-    if (!active || !stage.current || photos.value.length === 0) return;
-    const instance = new app.Slideshow(stage.current, {
+  useLayoutEffect(() => {
+    if (!stage.current) return;
+    if (!photos.value.length) {
+      show.current?.stop();
+      return;
+    }
+    if (!show.current) show.current = new app.Slideshow(stage.current, {
       layout, captions: details, interval: 15000,
       onChange: slide => setCurrent(slide.photos),
     }) as Slideshow;
-    show.current = instance;
-    instance.start();
-    return () => { instance.stop(); show.current = null; };
+    if (active) show.current.start();
+    else show.current.stop();
   }, [active, photos.value.length]);
 
-  useEffect(() => { show.current?.setLayout(layout); }, [layout]);
-  useEffect(() => { if (show.current) { show.current.o.captions = details; show.current.next(); } }, [details]);
+  useEffect(() => {
+    if (show.current && show.current.o.layout !== layout) show.current.setLayout(layout);
+  }, [layout]);
+  useEffect(() => {
+    if (show.current && show.current.o.captions !== details) {
+      show.current.o.captions = details;
+      show.current.next();
+    }
+  }, [details]);
 
   const photo = photos.value.find(item => item.id === current[0]?.id) || current[0];
   return <div class="photo-stage" aria-label="Photo slideshow">

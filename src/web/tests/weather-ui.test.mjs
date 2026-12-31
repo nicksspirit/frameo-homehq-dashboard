@@ -73,8 +73,8 @@ function calendarPayload(events = []) {
   };
 }
 
-function photoPayload() {
-  return { photos: [], loading: false };
+function photoPayload(photos = []) {
+  return { photos, loading: false };
 }
 
 function json(response, status, value) {
@@ -98,6 +98,8 @@ async function startFixture() {
   let mode = 'available';
   let weather = availableWeather();
   let calendarEvents = [];
+  let photoRecords = [];
+  const slowPhotoResponses = [];
   let brightness = 65;
   let placesError = null;
 
@@ -106,6 +108,14 @@ async function startFixture() {
     if (request.method === 'GET' && url.pathname === '/__clock_weather_fixture__') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end('<!doctype html><html><body>Fixture route is reserved.</body></html>');
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/slow.svg') {
+      slowPhotoResponses.push(() => {
+        const body = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#345446"/></svg>';
+        response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': Buffer.byteLength(body) });
+        response.end(body);
+      });
       return;
     }
     if (url.pathname.startsWith('/api/')) {
@@ -121,7 +131,7 @@ async function startFixture() {
         return;
       }
       if (url.pathname === '/api/photos' && request.method === 'GET') {
-        json(response, 200, photoPayload());
+        json(response, 200, photoPayload(photoRecords));
         return;
       }
       if (url.pathname === '/api/photos/delete' && request.method === 'POST') {
@@ -212,6 +222,9 @@ async function startFixture() {
     setPlacesError(value) { placesError = value; },
     setWeather(value) { weather = value; },
     setCalendarEvents(value) { calendarEvents = value; },
+    setPhotos(value) { photoRecords = value; },
+    get slowPhotoCount() { return slowPhotoResponses.length; },
+    releaseSlowPhotos() { while (slowPhotoResponses.length) slowPhotoResponses.shift()(); },
     async stop() { await new Promise(resolve => server.close(resolve)); },
   };
 }
@@ -224,6 +237,15 @@ async function waitForFixtureCall(fixture, predicate, timeout = 8000) {
     await new Promise(resolve => setTimeout(resolve, 40));
   }
   throw new Error('Timed out waiting for the expected fixture request.');
+}
+
+async function waitForFixtureCondition(check, timeout = 8000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error('Timed out waiting for the fixture state.');
 }
 
 function bootScript({ autoSession = true } = {}) {
@@ -650,6 +672,67 @@ test('task completion pauses while hidden and resumes with its pending state', a
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
+test('calendar fills and scrolls its final all-day rows at 1280 by 800', async () => {
+  const fixture = await startFixture();
+  fixture.setCalendarEvents(Array.from({ length: 24 }, (_, index) => ({
+    id: `all-day-${index}`,
+    title: `All day event ${index + 1}`,
+    start: '2026-12-30',
+    end: '2026-12-31',
+    allDay: true,
+  })));
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#view-calendar .p-cal-all button')?.textContent.includes('All day event')");
+    const metrics = await browser.evaluate(`(() => {
+      const columns = [...document.querySelectorAll('#view-calendar .p-cal-all > div')];
+      const column = columns.find(node => node.querySelectorAll('button').length === 24);
+      if (!column) return null;
+      const content = document.querySelector('#view-calendar [data-page-content]');
+      column.scrollTop = column.scrollHeight;
+      const last = column.lastElementChild.getBoundingClientRect();
+      const clip = column.getBoundingClientRect();
+      return {
+        context: document.querySelector('#stage').hasAttribute('data-calendar-v1'),
+        contentHeight: content.clientHeight,
+        calendarHeight: document.querySelector('#view-calendar .p-calendar').clientHeight,
+        scrollHeight: column.scrollHeight,
+        clientHeight: column.clientHeight,
+        atBottom: column.scrollTop + column.clientHeight >= column.scrollHeight,
+        finalRowVisible: last.bottom <= clip.bottom && last.top >= clip.top,
+      };
+    })()`);
+    assert.ok(metrics);
+    assert.equal(metrics.context, true);
+    assert.ok(metrics.contentHeight >= 700);
+    assert.ok(metrics.calendarHeight > 0);
+    assert.ok(metrics.scrollHeight > metrics.clientHeight, JSON.stringify(metrics));
+    assert.equal(metrics.atBottom, true);
+    assert.equal(metrics.finalRowVisible, true);
+  });
+});
+
+test('Noticeboard and Calendar refresh the injected clock when they resume', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#view-calendar .p-cal-today')");
+    await browser.clickText('Settings', 'nav');
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 0) })");
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#view-calendar .p-cal-today')?.textContent.includes('31')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-calendar .p-cal-today')?.textContent.includes('31')"), true);
+
+    await browser.clickText('Settings', 'nav');
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 5) })");
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home .p-nb-clock-time')?.textContent.includes('4:05')");
+    assert.match(await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').textContent"), /4:05/);
+  });
+});
+
 test('shopping completion pauses while hidden and resumes with its pending state', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
@@ -667,6 +750,77 @@ test('shopping completion pauses while hidden and resumes with its pending state
     await browser.waitFor('window.homeHQPendingGrocery.done');
     assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), true);
   }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('Photos keep the same deck history when the page is hidden and resumed', async () => {
+  const fixture = await startFixture();
+  fixture.setPhotos(['one', 'two', 'three'].map((id, index) => ({
+    id,
+    url: `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23${['345446', '9a4c38', '365b89'][index]}'/%3E%3C/svg%3E`,
+    thumbnailUrl: `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='45'%3E%3Crect width='80' height='45' fill='%23${['345446', '9a4c38', '365b89'][index]}'/%3E%3C/svg%3E`,
+    width: 160,
+    height: 90,
+    fav: false,
+  })));
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')");
+    const first = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== ${JSON.stringify(first)}`);
+    const second = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
+    await browser.evaluate("App.go('calendar')");
+    await browser.evaluate("App.go('photos')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), second);
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') === ${JSON.stringify(first)}`);
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), first);
+  });
+});
+
+test('Photos cancel hidden image callbacks and fallback timers, then reveal on resume', async () => {
+  const fixture = await startFixture();
+  fixture.setPhotos([{
+    id: 'slow-photo',
+    url: '/slow.svg',
+    thumbnailUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="80" height="45"/%3E',
+    width: 160,
+    height: 90,
+    fav: false,
+  }]);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate(`(() => {
+      window.homeHQRevealTimers = { created: [], cleared: [] };
+      const set = window.setTimeout.bind(window);
+      const clear = window.clearTimeout.bind(window);
+      window.setTimeout = (callback, delay, ...args) => {
+        const handle = set(callback, delay, ...args);
+        if (delay === 2500) window.homeHQRevealTimers.created.push(handle);
+        return handle;
+      };
+      window.clearTimeout = handle => {
+        window.homeHQRevealTimers.cleared.push(handle);
+        clear(handle);
+      };
+    })()`);
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)')?.getAttribute('src') === '/slow.svg'");
+    await waitForFixtureCondition(() => fixture.slowPhotoCount > 0);
+    await browser.evaluate("App.go('calendar'); window.homeHQHiddenUntil = Date.now() + 2600");
+    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
+    const hiddenReveal = await browser.evaluate(`(() => ({
+      visible: document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in'),
+      timers: window.homeHQRevealTimers,
+      hidden: document.querySelector('#view-photos').hidden,
+    }))()`);
+    assert.equal(hiddenReveal.visible, false, JSON.stringify(hiddenReveal));
+    fixture.releaseSlowPhotos();
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)').complete");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in')"), false);
+    await browser.evaluate("App.go('photos')");
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)').naturalWidth"), 160);
+  });
 });
 
 test('Today auto-return keeps the full 120 second idle countdown', async () => {

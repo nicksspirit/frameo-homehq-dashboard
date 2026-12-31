@@ -4,7 +4,13 @@
 [data-calendar-v1] .p-cal-modes button { min-height: 42px; }
 [data-calendar-v1] .p-cal-nav button:first-child,
 [data-calendar-v1] .p-cal-nav button:last-child { font-size: 24px; min-width: 44px; }
-[data-calendar-v1] .p-cal-all > div { max-height: 125px; overflow-y: auto; }
+[data-calendar-v1] .p-cal-all > div {
+  max-height: 125px;
+  overflow-y: auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
 [data-calendar-v1] .p-cal-hours > div { font-size: 13px; }
 [data-calendar-v1] .p-cal-event { font-size: 14px; }
 [data-calendar-v1] .p-cal-event small { font-size: 12px; }
