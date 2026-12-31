@@ -1,13 +1,9 @@
 import '../css/tokens.css';
 import '../css/base.css';
-import '../css/views/tasks.css';
-import '../css/views/shopping.css';
 import '../css/views/components.css';
 import './icons';
 import './data';
 import './app';
-import './views/tasks';
-import './views/shopping';
 import { installPhotosView } from './views/photos';
 import { startPhotoClient } from './photo-client';
 import { installScreensavers } from './views/ambient';

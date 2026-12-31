@@ -152,15 +152,15 @@ import type { PageView, DisplayMode } from './core/shell-state';
     view._built = true; view._dirty = false; view._min = minuteKey();
   }
   App.go = function (name: string, opts: { rerender?: boolean; preserveIdle?: boolean } = {}) {
-    if (!App.views[name] || !['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(name)) name = 'home';
+    if ((!App.views[name] && name !== 'tasks' && name !== 'shopping') || !['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(name)) name = 'home';
     const page = name as PageView;
     if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
     if (App.current && App.current !== page) App.views[App.current]?.hide?.();
     App.current = name;
     dispatchShell({ type: 'select-page', page, resetIdle: !opts.preserveIdle });
     var view = App.views[name];
-    if (!view._built || view._dirty || opts.rerender || (view.minutely && view._min !== minuteKey())) build(name, opts);
-    else if (view.resume) view.resume($('#view-' + name + ' [data-page-content]'));
+    if (view && (!view._built || view._dirty || opts.rerender || (view.minutely && view._min !== minuteKey()))) build(name, opts);
+    else if (view?.resume) view.resume($('#view-' + name + ' [data-page-content]'));
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   };
   App.rerender = function () {

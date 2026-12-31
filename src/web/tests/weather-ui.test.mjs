@@ -504,7 +504,7 @@ async function enterAmbientThenScheduledNight(browser, onAmbient) {
     window.homeHQTestIdleTick();
   })()`);
   await browser.clickText('Today', 'nav');
-  await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
+  await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').click()");
   await browser.waitFor("document.querySelector('#ambient')");
   const ambient = await browser.evaluate("document.querySelector('#ambient').textContent");
   await onAmbient?.();
@@ -589,7 +589,8 @@ test('production dashboard does not display legacy development fixtures', async 
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('To-do', 'nav');
-    await browser.waitFor("document.querySelector('#view-tasks')?.textContent.includes('Tasks')");
+    await browser.waitFor("document.querySelector('#view-tasks')?.textContent.includes('No active tasks')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-ch]') === null"), true);
     const tasks = await browser.evaluate("document.querySelector('#view-tasks').textContent");
     await browser.clickText('Shopping', 'nav');
     await browser.waitFor("document.querySelector('#view-shopping')?.textContent.includes('Groceries')");
@@ -685,16 +686,17 @@ test('Who did it renders Preact choices and completes the selected person', asyn
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
     await browser.clickText('To-do', 'nav');
     await browser.evaluate(`(() => {
-      const chore = window.DATA.chores.find(item => item.who === 'any' && !item.done);
-      window.homeHQWhoChore = chore;
-      document.querySelector('[data-ch="' + chore.id + '"]').click();
+      const chore = document.querySelector('#view-tasks [data-owner="any"][data-task-state="open"]');
+      window.homeHQWhoChoreId = chore.dataset.taskId;
+      chore.click();
     })()`);
     await browser.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [data-by]')");
     const choice = await browser.evaluate("document.querySelector('#floating-dialog [data-by]').dataset.by");
     await browser.evaluate("document.querySelector('#floating-dialog [data-by]').click()");
     await browser.waitFor("!document.querySelector('#floating-dialog').open");
-    await browser.waitFor("window.homeHQWhoChore.done");
-    assert.equal(await browser.evaluate('window.homeHQWhoChore.doneBy'), choice);
+    const choreId = await browser.evaluate('window.homeHQWhoChoreId');
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'done'`);
+    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.doneBy`), choice);
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
@@ -724,18 +726,18 @@ test('task completion pauses while hidden and resumes with its pending state', a
     await browser.clickText('To-do', 'nav');
     await browser.clickText('After school', '#view-tasks');
     await browser.evaluate(`(() => {
-      const row = document.querySelector('#view-tasks [data-ch]:not(.is-done)');
-      const chore = window.DATA.chores.find(item => item.id === row.dataset.ch);
-      window.homeHQPendingChore = chore;
-      document.querySelector('[data-ch="' + chore.id + '"]').click();
+      const row = document.querySelector('#view-tasks [data-task-state="open"]');
+      window.homeHQPendingChoreId = row.dataset.taskId;
+      row.click();
     })()`);
     await browser.clickText('Calendar', 'nav');
     await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 450');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
-    assert.equal(await browser.evaluate('window.homeHQPendingChore.done'), false);
+    const choreId = await browser.evaluate('window.homeHQPendingChoreId');
+    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState`), 'checking');
     await browser.clickText('To-do', 'nav');
-    await browser.waitFor('window.homeHQPendingChore.done');
-    assert.equal(await browser.evaluate(`document.querySelector('[data-ch="' + window.homeHQPendingChore.id + '"]').classList.contains('is-done')`), true);
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'done'`);
+    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState`), 'done');
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
@@ -879,8 +881,8 @@ test('Noticeboard and Calendar refresh the injected clock when they resume', asy
     await browser.clickText('Settings', 'nav');
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 5) })");
     await browser.clickText('Today', 'nav');
-    await browser.waitFor("document.querySelector('#view-home .p-nb-clock-time')?.textContent.includes('4:05')");
-    assert.match(await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').textContent"), /4:05/);
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')?.textContent.includes('4:05')");
+    assert.match(await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').textContent"), /4:05/);
   });
 });
 
@@ -889,17 +891,88 @@ test('shopping completion pauses while hidden and resumes with its pending state
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
     await browser.evaluate(`(() => {
-      const grocery = window.DATA.groceries.find(item => !item.done);
-      window.homeHQPendingGrocery = grocery;
-      document.querySelector('[data-check="' + grocery.id + '"]').click();
+      const row = document.querySelector('#view-shopping [data-item-id]');
+      window.homeHQPendingGroceryId = row.dataset.itemId;
+      row.querySelector('[data-check]').click();
     })()`);
+    const initialChecked = await browser.evaluate("Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent.replace(/\\D/g, '') || 0)");
     await browser.clickText('Calendar', 'nav');
     await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 1300');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
-    assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), false);
+    assert.equal(await browser.evaluate("Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent.replace(/\\D/g, '') || 0)"), initialChecked);
     await browser.clickText('Shopping', 'nav');
-    await browser.waitFor('window.homeHQPendingGrocery.done');
-    assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), true);
+    await browser.waitFor(`Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent.replace(/\\D/g, '') || 0) > ${initialChecked}`);
+    assert.equal(await browser.evaluate("Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]').textContent.replace(/\\D/g, ''))"), initialChecked + 1);
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('Shopping preserves add, quantity, check-off, Undo, revival, and clear actions', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('#view-shopping input');
+      input.focus();
+      input.value = 'Dragonfruit';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Dragonfruit'))");
+    const addedId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Dragonfruit')).dataset.itemId");
+    await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Increase Dragonfruit quantity\"]').click()");
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] .num').textContent`), '2');
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] [data-check]').click()`);
+    await browser.clickText('Undo', '#stage');
+    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${addedId}"]')`);
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] .num').textContent`), '2');
+
+    await browser.clickText('Got it', '#view-shopping');
+    await browser.clickText('Lemons', '#view-shopping');
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Lemons'))");
+    await browser.clickText('Clear', '#view-shopping');
+    await browser.waitFor("document.querySelector('#view-shopping [data-testid=shopping-checked-count]') === null");
+    await browser.clickText('Undo', '#stage');
+    await browser.waitFor("document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent === '(2)'");
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('To-do retains routine selection and supports completion Undo', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.clickText('To-do', 'nav');
+    await browser.clickText('After school', '#view-tasks');
+    const task = await browser.evaluate(`(() => {
+      const row = document.querySelector('#view-tasks [data-task-state="open"]:not([data-owner="any"])');
+      return { id: row.dataset.taskId };
+    })()`);
+    await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${task.id}"]').click()`);
+    await browser.clickText('Calendar', 'nav');
+    await browser.clickText('To-do', 'nav');
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks [aria-pressed=true]')?.textContent"), 'After school');
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${task.id}"]')?.dataset.taskState === 'done'`);
+    await browser.clickText('Undo', '#stage');
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${task.id}"]')?.dataset.taskState === 'open'`);
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('Shopping keeps its filter, input, and checked drawer while another page is active', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.clickText('FreshCo', '#view-shopping');
+    await browser.clickText('Got it', '#view-shopping');
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('#view-shopping input');
+      input.value = 'Olive';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await browser.clickText('Calendar', 'nav');
+    await browser.clickText('Shopping', 'nav');
+    assert.equal(await browser.evaluate("document.querySelector('#view-shopping input').value"), 'Olive');
+    assert.equal(await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Filter by store\"] button[aria-pressed=true]').textContent.trim().startsWith('FreshCo')"), true);
+    assert.equal(await browser.evaluate("document.querySelector('#view-shopping [aria-expanded=true]') !== null"), true);
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
@@ -994,7 +1067,7 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
       window.homeHQActivePixelShifts = activePixelShifts;
     })()`);
     const point = await browser.evaluate(`(() => {
-      const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
+      const rect = document.querySelector('#view-home [data-testid=today-clock]').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
@@ -1020,7 +1093,7 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
 
     await browser.clickText('Today', 'nav');
     const secondPoint = await browser.evaluate(`(() => {
-      const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
+      const rect = document.querySelector('#view-home [data-testid=today-clock]').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...secondPoint, button: 'left', clickCount: 1 });
@@ -1238,7 +1311,7 @@ test('screensaver hides covered controls and restores focus to a visible rail co
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Today', 'nav');
-    await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
+    await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').click()");
     await browser.waitFor("document.activeElement?.id === 'ambient'");
     const state = await browser.evaluate(`(() => {
       const skip = document.querySelector('a[href="#view-home"]');
@@ -1329,7 +1402,7 @@ test('Today clock enters Ambient and the Ambient surface wakes to Today', async 
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     const point = await browser.evaluate(`(() => {
-      const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
+      const rect = document.querySelector('#view-home [data-testid=today-clock]').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });

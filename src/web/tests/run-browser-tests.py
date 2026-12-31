@@ -47,10 +47,14 @@ def main() -> int:
             environment = os.environ.copy()
             environment["CHROME_PATH"] = binary
             environment["HOMEHQ_DASHBOARD_DIST"] = str(site)
-            run([
+            test_command = [
                 "node", "--experimental-strip-types", "--test",
-                "tests/css-production.test.mjs", "tests/weather-ui.test.mjs",
-            ], env=environment)
+            ]
+            pattern = environment.get("HOMEHQ_BROWSER_TEST_PATTERN")
+            if pattern:
+                test_command.extend(["--test-name-pattern", pattern])
+            test_command.extend(["tests/css-production.test.mjs", "tests/weather-ui.test.mjs"])
+            run(test_command, env=environment)
     except subprocess.CalledProcessError as failure:
         return failure.returncode or 1
     return 0

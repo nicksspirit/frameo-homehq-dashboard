@@ -1,0 +1,55 @@
+.shop { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 440px; grid-template-rows: auto 1fr; gap: 16px 24px; }
+.header { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px; }
+.header h1 { font-size: 64px; line-height: .95; }
+.count { margin-right: auto; font-size: 22px; color: var(--mute); padding-top: 22px; }
+.countNumber { font-size: 34px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.countNumberSmall { font-size: 15px; font-variant-numeric: tabular-nums; }
+.stores { display: flex; gap: 5px; padding: 5px; border-radius: 999px; background: var(--paper-2); }
+.store, .storeActive { min-height: 44px; padding: 0 16px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
+.storeActive { background: var(--ink); color: var(--paper); }
+.list { min-height: 0; overflow-y: auto; padding-bottom: 110px; }
+.category { margin-bottom: 14px; }
+.categoryHeading { display: flex; justify-content: space-between; padding: 6px 4px 8px; border-bottom: 2px solid var(--ink); margin-bottom: 4px; }
+.row { display: flex; align-items: center; min-height: 76px; border-bottom: 1px solid var(--line); max-height: 120px; overflow: hidden; }
+.row.itemFlash, .itemFlash { background: rgb(var(--warm-rgb) / .45); }
+.checkButton { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 4px; text-align: left; }
+.checkBox { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; color: transparent; box-shadow: inset 0 0 0 3px var(--line); }
+.itemName { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.itemName b { font-size: 23px; font-weight: 700; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.itemName small { font-size: 16px; color: var(--mute); }
+.storeTag { font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; padding: 5px 9px; border-radius: 6px; background: var(--ink); color: var(--paper); }
+.quantity { display: flex; align-items: center; background: var(--paper-2); border-radius: 999px; margin-left: 4px; }
+.quantity button { width: 60px; height: 60px; display: grid; place-items: center; border-radius: 50%; }
+.quantity button:active { background: var(--line); }
+.quantity .num { min-width: 26px; text-align: center; font-size: 26px; }
+.rowChecking .checkBox { background: var(--ink); color: var(--paper); box-shadow: none; transform: scale(1.12); }
+.rowChecking .itemName b { color: var(--mute); text-decoration: line-through; text-decoration-thickness: 3px; }
+.rowChecking .quantity { opacity: .3; }
+.empty { font-size: 48px; line-height: 1.05; color: var(--mute); padding: 80px 0; text-align: center; }
+.drawer { margin-top: 18px; border-radius: var(--r); background: var(--paper-2); overflow: hidden; }
+.drawerHeading { width: 100%; min-height: 68px; padding: 0 22px; display: flex; align-items: center; justify-content: space-between; font-size: 21px; font-weight: 700; }
+.drawerHeading > span:first-child { display: flex; align-items: center; gap: 10px; }
+.drawerHeading .num { font-size: 24px; }
+.drawerItems { padding: 0 12px 16px; display: flex; flex-direction: column; gap: 4px; }
+.revive { min-height: 60px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; font-size: 20px; color: var(--mute); text-decoration: line-through; border-radius: 12px; }
+.revive .label { text-decoration: none; }
+.revive:active { background: var(--line); }
+.clear { margin-top: 8px; align-self: flex-start; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--paper); }
+.side { min-height: 0; display: flex; flex-direction: column; gap: 18px; }
+.addBox { background: var(--ink); color: #fff; border-radius: var(--r); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.inputWrap { display: flex; align-items: center; gap: 12px; height: 80px; padding: 0 20px; border-radius: 14px; background: #fff; color: var(--ink); }
+.input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; font-size: 28px; font-weight: 600; }
+.input::placeholder { color: #AAA59B; font-weight: 500; }
+.suggestions { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.usuals { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 8px; flex: 1; min-height: 0; }
+.usual { display: flex; flex-direction: column; justify-content: space-between; padding: 12px 14px; border-radius: 14px; background: var(--card); text-align: left; min-height: 64px; }
+.usual:active { transform: scale(.94); }
+.usual b { font-size: 19px; font-weight: 800; font-stretch: 75%; line-height: 1.05; text-transform: uppercase; letter-spacing: .01em; }
+.usual span { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+.usualActive { background: var(--ink); color: var(--paper); }
+.usualActive span { color: inherit; opacity: .85; }
+.suggestionList { display: flex; flex-direction: column; gap: 8px; }
+.suggestion { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 18px 0 22px; border-radius: 14px; background: var(--card); text-align: left; }
+.suggestion b { flex: 1; font-size: 22px; }
+.suggestion:focus-visible, .checkButton:focus-visible, .quantity button:focus-visible, .store:focus-visible, .storeActive:focus-visible, .drawerHeading:focus-visible, .revive:focus-visible, .clear:focus-visible, .usual:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

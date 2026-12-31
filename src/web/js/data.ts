@@ -152,4 +152,6 @@ const emptyData: LegacyData = {
   _gid: () => `g${++emptyId}`,
 };
 
-window.DATA = developmentFixture('legacy', sampleData)?.data ?? emptyData;
+export const developmentListData = developmentFixture('legacy', sampleData)?.data ?? null;
+
+window.DATA = developmentListData ?? emptyData;

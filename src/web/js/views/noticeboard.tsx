@@ -4,22 +4,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ClockWarning, NoticeboardWeather } from '../weather-ui';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
-import '../../css/views/noticeboard.css';
-
-interface NoticeboardLists {
-  chores: { id: string; title: string; done?: boolean; overdue?: boolean }[];
-  groceries: { id: string; name: string; qty: number; store: string | null; done?: boolean }[];
-  stores: { id: string; name: string }[];
-}
+import { tasksStore } from '../tasks-store';
+import { shoppingStore } from '../shopping-store';
+import styles from './noticeboard.module.css';
 
 const clock = signal<Date | null>(null);
 
 const ordinals = ['th', 'st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th'];
-const listRevision = signal(0);
-
 function ordinate(day: number) {
   const teen = day % 100 >= 11 && day % 100 <= 13;
-  return <span class="p-nb-date-ordinal">{teen ? 'th' : ordinals[day % 10]}</span>;
+  return <span class={styles.dateOrdinal}>{teen ? 'th' : ordinals[day % 10]}</span>;
 }
 
 function EventTitle({ title, app, active }: { title: string; app: Dashboard; active: boolean }) {
@@ -39,7 +33,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
     function stop() {
       window.clearTimeout(timeout);
       animation?.cancel();
-      titleViewport?.classList.remove('is-revealing');
+      titleViewport?.classList.remove(styles.isRevealing);
     }
 
     function reveal(distance: number) {
@@ -47,7 +41,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
         timeout = window.setTimeout(() => reveal(distance), 10000);
         return;
       }
-      titleViewport?.classList.add('is-revealing');
+      titleViewport?.classList.add(styles.isRevealing);
       animation = titleScroll?.animate([
         { transform: 'translateY(0)', offset: 0 },
         { transform: 'translateY(0)', offset: .1 },
@@ -82,98 +76,96 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
   }, [title, app, active]);
 
   return <>
-    <div class="p-nb-event-heading">
-      <p class="p-kicker">Next event</p>
-      {canReveal && <button type="button" class="p-heading-link"
+    <div class={styles.eventHeading}>
+      <p class={styles.kicker}>Next event</p>
+      {canReveal && <button type="button" class={styles.headingLink}
         onClick={() => app.openFloatingView?.({ kind: 'full-event-title', title })}>Full title</button>}
     </div>
-    <div class="p-nb-title-window" ref={viewport}>
-      <p class="p-nb-event-title">{title}</p>
-      <p class="p-nb-title-scroll" ref={scroll} aria-hidden="true">{title}</p>
+    <div class={styles.titleWindow} ref={viewport}>
+      <p class={styles.eventTitle}>{title}</p>
+      <p class={styles.titleScroll} ref={scroll} aria-hidden="true">{title}</p>
     </div>
   </>;
 }
 
 function NextEvent({ app, event, today, active }: { app: Dashboard; event?: CalendarEvent; today: Date; active: boolean }) {
-  if (!event) return <div class="p-nb-date-feature">
-    <span class="p-nb-date-day">{today.getDate()}{ordinate(today.getDate())}</span>
-    <span class="p-nb-date-month">{app.fmt.month(today)}</span>
+  if (!event) return <div class={styles.dateFeature}>
+    <span class={styles.dateDay}>{today.getDate()}{ordinate(today.getDate())}</span>
+    <span class={styles.dateMonth}>{app.fmt.month(today)}</span>
   </div>;
-  return <div class="p-nb-event">
+  return <div class={styles.event}>
     <EventTitle title={event.title} app={app} active={active} />
-    <p class="p-nb-event-time">{app.fmt.range(event.start, event.end)}</p>
-    {event.loc && <p class="p-nb-event-location">{event.loc}</p>}
+    <p class={styles.eventTime}>{app.fmt.range(event.start, event.end)}</p>
+    {event.loc && <p class={styles.eventLocation}>{event.loc}</p>}
   </div>;
 }
 
-function ListPreviews({ app, lists, revision }: { app: Dashboard; lists: NoticeboardLists; revision: number }) {
-  void revision;
-  const tasks = lists.chores.filter(task => !task.done);
-  const groceries = lists.groceries.filter(item => !item.done);
-  return <section class="p-nb-register">
-    <section class="p-nb-group p-nb-todo">
-      <header class="p-nb-group-heading"><h2>To-do</h2>
-        <button type="button" class="p-heading-link" aria-label="Open To-do list" onClick={() => app.go('tasks')}>Open list</button>
+function ListPreviews({ app }: { app: Dashboard }) {
+  const tasks = tasksStore.value.tasks.filter(task => !task.done);
+  const shopping = shoppingStore.value;
+  const groceries = shopping.items.filter(item => !item.done);
+  return <section class={styles.register}>
+    <section class={`${styles.group} ${styles.todo}`}>
+      <header class={styles.groupHeading}><h2>To-do</h2>
+        <button type="button" class={styles.headingLink} aria-label="Open To-do list" onClick={() => app.go('tasks')}>Open list</button>
       </header>
-      <ul class="p-nb-task-list">{tasks.length ? tasks.slice(0, 4).map(task =>
-        <li key={task.id} class={'p-nb-task' + (task.overdue ? ' is-overdue' : '')}>
-          <span class="p-nb-check" aria-hidden="true" />
-          <span class="p-task-title">{task.title}</span>
-          {task.overdue && <small class="p-task-age">Overdue</small>}
-        </li>) : <li class="p-meta p-empty-row">No active tasks</li>}</ul>
+      <ul class={styles.taskList}>{tasks.length ? tasks.slice(0, 4).map(task =>
+        <li key={task.id} class={`${styles.task}${task.overdue ? ` ${styles.taskOverdue}` : ''}`}>
+          <span class={styles.taskCheck} aria-hidden="true" />
+          <span class={styles.taskTitle}>{task.title}</span>
+          {task.overdue && <small class={styles.taskAge}>Overdue</small>}
+        </li>) : <li class={styles.emptyRow}>No active tasks</li>}</ul>
     </section>
-    <section class="p-nb-group p-nb-shopping">
-      <header class="p-nb-group-heading"><h2>Shopping <span class="p-nb-count">{groceries.length}</span></h2>
-        <button type="button" class="p-heading-link" aria-label="Open Shopping list" onClick={() => app.go('shopping')}>Open list</button>
+    <section class={`${styles.group} ${styles.shopping}`}>
+      <header class={styles.groupHeading}><h2>Shopping <span class={styles.count}>{groceries.length}</span></h2>
+        <button type="button" class={styles.headingLink} aria-label="Open Shopping list" onClick={() => app.go('shopping')}>Open list</button>
       </header>
-      <ul class="p-nb-shopping-list">{groceries.length ? groceries.slice(0, 8).map(item =>
-        <li class="p-nb-shop-row" key={item.id}>
-          <span class="p-nb-shop-name">{item.name}</span>
-          <span class="p-nb-shop-qty">{item.qty}</span>
-          <span class="p-nb-shop-store">{lists.stores.find(store => store.id === item.store)?.name}</span>
-        </li>) : <li class="p-meta p-empty-row">No items to buy</li>}</ul>
+      <ul class={styles.shoppingList}>{groceries.length ? groceries.slice(0, 8).map(item =>
+        <li class={styles.shoppingRow} key={item.id}>
+          <span class={styles.shopName}>{item.name}</span>
+          <span class={styles.shopQuantity}>{item.quantity}</span>
+          <span class={styles.shopStore}>{shopping.stores.find(store => store.id === item.storeId)?.name}</span>
+        </li>) : <li class={styles.emptyRow}>No items to buy</li>}</ul>
     </section>
   </section>;
 }
 
-function Noticeboard({ app, lists, active }: { app: Dashboard; lists: NoticeboardLists; active: boolean }) {
+function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
   const now = clock.value ?? app.now();
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
 
   return <>
-    <h1 class="p-visually-hidden">Today</h1>
-    <div class="p-noticeboard">
-      <section class="p-nb-feature" aria-label="Today at a glance">
-        <header class="p-nb-clock">
-          <button type="button" class="p-nb-clock-time" title="Double-tap to start Ambient"
+    <h1 class={styles.visuallyHidden}>Today</h1>
+    <div class={styles.noticeboard}>
+      <section class={styles.feature} aria-label="Today at a glance">
+        <header class={styles.clock}>
+          <button type="button" class={styles.clockTime} data-testid="today-clock" title="Double-tap to start Ambient"
             onDblClick={() => app.setMode('ambient')}
             onClick={event => { if (event.detail === 0) app.setMode('ambient'); }}>
             {app.fmt.time(now, false)}<span>{app.fmt.ampm(now)}</span>
           </button>
         </header>
-        <div class="p-nb-feature-main"><NextEvent app={app} event={next} today={now} active={active} /></div>
+        <div class={styles.featureMain}><NextEvent app={app} event={next} today={now} active={active} /></div>
         <ClockWarning onOpen={() => app.openWeatherDetails?.()} />
         <NoticeboardWeather onOpen={() => app.openWeatherDetails?.()} />
       </section>
-      <ListPreviews revision={listRevision.value} app={app} lists={lists} />
+      <ListPreviews app={app} />
     </div>
   </>;
 }
 
 export function installNoticeboard(app: Dashboard) {
-  const lists: NoticeboardLists = window.DATA;
   function show(root: HTMLElement) {
     if (app.current === 'home') {
       clock.value = app.now();
-      render(<Noticeboard app={app} lists={lists} active />, root);
+      render(<Noticeboard app={app} active />, root);
     }
   }
 
   app.register('home', {
     show,
     resume: show,
-    hide() { render(<Noticeboard app={app} lists={lists} active={false} />, app.$('#view-home [data-page-content]')); },
+    hide() { render(<Noticeboard app={app} active={false} />, app.$('#view-home [data-page-content]')); },
   });
   app.on('minute', date => { if (app.current === 'home') clock.value = date; });
-  app.on('data', () => { if (app.current === 'home') listRevision.value++; });
 }

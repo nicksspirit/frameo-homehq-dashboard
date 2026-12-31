@@ -8,6 +8,8 @@ import { Screensaver } from './views/ambient';
 import { WeatherDetailsPanel } from './weather-ui';
 import { CalendarFloatingView } from './views/calendar';
 import { PhotoGalleryFloatingView } from './views/photos';
+import { TasksView, TaskAttribution } from './views/tasks';
+import { ShoppingView } from './views/shopping';
 import styles from './shell.module.css';
 
 export const shellState = signal<ShellState>(initialShellState);
@@ -118,7 +120,10 @@ function DashboardShell({ app }: { app: Dashboard }) {
         <section class={`${styles.page}${page === 'photos' ? ` ${styles.pageBleed}` : ''}${state.pageView === page ? ` ${styles.pageActive}` : ''}`}
           id={`view-${page}`} data-view={page} aria-label={pages.find(item => item.id === page)?.label}
           hidden={state.pageView !== page} aria-hidden={state.pageView !== page}>
-          <div class={styles.pageContent} data-page-content />
+          <div class={styles.pageContent} data-page-content>
+            {page === 'tasks' && <TasksView app={app} active={state.pageView === page} />}
+            {page === 'shopping' && <ShoppingView app={app} active={state.pageView === page} />}
+          </div>
         </section>)}
     </main>
 
@@ -137,7 +142,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
         {(state.floatingView.kind === 'calendar-event' || state.floatingView.kind === 'calendar-overlap') &&
           <CalendarFloatingView view={state.floatingView} close={() => app.closeSheet()} />}
         {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView close={() => app.closeSheet()} />}
-        {state.floatingView.kind === 'task-attribution' && <TaskAttributionView app={app} choreId={state.floatingView.choreId} />}
+        {state.floatingView.kind === 'task-attribution' && <TaskAttribution app={app} choreId={state.floatingView.choreId} />}
         {state.floatingView.kind === 'full-event-title' && <section class="sheet-pad">
           <h2 class="serif sheet-h">Full title</h2><p class="sheet-p">{state.floatingView.title}</p>
           <button type="button" class={styles.dialogClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>
@@ -157,25 +162,6 @@ function DashboardShell({ app }: { app: Dashboard }) {
         app.wakeNight();
       }}><Screensaver app={app} screen="night" /></button>}
   </div>;
-}
-
-function TaskAttributionView({ app, choreId }: { app: Dashboard; choreId: string }) {
-  const chore = app.state.chores.find(item => item.id === choreId);
-  if (!chore) return null;
-  return <section class="sheet-pad" aria-labelledby="task-attribution-title">
-    <div class="label">{chore.emoji} {app.esc(chore.title)}</div>
-    <h2 class="serif sheet-h" id="task-attribution-title">Who did it?</h2>
-    <div class="add-who add-who--big">
-      {app.state.people.map(person => <button type="button" class="who-btn" data-by={person.id}
-        style={app.pstyle(person)} onClick={() => {
-          app.emit('task-attribution', { choreId, personId: person.id });
-          app.closeSheet();
-        }}>
-        <span class="avatar" style={`${app.pstyle(person)}width:88px;height:88px;font-size:34px`}>{person.name[0]}</span><span>{person.name}</span>
-      </button>)}
-    </div>
-    <button type="button" class={styles.dialogClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>
-  </section>;
 }
 
 function ClockReadout({ app }: { app: Dashboard }) {
