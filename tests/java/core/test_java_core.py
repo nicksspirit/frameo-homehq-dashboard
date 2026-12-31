@@ -27,6 +27,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/photos/PhotoPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperation.java",
+                ROOT / "src/android/src/com/amoah/homehq/weather/LocationOutcome.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherUnitPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperationTicket.java",

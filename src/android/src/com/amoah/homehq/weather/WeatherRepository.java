@@ -182,9 +182,13 @@ public final class WeatherRepository implements AutoCloseable {
           "Android did not return a location."));
     };
     worker.schedule(timeout, 25, TimeUnit.SECONDS);
-    worker.execute(() -> locations.automatic((place, category, detail) -> {
+    worker.execute(() -> locations.automatic((place, outcome) -> {
       if (!WeatherOperationPolicy.finish(answered)) return;
       if (place == null) {
+        WeatherOperation.Failure failure = outcome.failure == LocationOutcome.Failure.TIMEOUT
+            ? WeatherOperation.Failure.TIMEOUT : WeatherOperation.Failure.NOT_FOUND;
+        String category = outcome.category();
+        String detail = outcome.message;
         synchronized (WeatherRepository.this) {
           if (operation != generation) return;
           updatingLocation = false;
@@ -193,7 +197,7 @@ public final class WeatherRepository implements AutoCloseable {
           recordFailure(category, detail);
           schedule();
         }
-        callback.complete(WeatherOperation.failed(WeatherOperation.Failure.NOT_FOUND, detail));
+        callback.complete(WeatherOperation.failed(failure, detail));
         return;
       }
       worker.execute(() -> {
@@ -226,7 +230,7 @@ public final class WeatherRepository implements AutoCloseable {
       return;
     }
     searching = true;
-    worker.execute(() -> locations.search(query, (places, category, detail) -> {
+    worker.execute(() -> locations.search(query, (places, outcome) -> {
       JSONArray result = new JSONArray();
       for (LocationRepository.Place place : places) {
         try {
@@ -239,9 +243,9 @@ public final class WeatherRepository implements AutoCloseable {
       }
       synchronized (WeatherRepository.this) {
         searching = false;
-        if (detail != null) error = detail;
+        if (!outcome.succeeded()) error = outcome.message;
       }
-      callback.complete(result, detail);
+      callback.complete(result, outcome.succeeded() ? null : outcome.message);
     }));
   }
 

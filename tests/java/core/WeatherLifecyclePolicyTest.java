@@ -1,5 +1,7 @@
 package com.amoah.homehq.weather;
 
+import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class WeatherLifecyclePolicyTest {
@@ -11,6 +13,7 @@ public final class WeatherLifecyclePolicyTest {
     temperatureUnitSaveOwnsLifecycle();
     operationTicketCancelsAfterShutdown();
     cancellationIsATypedFailure();
+    locationOutcomesClassifyTimeoutAndInternet();
   }
 
   private static void lookupOwnsWritesOnlyWhileActiveAndCurrent() {
@@ -82,6 +85,16 @@ public final class WeatherLifecyclePolicyTest {
     equal(false, cancelled.succeeded(), "cancellation is not success");
     equal(WeatherOperation.Failure.CANCELLED, cancelled.failure,
         "cancellation has a typed failure");
+  }
+
+  private static void locationOutcomesClassifyTimeoutAndInternet() {
+    LocationOutcome timeout = LocationOutcome.fromIOException(new SocketTimeoutException("late"));
+    LocationOutcome internet = LocationOutcome.fromIOException(new IOException("offline"));
+    equal(LocationOutcome.Failure.TIMEOUT, timeout.failure, "socket timeout is typed");
+    equal("location_not_found", timeout.category(), "timeout category");
+    equal(LocationOutcome.Failure.INTERNET, internet.failure, "internet failure is typed");
+    equal("no_internet", internet.category(), "internet category");
+    equal(true, LocationOutcome.success().succeeded(), "location success");
   }
 
   private static void equal(Object expected, Object actual, String label) {
