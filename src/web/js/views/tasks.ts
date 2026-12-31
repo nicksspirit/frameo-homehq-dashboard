@@ -146,5 +146,4 @@ import { PageTimers } from '../core/page-timers';
     var button = V.el?.querySelector<HTMLElement>('[data-ch="' + selection.choreId + '"]');
     if (chore && button) complete(chore, button, selection.personId);
   });
-  App.on('time', function () { V.routine = null; });
 })();

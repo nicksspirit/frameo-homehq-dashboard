@@ -116,7 +116,6 @@ async function read(): Promise<Result<void, CalendarClientError>> {
     if (events || clear) update(events || [], status.revision, key);
     updateStatus(status);
   });
-  if (events || clear) app.emit('calendar');
   return ok(undefined);
 }
 

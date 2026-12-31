@@ -943,7 +943,14 @@ test('toast markup is displayed as text and cannot create elements', async () =>
 test('Today clock enters Ambient and the Ambient surface wakes to Today', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
+    const point = await browser.evaluate(`(() => {
+      const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 2 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 2 });
     await browser.waitFor("document.querySelector('#ambient')");
     assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'ambient');
     await browser.evaluate("document.querySelector('#ambient').click()");

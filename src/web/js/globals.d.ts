@@ -119,16 +119,7 @@ export interface LegacySlideshow {
 
 export interface LegacyEventMap {
   minute: Date;
-  second: Date;
-  time: Date;
-  mode: LegacyDashboard['mode'];
   data: undefined;
-  photos: undefined;
-  calendar: undefined;
-  ready: undefined;
-  'photo-layout': LegacyLayout;
-  'open-photo-gallery': undefined;
-  'photo-details': undefined;
   'task-attribution': { choreId: string; personId: string };
 }
 

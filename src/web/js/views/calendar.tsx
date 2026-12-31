@@ -310,5 +310,4 @@ export function installCalendarView(dashboard: Dashboard) {
     hide,
   });
   app.on('minute', date => { if (app.current === 'calendar') now.value = date; });
-  app.on('time', () => { if (app.current === 'calendar') now.value = app.now(); });
 }

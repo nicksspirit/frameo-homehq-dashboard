@@ -62,7 +62,6 @@ function apply(response: PhotoResponse): Result<void, PhotoClientError> {
   }));
   photos.value = records;
   photoStatus.value = { loading: response.loading, error: response.error };
-  app.emit('photos');
   return ok(undefined);
 }
 
@@ -80,7 +79,6 @@ function load() {
       failureMessage = result.error.message;
     }
     photoStatus.value = { loading: false, error: failureMessage };
-    app.emit('photos');
     retry = setTimeout(load, 3000);
   }).finally(() => { pending = undefined; });
   return pending;

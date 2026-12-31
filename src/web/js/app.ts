@@ -198,7 +198,6 @@ import type { PageView, DisplayMode } from './core/shell-state';
     if ((m === 'ambient' || m === 'night') && App.current !== 'home') App.go('home');
     App.mode = currentShellState().displayMode;
     App.current = currentShellState().pageView;
-    App.emit('mode', m);
   };
 
   // ------------------------------------------------------------ idle
@@ -231,7 +230,6 @@ import type { PageView, DisplayMode } from './core/shell-state';
   // ------------------------------------------------------------ clock tick
   var lastMin = -1;
   function tick(n: Date) {
-    App.emit('second', n);
     if (n.getMinutes() !== lastMin) {
       lastMin = n.getMinutes();
       updateShellClock(n);
@@ -254,6 +252,5 @@ import type { PageView, DisplayMode } from './core/shell-state';
     App.go(location.hash.slice(1) || 'home');
     tick(App.now());
     stopIdleClock = startIdleClock(tick, App.now, runtimeScheduler);
-    App.emit('ready');
   };
 })();
