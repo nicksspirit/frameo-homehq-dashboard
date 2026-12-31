@@ -55,8 +55,7 @@ async function api(path = '', method = 'GET'): Promise<Result<PhotoResponse, Pho
 
 function apply(response: PhotoResponse): Result<void, PhotoClientError> {
   if (response.actionError) return err({ message: response.actionError });
-  const existing = new Map(photos.value.map(photo => [photo.id, photo]));
-  const records = response.photos.map(record => Object.assign(existing.get(record.id) || {}, record, {
+  const records: PhotoRecord[] = response.photos.map(record => ({ ...record,
     o: record.height > record.width ? 'p' : 'l',
     tag: record.date || '',
   }));

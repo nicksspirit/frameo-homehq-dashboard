@@ -7,7 +7,6 @@ import '../css/views/components.css';
 import './icons';
 import './data';
 import './app';
-import './slideshow';
 import './views/tasks';
 import './views/shopping';
 import { installPhotosView } from './views/photos';

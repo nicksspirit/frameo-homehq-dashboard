@@ -1,25 +1,16 @@
 import { render } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { photos, photoStatus, setPhotoFavourite, deletePhoto, type PhotoRecord } from '../photo-client';
+import { Icon } from '../components/primitives';
+import { SlideshowStage } from '../components/slideshow-stage';
+import { advanceDeck, changeDeckLayout, previousDeck, toggleDeckCaptions } from '../core/slideshow-deck';
+import { photosDeck } from '../slideshow-store';
 import type { Dashboard } from '../calendar-types';
 import '../../css/views/photos.css';
 
 const layouts = [['auto', 'Auto'], ['cover', 'Cover'], ['pair', 'Pair'], ['collage', 'Collage'], ['polaroid', 'Polaroid']] as const;
-type Layout = typeof layouts[number][0];
-type Slideshow = InstanceType<Dashboard['Slideshow']> & {
-  next(): void;
-  prev(): void;
-  setLayout(layout: Layout): void;
-  o: { layout: Layout; captions: boolean };
-};
 
 let app: Dashboard;
-
-function Icon({ name, size = 24 }: { name: string; size?: number }) {
-  return <svg class="i" width={size} height={size} viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-    aria-hidden="true" dangerouslySetInnerHTML={{ __html: window.ICONS[name] || '' }} />;
-}
 
 function dateLabel(photo: PhotoRecord) {
   if (!photo.date) return 'Date not recorded';
@@ -68,10 +59,10 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
         </div>
         <div class="photo-gallery-head-actions">
           <button type="button" class="photo-gallery-upload" disabled title="Phone upload is not available yet">
-            <Icon name="upload" size={22} /> Upload photo
+            <Icon name="plus" size={22} /> Upload photo
           </button>
           <button type="button" class="photo-gallery-close" aria-label="Close Gallery" onClick={close}>
-            <Icon name="x" size={26} />
+            ×
           </button>
         </div>
       </header>
@@ -107,7 +98,7 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
                 </div>
               </div> : <button type="button" class="photo-gallery-action photo-gallery-action--delete"
                 disabled={working} onClick={() => setConfirmDelete(true)}>
-                <Icon name="trash" size={24} /> Delete photo
+                Delete photo
               </button>}
             </div>
             {error && <p class="photo-gallery-error" role="alert">{error}</p>}
@@ -124,62 +115,36 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
   </section>;
 }
 
-function SlideshowStage({ layout, details, active, onLayoutChange }: {
-  layout: Layout; details: boolean; active: boolean; onLayoutChange(layout: Layout): void;
-}) {
-  const stage = useRef<HTMLDivElement>(null);
-  const show = useRef<Slideshow | null>(null);
-  const [current, setCurrent] = useState<PhotoRecord[]>([]);
-
-  useLayoutEffect(() => {
-    if (!stage.current) return;
-    if (!show.current && photos.value.length) show.current = new app.Slideshow(stage.current, {
-      layout, captions: details, interval: 15000,
-      onChange: slide => setCurrent(slide.photos),
-    }) as Slideshow;
-    if (!show.current) return;
-    show.current.reconcile();
-    if (!photos.value.length) {
-      show.current.stop();
-      return;
-    }
-    if (active) show.current.start();
-    else show.current.stop();
-  }, [active, photos.value]);
-
-  useEffect(() => {
-    if (show.current && show.current.o.layout !== layout) show.current.setLayout(layout);
-  }, [layout]);
-  useEffect(() => {
-    if (show.current && show.current.o.captions !== details) {
-      show.current.o.captions = details;
-      show.current.next();
-    }
-  }, [details]);
-
-  const photo = photos.value.find(item => item.id === current[0]?.id) || current[0];
+function PhotosStage({ active }: { active: boolean }) {
+  const deck = photosDeck.value;
+  const current = deck.current?.photoIds[0];
+  const photo = photos.value.find(item => item.id === current);
+  const next = () => { photosDeck.value = advanceDeck(photosDeck.peek(), photos.peek(), app.now()); };
+  const previous = () => { photosDeck.value = previousDeck(photosDeck.peek(), photos.peek()); };
   return <div class="photo-stage" aria-label="Photo slideshow">
-    <div class="photo-slides" ref={stage} />
+    <SlideshowStage deck={photosDeck} active={active} intervalMs={15000} now={app.now()} />
     {photos.value.length === 0 && <div class="photo-stage-empty">
       <Icon name="photo" size={44} />
       <h2>{photoStatus.value.loading ? 'Loading photos…' : photoStatus.value.error || 'No photos yet'}</h2>
     </div>}
     <button class="photo-zone photo-zone--prev" type="button" aria-label="Previous photo"
-      onClick={() => show.current?.prev()} />
+      onClick={previous} />
     <button class="photo-zone photo-zone--next" type="button" aria-label="Next photo"
-      onClick={() => show.current?.next()} />
+      onClick={next} />
     <div class="photo-topbar">
       <button class="photo-gallery-trigger" type="button" onClick={() => app.openFloatingView?.({ kind: 'photo-gallery' })}>
-        <Icon name="gallery" size={25} /><span>Gallery</span>
+        <Icon name="photo" size={25} /><span>Gallery</span>
       </button>
       <div class="photo-layouts" aria-label="Photo layout">
-        {layouts.map(([id, label]) => <button key={id} type="button" class={id === layout ? 'is-on' : ''}
-          aria-pressed={id === layout} onClick={() => onLayoutChange(id)}>{label}</button>)}
+        {layouts.map(([id, label]) => <button key={id} type="button" class={id === deck.layout ? 'is-on' : ''}
+          aria-pressed={id === deck.layout} onClick={() => {
+            photosDeck.value = changeDeckLayout(photosDeck.peek(), id, photos.peek(), app.now());
+          }}>{label}</button>)}
       </div>
     </div>
     <div class="photo-actions">
-      <button class="photo-action" type="button" aria-label="Previous photo" onClick={() => show.current?.prev()}>
-        <Icon name="left" size={31} />
+      <button class="photo-action" type="button" aria-label="Previous photo" onClick={previous}>
+        ‹
       </button>
       <button class={'photo-action photo-action--fav' + (photo?.fav ? ' is-on' : '')} type="button"
         disabled={!photo} onClick={() => photo && void setPhotoFavourite(photo.id, !photo.fav).then(result => {
@@ -188,21 +153,18 @@ function SlideshowStage({ layout, details, active, onLayoutChange }: {
         })}>
         <Icon name="heart" size={29} /><span>{photo?.fav ? 'Favourited' : 'Favourite'}</span>
       </button>
-      <button class="photo-action" type="button" aria-label="Next photo" onClick={() => show.current?.next()}>
-        <Icon name="right" size={31} />
+      <button class="photo-action" type="button" aria-label="Next photo" onClick={next}>
+        ›
       </button>
     </div>
+    <button class="photo-details-hotspot" type="button" aria-label={deck.showCaptions ? 'Hide photo details' : 'Show photo details'}
+      onClick={() => { photosDeck.value = toggleDeckCaptions(photosDeck.peek()); }} />
   </div>;
 }
 
 function PhotosView({ active }: { active: boolean }) {
-  const [layout, setLayout] = useState<Layout>('auto');
-  const [details, setDetails] = useState(true);
-
   return <section class="p-photos">
-    <SlideshowStage layout={layout} details={details} active={active} onLayoutChange={setLayout} />
-    <button class="photo-details-hotspot" type="button" aria-label="Show photo details"
-      onClick={() => setDetails(value => !value)} />
+    <PhotosStage active={active} />
   </section>;
 }
 

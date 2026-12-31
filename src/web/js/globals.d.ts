@@ -78,46 +78,6 @@ export interface LegacyPhoto {
   tag?: string;
 }
 
-export interface LegacySlide {
-  layout: 'cover' | 'pair' | 'collage' | 'polaroid';
-  photos: LegacyPhoto[];
-}
-
-export type LegacyLayout = 'cover' | 'pair' | 'collage' | 'polaroid' | 'auto';
-
-export interface LegacySlideshowOptions {
-  layout: LegacyLayout;
-  captions: boolean;
-  interval: number;
-  onChange?: (slide: LegacySlide) => void;
-}
-
-export interface LegacySlideshow {
-  el: HTMLElement;
-  o: LegacySlideshowOptions;
-  queue: LegacyPhoto[];
-  history: LegacySlide[];
-  count: number;
-  timer: ReturnType<typeof setInterval> | null;
-  current: LegacySlide | null;
-  pendingImage: HTMLImageElement | null;
-  pendingReveal: (() => void) | null;
-  revealTimer: ReturnType<typeof setTimeout> | null;
-  refill(): void;
-  reconcile(): void;
-  take(predicate?: (photo: LegacyPhoto) => boolean): LegacyPhoto | null;
-  pick(): LegacySlide | null;
-  render(slide: LegacySlide): void;
-  armReveal(): void;
-  clearReveal(keepPending: boolean): void;
-  next(): void;
-  prev(): void;
-  setLayout(layout: LegacyLayout): void;
-  restart(): void;
-  start(): void;
-  stop(): void;
-}
-
 export interface LegacyEventMap {
   minute: Date;
   data: undefined;
@@ -194,8 +154,6 @@ export interface LegacyDashboard {
     hour: number;
   };
   hourly(count: number): Array<{ h: number; t: number; c: LegacyWeather['c'][number]; p: number; label: string }>;
-  photoMeta(photo: LegacyPhoto): { date: string; monthYear: string; kicker: string; onThisDay: boolean; place: string };
-  Slideshow: new (root: HTMLElement, options: LegacySlideshowOptions) => LegacySlideshow;
   openWeatherDetails?: () => void;
   openWeatherDetailsDialog?: () => () => void;
   openFloatingView?(view: import('./core/shell-state').FloatingView): void;

@@ -7,6 +7,12 @@ import { photoActionError, weatherPlaceSearchError } from '../js/core/response-e
 import { installNativeNavigation } from '../js/native-navigation.ts';
 import { nextAmbientStartFor, scheduledDisplayMode } from '../js/core/display-schedule.ts';
 import { PageTimers } from '../js/core/page-timers.ts';
+import { convertSnapshotTemperature, normalizeWeatherFailure } from '../js/core/weather.ts';
+import { LatestWinsQueue } from '../js/core/latest-wins-queue.ts';
+import { screensaverDelaySeconds, validDisplaySchedule } from '../js/core/display-schedule.ts';
+import { parseWeatherSnapshot } from '../js/weather-api.ts';
+import { initialWeatherSnapshot } from '../js/weather-types.ts';
+import { calendarDateRange, calendarOverlapGroups, eventsForCalendarDay, shiftCalendarFocus } from '../js/core/calendar.ts';
 import {
   advanceDeck,
   changeDeckLayout,
@@ -72,6 +78,34 @@ test('library synchronization removes deleted photos and recalculates historical
   assert.ok(synced.history.every(slide => slide.layout !== 'pair' || slide.photoIds.length === 2));
   const restored = previousDeck(synced, remaining);
   assert.ok(restored.current.photoIds.every(id => remaining.some(photo => photo.id === id)));
+});
+
+test('calendar ranges preserve local dates across month, week, and day navigation', () => {
+  const focus = new Date(2026, 7, 19, 12);
+  const week = calendarDateRange('week', focus);
+  assert.equal(week.start.getDay(), 1);
+  assert.equal(week.days.length, 7);
+  assert.deepEqual(calendarDateRange('day', focus).days.map(day => day.getDate()), [19]);
+  assert.equal(calendarDateRange('month', focus).days.length % 7, 0);
+  assert.equal(shiftCalendarFocus('month', focus, 1).getMonth(), 8);
+});
+
+test('calendar day selection includes spanning events and groups overlaps into lanes', () => {
+  const day = new Date(2026, 3, 12);
+  const event = (id, startHour, endHour) => ({
+    id,
+    title: id,
+    start: new Date(2026, 3, 12, startHour),
+    end: new Date(2026, 3, 12, endHour),
+    allDay: false,
+    loc: '',
+    people: [],
+  });
+  const events = [event('first', 9, 11), event('second', 10, 12), event('third', 12, 13)];
+  const groups = calendarOverlapGroups(events, day);
+  assert.equal(groups.length, 2);
+  assert.deepEqual(groups[0].slots.map(slot => slot.lane), [0, 1]);
+  assert.deepEqual(eventsForCalendarDay(events, day, false).map(item => item.id), ['first', 'second', 'third']);
 });
 
 const policy = {
@@ -263,4 +297,61 @@ test('native navigation exposes typed destinations and reports unavailable pages
   } finally {
     globalThis.window = previousWindow;
   }
+});
+
+test('Weather API normalizes backend failure categories once', () => {
+  assert.equal(normalizeWeatherFailure('location_permission'), 'location-permission');
+  assert.equal(normalizeWeatherFailure('location_not_found'), 'location-not-found');
+  assert.equal(normalizeWeatherFailure('no_internet'), 'network');
+  assert.equal(normalizeWeatherFailure('unrecognized'), 'weather-service');
+
+  const parsed = parseWeatherSnapshot({
+    status: 'unavailable', failureCategory: 'no_internet', diagnostics: 'provider timed out',
+    location: null, lastSuccess: null, temperatureUnit: 'fahrenheit',
+  }, initialWeatherSnapshot.clock);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.value.status, {
+    kind: 'unavailable', reason: 'network', diagnostics: 'provider timed out',
+  });
+});
+
+test('Weather unit conversion changes current and hourly temperatures without mutating the snapshot', () => {
+  const snapshot = {
+    ...initialWeatherSnapshot,
+    temperatureUnit: 'fahrenheit',
+    status: { kind: 'available', current: { temperature: 68, conditionCode: 0, isDay: true, windSpeed: 1, precipitation: 0 },
+      hourly: [{ time: 1, temperature: 32, conditionCode: 1, precipitationProbability: 0 }] },
+  };
+  const converted = convertSnapshotTemperature(snapshot, 'celsius');
+  assert.equal(converted.status.kind, 'available');
+  assert.equal(converted.status.current.temperature, 20);
+  assert.equal(converted.status.hourly[0].temperature, 0);
+  assert.equal(snapshot.status.current.temperature, 68);
+  assert.equal(convertSnapshotTemperature(converted, 'fahrenheit').status.current.temperature, 68);
+});
+
+test('Display Schedule validates local times and converts delay to seconds', () => {
+  const schedule = { delay: 2, unit: 'minutes', ambient: '06:30', night: '21:15' };
+  assert.equal(validDisplaySchedule(schedule), true);
+  assert.equal(screensaverDelaySeconds(schedule), 120);
+  assert.equal(validDisplaySchedule({ ...schedule, night: '06:30' }), false);
+  assert.equal(validDisplaySchedule({ ...schedule, ambient: '24:00' }), false);
+  assert.equal(validDisplaySchedule({ ...schedule, delay: 121 }), false);
+});
+
+test('serialized latest-wins queue coalesces pending brightness writes', async () => {
+  let finishFirst;
+  const calls = [];
+  const queue = new LatestWinsQueue(async value => {
+    calls.push(value);
+    if (value === 20) await new Promise(resolve => { finishFirst = resolve; });
+    return value;
+  });
+  const first = queue.enqueue(20);
+  await Promise.resolve();
+  const second = queue.enqueue(30);
+  const third = queue.enqueue(45);
+  finishFirst();
+  assert.deepEqual(await Promise.all([first, second, third]), [20, 45, 45]);
+  assert.deepEqual(calls, [20, 45]);
 });
