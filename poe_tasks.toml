@@ -23,8 +23,10 @@ _test-java-http = { cmd = "python3 -m unittest discover -s tests/java/http -p te
 _test-java-http-query-decoding = { cmd = "python3 -m unittest discover -s tests/java/http -p test_query_decoding_expected_failure.py -v" }
 test-android-device = { sequence = ["build-dashboard", "_test-android-migration", "_test-android-authenticated", "_test-android-device-suite"], help = "Run migration, authenticated WebView, and device integration checks on the connected Frameo" }
 test-android-authenticated = { sequence = ["build-dashboard", "_install-dashboard", "_test-android-authenticated"], help = "Install and verify the current HomeHQ build inside the authenticated Frameo WebView" }
+test-android-owner-entry = { sequence = ["build-dashboard", "_install-dashboard", "_test-android-owner-entry"], help = "Verify the existing Croissants and Whole Foods entry before and after a Frameo restart" }
 test-android-authenticated-installed = { cmd = "bash scripts/test-android-authenticated.sh", help = "Run the authenticated WebView checks on the installed HomeHQ build" }
 _test-android-authenticated = { cmd = "bash scripts/test-android-authenticated.sh" }
+_test-android-owner-entry = { cmd = "bash scripts/test-android-owner-entry.sh" }
 _test-android-device-suite = { cmd = "python3 -m unittest discover -s tests/integration/device -v" }
 test-android-migration = { sequence = ["build-dashboard", "_test-android-migration"], help = "Run isolated SQLite migration checks on the connected Frameo" }
 _test-android-migration = { cmd = "bash scripts/test-android-migration.sh" }

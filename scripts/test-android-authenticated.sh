@@ -24,7 +24,7 @@ fi
 MAIN_ACTIVITY="com.amoah.homehq/.MainActivity"
 REMOTE_APK="$TEST_BUILD/installed-homehq.apk"
 TEST_SOURCES=("$ROOT/tests/android/java/com/amoah/homehq/test/FrameoAuthenticatedWebViewTest.java")
-if [[ "$TEST_CLASS" == "com.amoah.homehq.test.FrameoCroissantsOwnerEntryTest" ]]; then
+if [[ "${TEST_CLASS%%#*}" == "com.amoah.homehq.test.FrameoCroissantsOwnerEntryTest" ]]; then
   TEST_SOURCES+=("$ROOT/tests/android/java/com/amoah/homehq/test/FrameoCroissantsOwnerEntryTest.java")
 fi
 
@@ -189,6 +189,19 @@ if failure_type:
             "sessionAsImageKey result field was missing or invalid",
         }
         if message in safe_messages or message.startswith("Synthetic Shopping flow failed at "):
+            print(f"Failure: {message}")
+        if message.startswith((
+            "Croissants verification timed out at stage ",
+            "Croissants verification failed at stage ",
+            "Croissants/Whole Foods UI verification failed at stage ",
+            "HomeHQ did not return to Today at stage ",
+        )) or message in (
+            "Whole Foods Store was not persisted in SQLite",
+            "Croissants item was not persisted in SQLite",
+            "Croissants points to a different Store in SQLite",
+            "Unexpected Whole Foods Store name in SQLite",
+            "Unexpected Croissants name in SQLite",
+        ):
             print(f"Failure: {message}")
 raise SystemExit(result.returncode or 1)
 PY
