@@ -10,6 +10,7 @@ import { PageTimers } from '../js/core/page-timers.ts';
 import { convertSnapshotTemperature, normalizeWeatherFailure } from '../js/core/weather.ts';
 import { LatestWinsQueue } from '../js/core/latest-wins-queue.ts';
 import { screensaverDelaySeconds, validDisplaySchedule } from '../js/core/display-schedule.ts';
+import { filterShoppingItems, isLocalDate, localDate, overdueDays, planQuantityChange, validateShoppingEntry, validateTodoTitle } from '../js/core/lists.ts';
 import { parseWeatherSnapshot } from '../js/weather-api.ts';
 import { initialWeatherSnapshot } from '../js/weather-types.ts';
 import { calendarDateRange, calendarOverlapGroups, eventsForCalendarDay, shiftCalendarFocus } from '../js/core/calendar.ts';
@@ -28,6 +29,30 @@ const deckPhotos = [
   { id: 'favourite', fav: true, date: '2024-05-02', width: 1200, height: 800, url: '/favourite', thumbnailUrl: '/favourite-thumb' },
   { id: 'other', fav: false, date: '2024-04-02', width: 1200, height: 800, url: '/other', thumbnailUrl: '/other-thumb' },
 ];
+
+test('To-do dates use local calendar fields and compute overdue days across month boundaries', () => {
+  assert.equal(localDate(new Date(2026, 1, 3, 23, 45)), '2026-02-03');
+  assert.equal(isLocalDate('2026-02-28'), true);
+  assert.equal(isLocalDate('2026-02-30'), false);
+  assert.deepEqual(overdueDays('2026-01-30', '2026-02-02'), { ok: true, value: 3 });
+  assert.deepEqual(overdueDays('2026-02-04', '2026-02-02'), { ok: true, value: 0 });
+  assert.deepEqual(overdueDays('2026-2-2', '2026-02-02'), { ok: false, error: 'invalid-date' });
+  assert.deepEqual(validateTodoTitle('  Call the school  '), { ok: true, value: 'Call the school' });
+  assert.deepEqual(validateTodoTitle('   '), { ok: false, error: 'invalid-title' });
+});
+
+test('Shopping entry validation and quantity plans return immutable typed results', () => {
+  const stores = [{ id: 'whole-foods', name: 'Whole Foods' }];
+  const item = { id: 'croissants', name: 'Croissants', category: 'Bakery', quantity: 2, storeId: 'whole-foods' };
+  assert.deepEqual(validateShoppingEntry(' Croissants ', 'Bakery', 1, 'whole-foods', stores), {
+    ok: true, value: { name: 'Croissants', category: 'Bakery', quantity: 1, storeId: 'whole-foods' },
+  });
+  assert.deepEqual(validateShoppingEntry('Bread', 'Bakery', 1, 'missing', stores), { ok: false, error: 'invalid-store' });
+  assert.deepEqual(planQuantityChange(item, 3), { ok: true, value: { ...item, quantity: 3 } });
+  assert.deepEqual(planQuantityChange(item, 1000), { ok: false, error: 'invalid-quantity' });
+  assert.equal(item.quantity, 2);
+  assert.deepEqual(filterShoppingItems([item, { ...item, id: 'unassigned', storeId: null }], 'whole-foods'), [item]);
+});
 
 test('slideshow deck prioritizes On-this-day photos and weights favourites', () => {
   const now = new Date(2026, 0, 1);

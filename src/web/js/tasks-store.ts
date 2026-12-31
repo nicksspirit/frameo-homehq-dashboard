@@ -1,6 +1,9 @@
 import { signal } from '@preact/signals';
 import { err, ok, type Result } from './result';
 import { frameApi, type FrameApiError } from './frame-api';
+import { isLocalDate, localDate, validateTodoTitle } from './core/lists';
+
+export { localDate };
 
 export interface TodoTask {
   readonly id: string;
@@ -20,27 +23,12 @@ export interface TodoChecklist {
   readonly completed: readonly TodoTask[];
 }
 
-export type ListStoreError = FrameApiError | { kind: 'invalid-response' };
+export type ListStoreError = FrameApiError | { kind: 'invalid-response' | 'invalid-title' | 'invalid-date' };
 export interface TodoState {
   readonly checklist: TodoChecklist | null;
   readonly loading: boolean;
   readonly saving: boolean;
   readonly error: ListStoreError | null;
-}
-
-export function localDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-export function overdueDays(taskDate: string, today: string): number {
-  const [taskYear, taskMonth, taskDay] = taskDate.split('-').map(Number);
-  const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
-  const start = Date.UTC(taskYear, taskMonth - 1, taskDay);
-  const end = Date.UTC(todayYear, todayMonth - 1, todayDay);
-  return Math.max(0, Math.floor((end - start) / 86_400_000));
 }
 
 const emptyState: TodoState = { checklist: null, loading: false, saving: false, error: null };
@@ -88,7 +76,10 @@ export const tasksStore = {
   },
 
   async add(title: string, selectedDate: string, today: string, now: number): Promise<Result<TodoChecklist, ListStoreError>> {
-    return this.mutate(queryPath('/api/todo', { title, date: selectedDate, createdDate: today, createdAt: String(now) }), 'POST', today);
+    const validTitle = validateTodoTitle(title);
+    if (!validTitle.ok) return err({ kind: validTitle.error });
+    if (!isLocalDate(selectedDate) || !isLocalDate(today)) return err({ kind: 'invalid-date' });
+    return this.mutate(queryPath('/api/todo', { title: validTitle.value, date: selectedDate, createdDate: today, createdAt: String(now) }), 'POST', today);
   },
 
   async complete(task: TodoTask, today: string, now: number): Promise<Result<TodoChecklist, ListStoreError>> {

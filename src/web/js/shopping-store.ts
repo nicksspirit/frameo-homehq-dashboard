@@ -1,79 +1,149 @@
 import { signal } from '@preact/signals';
-import { developmentListData } from './data';
+import { err, ok, type Result } from './result';
+import { frameApi } from './frame-api';
+import type { ListStoreError } from './tasks-store';
+import { planQuantityChange, validateShoppingEntry } from './core/lists';
 
-export interface GroceryItem { id: string; name: string; category: string; quantity: number; storeId: string | null; done: boolean; note: string }
-export interface GroceryStore { id: string; name: string }
+export interface GroceryItem {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly quantity: number;
+  readonly storeId: string | null;
+}
+
+export interface GroceryStore { readonly id: string; readonly name: string }
+export interface ShoppingCatalogItem { readonly id: string; readonly name: string; readonly category: string }
+export interface ShoppingUsual {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly preferredStoreId: string | null;
+}
+export interface ShoppingSnapshot {
+  readonly items: readonly GroceryItem[];
+  readonly recyclable: readonly ShoppingCatalogItem[];
+  readonly stores: readonly GroceryStore[];
+  readonly usuals: readonly ShoppingUsual[];
+}
 export interface ShoppingState {
-  items: GroceryItem[];
-  stores: GroceryStore[];
-  categoryOrder: Record<string, string[]>;
-  catalog: Array<{ name: string; category: string }>;
-  usuals: string[];
-  nextId: number;
+  readonly snapshot: ShoppingSnapshot | null;
+  readonly loading: boolean;
+  readonly saving: boolean;
+  readonly error: ListStoreError | null;
 }
 
-function initialState(): ShoppingState {
-  const fixture = developmentListData;
-  if (!fixture) return { items: [], stores: [], categoryOrder: { all: [] }, catalog: [], usuals: [], nextId: 1 };
-  return {
-    items: fixture.groceries.map(item => ({ id: item.id, name: item.name, category: item.cat, quantity: item.qty, storeId: item.store, done: item.done, note: item.note })),
-    stores: fixture.stores.map(store => ({ ...store })),
-    categoryOrder: Object.fromEntries(Object.entries(fixture.catOrder).map(([id, categories]) => [id, [...categories]])),
-    catalog: fixture.catalog.map(([name, category]) => ({ name, category })),
-    usuals: [...fixture.usuals],
-    nextId: fixture.groceries.length + 1,
-  };
+const empty: ShoppingState = { snapshot: null, loading: false, saving: false, error: null };
+const state = signal<ShoppingState>(empty);
+
+function validItem(value: unknown): value is GroceryItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<GroceryItem>;
+  return typeof item.id === 'string' && typeof item.name === 'string' && typeof item.category === 'string'
+    && Number.isInteger(item.quantity) && item.quantity! >= 1 && item.quantity! <= 999
+    && (typeof item.storeId === 'string' || item.storeId === null);
 }
 
-const state = signal<ShoppingState>(initialState());
+function validSnapshot(value: unknown): value is ShoppingSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as Partial<ShoppingSnapshot>;
+  return Array.isArray(snapshot.items) && snapshot.items.every(validItem)
+    && Array.isArray(snapshot.recyclable) && snapshot.recyclable.every(item => item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.category === 'string')
+    && Array.isArray(snapshot.stores) && snapshot.stores.every(store => store && typeof store.id === 'string' && typeof store.name === 'string')
+    && Array.isArray(snapshot.usuals) && snapshot.usuals.every(usual => usual && typeof usual.id === 'string'
+      && typeof usual.name === 'string' && typeof usual.category === 'string'
+      && (typeof usual.preferredStoreId === 'string' || usual.preferredStoreId === null));
+}
 
-function updateItems(items: GroceryItem[]) { state.value = { ...state.value, items }; }
+function queryPath(path: string, values: Record<string, string | null | undefined> = {}): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== undefined) query.set(key, value ?? '');
+  const encoded = query.toString();
+  return encoded ? `${path}?${encoded}` : path;
+}
+
+async function readSnapshot(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+  const response = await frameApi<unknown>(path, { method });
+  if (!response.ok) return err(response.error);
+  if (!validSnapshot(response.value)) return err({ kind: 'invalid-response' });
+  return ok(response.value);
+}
 
 export const shoppingStore = {
-  get value() { return state.value; },
-  find(name: string, done: boolean) { return state.value.items.find(item => item.done === done && item.name.toLowerCase() === name.toLowerCase()); },
-  add(name: string, storeId: string | null) {
-    const existing = this.find(name, false);
-    if (existing) {
-      const quantity = existing.quantity + 1;
-      updateItems(state.value.items.map(item => item.id === existing.id ? { ...item, quantity } : item));
-      return { item: { ...existing, quantity }, message: `Already on the list · now ×${quantity} ${existing.name}` };
+  get value() {
+    const current = state.value;
+    return { ...current, items: current.snapshot?.items ?? [], stores: current.snapshot?.stores ?? [] };
+  },
+
+  async load(): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+    state.value = { ...state.value, loading: true, error: null };
+    const result = await readSnapshot('/api/shopping');
+    state.value = result.ok
+      ? { snapshot: result.value, loading: false, saving: false, error: null }
+      : { ...state.value, loading: false, error: result.error };
+    return result;
+  },
+
+  async add(name: string, category: string, storeId: string | null, quantity = 1) {
+    const validated = validateShoppingEntry(name, category, quantity, storeId, state.value.snapshot?.stores ?? []);
+    if (!validated.ok) return err({ kind: validated.error });
+    return this.mutate(queryPath('/api/shopping/items', {
+      name: validated.value.name,
+      category: validated.value.category,
+      quantity: String(validated.value.quantity),
+      storeId: validated.value.storeId,
+    }));
+  },
+
+  async addCatalogItem(item: ShoppingCatalogItem, storeId: string | null, quantity = 1) {
+    return this.mutate(queryPath('/api/shopping/items/catalog', { id: item.id, storeId, quantity: String(quantity) }));
+  },
+
+  async setQuantity(item: GroceryItem, quantity: number) {
+    const planned = planQuantityChange(item, quantity);
+    if (!planned.ok) return err({ kind: planned.error });
+    return this.mutate(queryPath('/api/shopping/items/quantity', { id: planned.value.id, quantity: String(planned.value.quantity) }));
+  },
+
+  async checkOff(item: GroceryItem) {
+    return this.mutate(queryPath('/api/shopping/items/check', { id: item.id }));
+  },
+
+  async clear() { return this.mutate('/api/shopping/clear'); },
+  async addStore(name: string) { return this.mutate(queryPath('/api/shopping/stores', { name })); },
+  async renameStore(store: GroceryStore, name: string) {
+    return this.mutate(queryPath('/api/shopping/stores/rename', { id: store.id, name }));
+  },
+  async removeStore(store: GroceryStore) {
+    return this.mutate(queryPath('/api/shopping/stores/remove', { id: store.id }));
+  },
+  async addUsual(name: string, category: string, preferredStoreId: string | null) {
+    return this.mutate(queryPath('/api/shopping/usuals', { name, category, preferredStoreId }));
+  },
+  async updateUsual(usual: ShoppingUsual, name: string, category: string, preferredStoreId: string | null) {
+    return this.mutate(queryPath('/api/shopping/usuals/update', { id: usual.id, name, category, preferredStoreId }));
+  },
+  async removeUsual(usual: ShoppingUsual) {
+    return this.mutate(queryPath('/api/shopping/usuals/remove', { id: usual.id }));
+  },
+  async addUsualToList(usual: ShoppingUsual) {
+    return this.mutate(queryPath('/api/shopping/usuals/add', { id: usual.id }));
+  },
+
+  async mutate(path: string): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+    state.value = { ...state.value, saving: true, error: null };
+    const result = await readSnapshot(path, 'POST');
+    state.value = result.ok
+      ? { snapshot: result.value, loading: false, saving: false, error: null }
+      : { ...state.value, saving: false, error: result.error };
+    return result;
+  },
+
+  async undoCheckOff(item: GroceryItem): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+    const snapshot = state.value.snapshot;
+    if (!snapshot || snapshot.recyclable.every(candidate => candidate.id !== item.id)) {
+      return err({ kind: 'invalid-response' });
     }
-    const revived = this.find(name, true);
-    if (revived) {
-      updateItems(state.value.items.map(item => item.id === revived.id ? { ...item, done: false, quantity: 1 } : item));
-      return { item: { ...revived, done: false, quantity: 1 }, message: `Added back ${revived.name}` };
-    }
-    const category = this.categorize(name);
-    const catalogItem = state.value.catalog.find(item => item.name.toLowerCase() === name.toLowerCase());
-    const item: GroceryItem = {
-      id: `g${state.value.nextId}`, name: catalogItem?.name ?? name.charAt(0).toUpperCase() + name.slice(1),
-      category, quantity: 1, storeId, done: false, note: '',
-    };
-    state.value = { ...state.value, items: [...state.value.items, item], nextId: state.value.nextId + 1 };
-    return { item, message: `Added ${item.name} to ${item.category}` };
-  },
-  categorize(name: string) {
-    const query = name.toLowerCase();
-    const exact = state.value.catalog.find(item => item.name.toLowerCase() === query);
-    const partial = state.value.catalog.find(item => item.name.toLowerCase().includes(query) || query.includes(item.name.toLowerCase()));
-    const word = state.value.catalog.find(item => query.split(/\s+/).some(part => part.length > 3 && item.name.toLowerCase().includes(part)));
-    return (exact ?? partial ?? word)?.category ?? 'Other';
-  },
-  setQuantity(id: string, delta: number) {
-    updateItems(state.value.items.map(item => item.id === id ? { ...item, quantity: Math.max(1, item.quantity + delta) } : item));
-  },
-  markDone(id: string, done: boolean) {
-    updateItems(state.value.items.map(item => item.id === id ? { ...item, done } : item));
-  },
-  revive(id: string) { this.markDone(id, false); },
-  remove(ids: Set<string>) {
-    const removed = state.value.items.filter(item => ids.has(item.id));
-    updateItems(state.value.items.filter(item => !ids.has(item.id)));
-    return removed;
-  },
-  restore(items: GroceryItem[]) {
-    const present = new Set(state.value.items.map(item => item.id));
-    updateItems([...state.value.items, ...items.filter(item => !present.has(item.id))]);
+    return this.addCatalogItem({ id: item.id, name: item.name, category: item.category }, item.storeId, item.quantity);
   },
 };
