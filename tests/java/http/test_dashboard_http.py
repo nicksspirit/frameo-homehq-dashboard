@@ -20,6 +20,10 @@ API_OPERATIONS = (
     ("POST", "/api/photos/delete"),
     ("GET", "/api/settings/brightness"),
     ("POST", "/api/settings/action"),
+    ("GET", "/api/todo"),
+    ("POST", "/api/todo"),
+    ("POST", "/api/todo/complete"),
+    ("POST", "/api/todo/delete"),
 )
 
 
@@ -73,6 +77,84 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertNotIn("GET /", documented)
         self.assertEqual(document["openapi"], "3.1.0")
 
+    def test_todo_add_list_complete_and_delete_contract(self):
+        status, headers, body = self.server.request(
+            "POST", "/api/todo?title=Croissants&date=2026-01-30&createdDate=2026-01-30&createdAt=1769750000000",
+            self.server.api_headers())
+        self.assertEqual(status, 200)
+        task = json.loads(body)["task"]
+        self.assertEqual(task["title"], "Croissants")
+        self.assertEqual(task["date"], "2026-01-30")
+        self.server.validate_response("POST", "/api/todo", status, headers, body)
+
+        status, headers, body = self.server.request(
+            "GET", "/api/todo?date=2026-02-02&today=2026-02-02", self.server.api_headers())
+        checklist = json.loads(body)
+        self.assertEqual(checklist["active"][0]["id"], task["id"])
+        self.assertTrue(checklist["active"][0]["overdue"])
+        self.assertEqual(checklist["active"][0]["overdueDays"], 3)
+        self.server.validate_response("GET", "/api/todo", status, headers, body)
+
+        status, headers, body = self.server.request(
+            "POST", f"/api/todo/complete?id={task['id']}&completedDate=2026-02-02&completedAt=1770000000000",
+            self.server.api_headers())
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["task"]["completedDate"], "2026-02-02")
+        self.server.validate_response("POST", "/api/todo/complete", status, headers, body)
+        status, headers, body = self.server.request(
+            "POST", f"/api/todo/complete?id={task['id']}&completedDate=2026-02-02&completedAt=1770000000000",
+            self.server.api_headers())
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body), {"error": "already_completed"})
+        self.server.validate_response("POST", "/api/todo/complete", status, headers, body)
+
+        status, headers, body = self.server.request(
+            "GET", "/api/todo?date=2026-01-31&today=2026-02-28", self.server.api_headers())
+        self.assertEqual(json.loads(body)["active"], [])
+        self.assertEqual(len(json.loads(body)["completed"]), 1)
+        self.server.validate_response("GET", "/api/todo", status, headers, body)
+
+        status, _, body = self.server.request(
+            "GET", "/api/todo?date=2026-01-31&today=2026-03-01", self.server.api_headers())
+        self.assertEqual(json.loads(body)["completed"], [])
+
+        status, headers, body = self.server.request(
+            "POST", f"/api/todo/delete?id={task['id']}", self.server.api_headers())
+        self.assertEqual(json.loads(body), {"deleted": True, "id": task["id"]})
+        self.server.validate_response("POST", "/api/todo/delete", status, headers, body)
+
+        status, _, body = self.server.request(
+            "POST", "/api/todo?title=Active&date=2026-02-02&createdDate=2026-02-02&createdAt=1770000000000",
+            self.server.api_headers())
+        active_id = json.loads(body)["task"]["id"]
+        status, headers, body = self.server.request(
+            "POST", f"/api/todo/delete?id={active_id}", self.server.api_headers())
+        self.assertEqual(status, 200)
+        self.server.validate_response("POST", "/api/todo/delete", status, headers, body)
+
+    def test_todo_errors_have_explicit_status_and_json_contracts(self):
+        cases = (
+            ("POST", "/api/todo?title=%20&date=2026-02-01&createdDate=2026-02-01&createdAt=1770000000000", 400,
+             {"error": "invalid_title"}),
+            ("GET", "/api/todo?date=2026-02-30&today=2026-03-01", 400, {"error": "invalid_date"}),
+            ("POST", "/api/todo?title=Valid&date=2026-02-01&createdDate=2026-02-01&createdAt=bad", 400,
+             {"error": "invalid_time"}),
+            ("POST", "/api/todo/complete?id=missing&completedDate=2026-02-02&completedAt=1770000000000", 404,
+             {"error": "not_found"}),
+            ("POST", "/api/todo/delete?id=missing", 404, {"error": "not_found"}),
+            ("POST", "/api/todo?title=storage-failure&date=2026-02-01&createdDate=2026-02-01&createdAt=1770000000000",
+             500, None),
+        )
+        for method, path, expected_status, expected_body in cases:
+            with self.subTest(path=path):
+                status, headers, body = self.server.request(method, path, self.server.api_headers())
+                self.assertEqual(status, expected_status)
+                if expected_body is not None:
+                    self.assertEqual(json.loads(body), expected_body)
+                else:
+                    self.assertEqual(body, b"")
+                self.server.validate_response(method, path, status, headers, body)
+
     def test_openapi_parameters_security_and_error_bodies_match_http_contract(self):
         document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
         paths = document["paths"]
@@ -88,6 +170,12 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertIn("PhotoImageToken", paths["/photo/{id}/display.jpg"]["get"]["security"][0])
         self.assertIn("405", paths["/photo/{id}/thumb.jpg"]["get"]["responses"])
         self.assertIn("HomeHQSession", paths["/openapi.json"]["get"]["security"][0])
+        todo_complete = paths["/api/todo/complete"]["post"]
+        self.assertIn("409", todo_complete["responses"])
+        self.assertEqual(todo_complete["parameters"][1]["name"], "completedDate")
+        self.assertIn("TodoChecklist", document["components"]["schemas"])
+        self.assertEqual(todo_complete["responses"]["409"]["content"]["application/json; charset=utf-8"]
+                         ["schema"]["$ref"], "#/components/schemas/TodoError")
         empty = paths["/api/weather"]["get"]["responses"]["403"]["content"]["text/plain; charset=utf-8"]["schema"]
         self.assertEqual(empty["$ref"], "#/components/schemas/EmptyError")
         self.assertEqual(document["components"]["schemas"]["EmptyError"]["maxLength"], 0)
@@ -138,7 +226,7 @@ class DashboardHttpContractTests(unittest.TestCase):
 
     def test_every_json_route_returns_not_found_for_the_wrong_method(self):
         for method, path in API_OPERATIONS:
-            wrong_method = "POST" if method == "GET" else "GET"
+            wrong_method = "PUT"
             with self.subTest(method=wrong_method, path=path):
                 status, _, body = self.server.request(wrong_method, path, self.server.api_headers())
                 self.assertEqual(status, 404)

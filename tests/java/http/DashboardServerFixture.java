@@ -9,6 +9,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+
+import com.amoah.homehq.todo.TodoFailure;
+import com.amoah.homehq.todo.TodoPolicy;
+import com.amoah.homehq.todo.TodoTask;
 
 public final class DashboardServerFixture {
   private static final String SESSION = "host-session-token";
@@ -20,6 +26,8 @@ public final class DashboardServerFixture {
     final boolean[] favourite = {false};
     final boolean[] deleted = {false};
     final boolean[] calendarChecking = {false};
+    final List<TodoTask> todoTasks = new ArrayList<>();
+    final int[] nextTodoId = {1};
     File display = photoFile("display", new byte[]{(byte) 0xff, (byte) 0xd8, 0x11, 0x22, (byte) 0xff, (byte) 0xd9});
     File thumbnail = photoFile("thumbnail", new byte[]{(byte) 0xff, (byte) 0xd8, 0x33, 0x44, (byte) 0xff, (byte) 0xd9});
     DashboardServer server = new DashboardServer(
@@ -41,6 +49,57 @@ public final class DashboardServerFixture {
             String result = calendarState(calendarChecking[0]);
             calendarChecking[0] = false;
             return result;
+          }
+        },
+        new DashboardServer.TodoActions() {
+          @Override public String list(String selectedDate, String today) throws org.json.JSONException {
+            if (!TodoPolicy.validateDateRange(selectedDate, today).isOk()) {
+              throw new TodoFailure(400, "invalid_date");
+            }
+            TodoPolicy.Checklist checklist = TodoPolicy.deriveChecklist(todoTasks, selectedDate, today);
+            return new org.json.JSONObject().put("selectedDate", selectedDate)
+                .put("active", todoViews(checklist.active())).put("completed", todoViews(checklist.completed())).toString();
+          }
+          @Override public String add(String title, String date, String createdDate, String createdAt)
+              throws org.json.JSONException {
+            if ("storage-failure".equals(title)) throw new android.database.SQLException("Fixture todo storage failure.");
+            long timestamp = parseTimestamp(createdAt);
+            com.amoah.homehq.core.Result<TodoPolicy.NewTask, TodoPolicy.Error> validated =
+                TodoPolicy.validateNewTask(title, date, createdDate, timestamp);
+            if (!validated.isOk()) throw new TodoFailure(400, validated.error == TodoPolicy.Error.INVALID_TITLE
+                ? "invalid_title" : validated.error == TodoPolicy.Error.INVALID_TIME ? "invalid_time" : "invalid_date");
+            TodoPolicy.NewTask input = validated.value;
+            TodoTask task = new TodoTask("todo-" + nextTodoId[0]++, input.title(), input.assignedDate(),
+                input.createdDate(), input.createdAt(), null, null);
+            todoTasks.add(task);
+            int overdueDays = TodoPolicy.overdueDays(task, input.createdDate());
+            return new org.json.JSONObject().put("task",
+                todoView(new TodoPolicy.TaskView(task, overdueDays > 0, overdueDays))).toString();
+          }
+          @Override public String complete(String id, String completedDate, String completedAt)
+              throws org.json.JSONException {
+            long timestamp = parseTimestamp(completedAt);
+            if (!TodoPolicy.validateCompletion(completedDate, timestamp).isOk()) {
+              throw new TodoFailure(400, "invalid_date");
+            }
+            for (int index = 0; index < todoTasks.size(); index++) {
+              TodoTask task = todoTasks.get(index);
+              if (!task.id().equals(id)) continue;
+              if (task.completed()) throw new TodoFailure(409, "already_completed");
+              TodoTask completedTask = new TodoTask(task.id(), task.title(), task.assignedDate(), task.createdDate(),
+                  task.createdAt(), completedDate, timestamp);
+              todoTasks.set(index, completedTask);
+              return new org.json.JSONObject().put("task", todoView(new TodoPolicy.TaskView(completedTask, false, 0))).toString();
+            }
+            throw new TodoFailure(404, "not_found");
+          }
+          @Override public String delete(String id) throws org.json.JSONException {
+            for (int index = 0; index < todoTasks.size(); index++) {
+              if (!todoTasks.get(index).id().equals(id)) continue;
+              todoTasks.remove(index);
+              return new org.json.JSONObject().put("deleted", true).put("id", id).toString();
+            }
+            throw new TodoFailure(404, "not_found");
           }
         },
         new DashboardServer.PhotoActions() {
@@ -125,6 +184,33 @@ public final class DashboardServerFixture {
   private static String calendarState(boolean checking) {
     return "{\"revision\":4,\"configured\":true,\"hasSnapshot\":true,\"loading\":false,"
         + "\"checking\":" + checking + ",\"lastChecked\":1743670000,\"dueAt\":1743673600,\"error\":null}";
+  }
+
+  private static long parseTimestamp(String value) {
+    if (value == null) throw new TodoFailure(400, "invalid_time");
+    try {
+      long parsed = Long.parseLong(value);
+      if (parsed <= 0) throw new NumberFormatException("not positive");
+      return parsed;
+    } catch (NumberFormatException invalid) {
+      throw new TodoFailure(400, "invalid_time");
+    }
+  }
+
+  private static org.json.JSONArray todoViews(List<TodoPolicy.TaskView> tasks) throws org.json.JSONException {
+    org.json.JSONArray result = new org.json.JSONArray();
+    for (TodoPolicy.TaskView task : tasks) result.put(todoView(task));
+    return result;
+  }
+
+  private static org.json.JSONObject todoView(TodoPolicy.TaskView view) throws org.json.JSONException {
+    TodoTask task = view.task();
+    return new org.json.JSONObject().put("id", task.id()).put("title", task.title())
+        .put("date", task.assignedDate()).put("createdDate", task.createdDate())
+        .put("createdAt", task.createdAt())
+        .put("completedDate", task.completed() ? task.completedDate() : org.json.JSONObject.NULL)
+        .put("completedAt", task.completed() ? task.completedAt() : org.json.JSONObject.NULL)
+        .put("overdue", view.overdue()).put("overdueDays", view.overdueDays());
   }
 
   private static String weatherJson(String status, String label, String unit) {

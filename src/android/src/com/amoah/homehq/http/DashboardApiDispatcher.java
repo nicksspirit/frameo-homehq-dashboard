@@ -10,14 +10,17 @@ final class DashboardApiDispatcher {
   record Response(String status, String body) {}
 
   private final DashboardServer.CalendarActions calendar;
+  private final DashboardServer.TodoActions todo;
   private final DashboardServer.PhotoActions photos;
   private final DashboardServer.SettingsActions settings;
   private final DashboardServer.WeatherActions weather;
   private final String imageToken;
 
-  DashboardApiDispatcher(DashboardServer.CalendarActions calendar, DashboardServer.PhotoActions photos,
+  DashboardApiDispatcher(DashboardServer.CalendarActions calendar, DashboardServer.TodoActions todo,
+      DashboardServer.PhotoActions photos,
       DashboardServer.SettingsActions settings, DashboardServer.WeatherActions weather, String imageToken) {
     this.calendar = Objects.requireNonNull(calendar, "calendar");
+    this.todo = Objects.requireNonNull(todo, "todo");
     this.photos = Objects.requireNonNull(photos, "photos");
     this.settings = Objects.requireNonNull(settings, "settings");
     this.weather = Objects.requireNonNull(weather, "weather");
@@ -29,7 +32,7 @@ final class DashboardApiDispatcher {
     Result<DashboardRouteCatalog.Route, DashboardRouteCatalog.Error> match =
         DashboardRouteCatalog.find(method, path);
     if (!match.isOk()) return new Response("404 Not Found", null);
-    switch (match.value.handler) {
+    switch (match.value.handler()) {
       case WEATHER: return ok(weather.state());
       case WEATHER_REFRESH: return ok(weather.refresh());
       case WEATHER_UNIT: return ok(weather.unit(query.get("value")));
@@ -48,6 +51,14 @@ final class DashboardApiDispatcher {
       case SETTINGS_ACTION:
         return ok(new org.json.JSONObject().put("error",
             settings.run(query.get("action"), query.get("level"))).toString());
+      case TODO_LIST:
+        return ok(todo.list(query.get("date"), query.get("today")));
+      case TODO_ADD:
+        return ok(todo.add(query.get("title"), query.get("date"), query.get("createdDate"), query.get("createdAt")));
+      case TODO_COMPLETE:
+        return ok(todo.complete(query.get("id"), query.get("completedDate"), query.get("completedAt")));
+      case TODO_DELETE:
+        return ok(todo.delete(query.get("id")));
       default: return new Response("404 Not Found", null);
     }
   }

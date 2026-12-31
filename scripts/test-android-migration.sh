@@ -49,6 +49,10 @@ javac -nowarn --release 17 \
   -classpath "$ANDROID_JAR:$TEST_BASE_JAR:$TEST_RUNNER_JAR:$ROOT/src/android/build/classes" \
   -d "$TEST_BUILD/classes" \
   "$ROOT/src/android/src/com/amoah/homehq/db/HomeHQDatabase.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/todo/TodoFailure.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/todo/TodoTask.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/todo/TodoPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/todo/TodoRepository.java" \
   "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoRepository.java" \
   "$ROOT/src/android/src/com/amoah/homehq/core/Result.java" \
@@ -116,7 +120,7 @@ if [[ $INSTRUMENTATION_STATUS -ne 0 ]]; then
     | grep -E 'HomeHQMigrationTest|DatabaseMigrationTest|AndroidRuntime|SQLite' >&2 || true
   exit "$INSTRUMENTATION_STATUS"
 fi
-if ! grep -Fxq 'OK (4 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
+if ! grep -Fxq 'OK (5 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
   printf '%s\n' 'Migration instrumentation did not report a passing test.' >&2
   exit 1
 fi

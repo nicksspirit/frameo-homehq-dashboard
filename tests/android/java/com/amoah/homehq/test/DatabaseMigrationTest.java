@@ -12,6 +12,10 @@ import com.amoah.homehq.db.HomeHQDatabase;
 import com.amoah.homehq.photos.PhotoPolicy;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
+import com.amoah.homehq.todo.TodoRepository;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -173,6 +177,53 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     } finally {
       repository.close();
       context.deleteDatabase("homehq.db");
+    }
+  }
+
+  public void testTodoRepositoryPersistsCarryOverCompletionExpiryAndHardDeletes() throws Exception {
+    TodoRepository repository = new TodoRepository(fresh);
+    String completedId;
+    String expiringId;
+    try {
+      JSONObject created = new JSONObject(repository.add("Croissants", "2026-01-30", "2026-01-30", 1769750000000L));
+      completedId = created.getJSONObject("task").getString("id");
+      expiringId = new JSONObject(repository.add("Flowers", "2026-01-30", "2026-01-30", 1769750000001L))
+          .getJSONObject("task").getString("id");
+      String activeId = new JSONObject(repository.add("Temporary", "2026-02-02", "2026-02-02", 1770000000000L))
+          .getJSONObject("task").getString("id");
+
+      JSONObject carryOver = new JSONObject(repository.list("2026-02-02", "2026-02-02"));
+      JSONArray active = carryOver.getJSONArray("active");
+      assertEquals("old and current tasks must appear in the selected checklist", 3, active.length());
+      assertTrue("carried tasks must be overdue", active.getJSONObject(0).getBoolean("overdue"));
+      assertEquals("overdue age must count elapsed days", 3, active.getJSONObject(0).getInt("overdueDays"));
+      assertTrue("active task must be permanently deletable", repository.delete(activeId).contains("true"));
+
+      repository.complete(completedId, "2026-02-02", 1770000000000L);
+      repository.complete(expiringId, "2026-02-02", 1770000000001L);
+      JSONObject historical = new JSONObject(repository.list("2026-01-31", "2026-02-28"));
+      assertTrue("historical checklist must show current completion state",
+          historical.getJSONArray("active").length() == 0);
+      assertEquals("completed task must remain through completion month", 2,
+          historical.getJSONArray("completed").length());
+      repository.delete(completedId);
+      assertEquals("completed task must be permanently deletable", 1,
+          new JSONObject(repository.list("2026-01-31", "2026-02-28")).getJSONArray("completed").length());
+
+      assertTrue("cross-month completion must expire after month end",
+          new JSONObject(repository.list("2026-02-02", "2026-03-01")).getJSONArray("completed").length() == 0);
+    } finally {
+      repository.close();
+    }
+
+    SQLiteDatabase db = fresh.openOrCreateDatabase(FRESH_DATABASE, Context.MODE_PRIVATE, null);
+    try {
+      assertEquals("expired completed rows must be removed", 0,
+          scalarLong(db, "SELECT COUNT(*) FROM todo_tasks WHERE id='" + expiringId + "'"));
+      assertEquals("hard-deleted completed rows must stay absent", 0,
+          scalarLong(db, "SELECT COUNT(*) FROM todo_tasks WHERE id='" + completedId + "'"));
+    } finally {
+      db.close();
     }
   }
 
@@ -381,7 +432,8 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     HomeHQDatabase database = new HomeHQDatabase(v2);
     SQLiteDatabase upgraded = database.getWritableDatabase();
     try {
-      assertEquals("retry must finish schema version 3", HomeHQDatabase.VERSION, upgraded.getVersion());
+      assertEquals("retry must finish the current schema", HomeHQDatabase.VERSION, upgraded.getVersion());
+      assertTodoTable(upgraded);
       assertTrue("valid legacy deletion must migrate", hasDeletion(upgraded, MIGRATED_ID));
       assertFalse("invalid legacy deletion must be ignored", hasDeletion(upgraded, INVALID_ID));
       assertFalse("reseed must not import a deleted photo",
@@ -389,6 +441,13 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       assertEquals("existing photo row must be preserved", 1, photoCount(upgraded, MIGRATED_ID));
       assertTrue("photo favourite must be preserved", favourite(upgraded, MIGRATED_ID));
       assertPreservedRows(upgraded, marker);
+      ContentValues todo = new ContentValues();
+      todo.put("id", "migration-todo");
+      todo.put("title", "Preserve migrated household data");
+      todo.put("assigned_date", "2026-12-30");
+      todo.put("created_date", "2026-12-30");
+      todo.put("created_at", 205L);
+      assertTrue("To-do insert after migration must succeed", upgraded.insertOrThrow("todo_tasks", null, todo) > 0);
       database.clearMigratedDeletionPreferences();
     } finally {
       database.close();
@@ -401,6 +460,8 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     try {
       assertTrue("deletion must survive database restart", hasDeletion(reopened, MIGRATED_ID));
       assertPreservedRows(reopened, marker);
+      assertEquals("To-do row must survive database restart", 1,
+          scalarLong(reopened, "SELECT COUNT(*) FROM todo_tasks WHERE id='migration-todo'"));
     } finally {
       reopenedDatabase.close();
     }
@@ -414,11 +475,17 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     try {
       assertEquals("fresh install must create current schema",
           HomeHQDatabase.VERSION, created.getVersion());
+      assertTodoTable(created);
       assertTrue("fresh install must retain legacy deletion", hasDeletion(created, MIGRATED_ID));
       assertFalse("fresh install must ignore invalid deletion", hasDeletion(created, INVALID_ID));
     } finally {
       database.close();
     }
+  }
+
+  private static void assertTodoTable(SQLiteDatabase db) {
+    assertEquals("migration must create a fresh To-do table", 0,
+        scalarLong(db, "SELECT COUNT(*) FROM todo_tasks"));
   }
 
   private static void assertPreservedRows(SQLiteDatabase db, File photoFile) {

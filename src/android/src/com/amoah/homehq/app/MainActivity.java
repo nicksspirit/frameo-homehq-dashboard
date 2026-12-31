@@ -4,6 +4,7 @@ import com.amoah.homehq.calendar.CalendarRepository;
 import com.amoah.homehq.calendar.CalendarRequestParser;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
+import com.amoah.homehq.todo.TodoRepository;
 import com.amoah.homehq.settings.SettingsPolicy;
 import com.amoah.homehq.clock.ClockRepository;
 import com.amoah.homehq.clock.ClockDetailPolicy;
@@ -114,6 +115,7 @@ public class MainActivity extends Activity {
   private CalendarRepository calendar;
   private PhotoRepository photos;
   private WeatherRepository weather;
+  private TodoRepository todos;
   private volatile ClockRepository.ClockStatus clockStatus;
   private ClockStatusWorker clockWorker;
   private boolean wifiWasConnected;
@@ -241,6 +243,7 @@ public class MainActivity extends Activity {
     photos.start();
     weather = new WeatherRepository(this);
     weather.start();
+    todos = new TodoRepository(this);
     ClockRepository clockRepository = AndroidClockAdapters.create(this, () -> {
       boolean allowed = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
           == PackageManager.PERMISSION_GRANTED && wifiConnected()
@@ -652,6 +655,19 @@ public class MainActivity extends Activity {
         }
         @Override public void refresh(boolean manual) throws java.io.IOException { calendar.refresh(manual, false); }
         @Override public String state() throws org.json.JSONException, java.io.IOException { return calendar.state().toString(); }
+      }, new DashboardServer.TodoActions() {
+        @Override public String list(String selectedDate, String today) throws org.json.JSONException {
+          return todos.list(selectedDate, today);
+        }
+        @Override public String add(String title, String assignedDate, String createdDate, String createdAt)
+            throws org.json.JSONException {
+          return todos.add(title, assignedDate, createdDate, parseEpochMillis(createdAt));
+        }
+        @Override public String complete(String id, String completedDate, String completedAt)
+            throws org.json.JSONException {
+          return todos.complete(id, completedDate, parseEpochMillis(completedAt));
+        }
+        @Override public String delete(String id) throws org.json.JSONException { return todos.delete(id); }
       }, new DashboardServer.PhotoActions() {
         @Override public String read(String imageToken) throws org.json.JSONException { return photos.read(imageToken).toString(); }
         @Override public void favourite(String id, boolean value) throws java.io.IOException { photos.favourite(id, value); }
@@ -674,6 +690,17 @@ public class MainActivity extends Activity {
       dashboard.start();
     } catch (IOException failure) {
       Log.w(TAG, "Could not start the dashboard listener");
+    }
+  }
+
+  private static long parseEpochMillis(String value) {
+    if (value == null || !value.matches("[0-9]{1,16}")) {
+      throw new com.amoah.homehq.todo.TodoFailure(400, "invalid_time");
+    }
+    try {
+      return Long.parseLong(value);
+    } catch (NumberFormatException invalidTime) {
+      throw new com.amoah.homehq.todo.TodoFailure(400, "invalid_time");
     }
   }
 
@@ -1214,6 +1241,7 @@ public class MainActivity extends Activity {
     if (calendar != null) calendar.close();
     if (photos != null) photos.close();
     if (weather != null) weather.close();
+    if (todos != null) todos.close();
     if (clockWorker != null) clockWorker.close();
     if (web != null) web.destroy();
     super.onDestroy();

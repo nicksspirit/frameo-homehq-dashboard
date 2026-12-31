@@ -2,6 +2,7 @@ package com.amoah.homehq.http;
 
 import com.amoah.homehq.core.QueryValueDecoder;
 import com.amoah.homehq.core.Result;
+import com.amoah.homehq.todo.TodoFailure;
 
 import android.util.Log;
 
@@ -38,6 +39,12 @@ public final class DashboardServer implements AutoCloseable {
 
   public interface Assets { InputStream open(String name) throws IOException; }
   public interface CalendarActions { String read(Map<String, String> query) throws org.json.JSONException, IOException; void refresh(boolean manual) throws IOException; String state() throws org.json.JSONException, IOException; }
+  public interface TodoActions {
+    String list(String selectedDate, String today) throws org.json.JSONException;
+    String add(String title, String assignedDate, String createdDate, String createdAt) throws org.json.JSONException;
+    String complete(String id, String completedDate, String completedAt) throws org.json.JSONException;
+    String delete(String id) throws org.json.JSONException;
+  }
   public interface PhotoActions { String read(String imageToken) throws org.json.JSONException, IOException; void favourite(String id, boolean value) throws IOException; void delete(String id) throws IOException; File image(String id, String filename); }
   private final Assets assets;
   private final PhotoActions photos;
@@ -64,13 +71,13 @@ public final class DashboardServer implements AutoCloseable {
   private final AtomicBoolean started = new AtomicBoolean(false);
   private volatile boolean closed;
 
-  public DashboardServer(Assets assets, CalendarActions calendar, PhotoActions photos, SettingsActions settingsActions,
+  public DashboardServer(Assets assets, CalendarActions calendar, TodoActions todo, PhotoActions photos, SettingsActions settingsActions,
       WeatherActions weatherActions, int port, String sessionToken, String imageToken) {
     this.assets = Objects.requireNonNull(assets, "assets");
     this.photos = Objects.requireNonNull(photos, "photos");
     this.sessionToken = Objects.requireNonNull(sessionToken, "sessionToken");
     this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
-    this.dispatcher = new DashboardApiDispatcher(calendar, photos, settingsActions, weatherActions, imageToken);
+    this.dispatcher = new DashboardApiDispatcher(calendar, todo, photos, settingsActions, weatherActions, imageToken);
     this.requestedPort = port;
   }
 
@@ -109,10 +116,10 @@ public final class DashboardServer implements AutoCloseable {
     String[] operations = new String[DashboardRouteCatalog.ROUTES.size() + DashboardRouteCatalog.IMAGE_ROUTES.size()];
     int index = 0;
     for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.ROUTES) {
-      operations[index++] = route.method + " " + route.path;
+      operations[index++] = route.method() + " " + route.path();
     }
     for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.IMAGE_ROUTES) {
-      operations[index++] = route.method + " " + route.path;
+      operations[index++] = route.method() + " " + route.path();
     }
     return operations;
   }
@@ -162,7 +169,7 @@ public final class DashboardServer implements AutoCloseable {
       String path = uri.getRawPath();
       Result<DashboardRouteCatalog.Route, DashboardRouteCatalog.Error> route =
           DashboardRouteCatalog.find(request.method, path);
-      if (route.isOk() && route.value.handler == DashboardRouteCatalog.Handler.OPENAPI) {
+      if (route.isOk() && route.value.handler() == DashboardRouteCatalog.Handler.OPENAPI) {
         openapi(output, headers);
       } else if (path.startsWith("/api/")) {
         api(output, request.method, uri, headers);
@@ -203,9 +210,24 @@ public final class DashboardServer implements AutoCloseable {
     } catch (org.json.JSONException | IOException failure) {
       status(output, "400 Bad Request");
       return;
+    } catch (TodoFailure failure) {
+      jsonError(output, failure.statusCode, failure.code);
+      return;
     } catch (android.database.SQLException failure) {
       status(output, "500 Internal Server Error");
       return;
+    }
+  }
+
+  private static void jsonError(OutputStream output, int statusCode, String code) throws IOException {
+    String status = statusCode == 400 ? "400 Bad Request"
+        : statusCode == 404 ? "404 Not Found"
+        : statusCode == 409 ? "409 Conflict" : "500 Internal Server Error";
+    try {
+      byte[] body = new org.json.JSONObject().put("error", code).toString().getBytes(StandardCharsets.UTF_8);
+      send(output, status, "application/json; charset=utf-8", body);
+    } catch (org.json.JSONException impossible) {
+      status(output, "500 Internal Server Error");
     }
   }
 

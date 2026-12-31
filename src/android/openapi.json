@@ -943,6 +943,398 @@
         } ]
       }
     },
+    "/api/todo" : {
+      "get" : {
+        "tags" : [ "todo" ],
+        "summary" : "Read active and completed To-do tasks",
+        "operationId" : "listTodoTasks",
+        "parameters" : [ {
+          "name" : "date",
+          "in" : "query",
+          "description" : "Selected checklist date.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "today",
+          "in" : "query",
+          "description" : "Current local date for overdue and expiry rules.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoChecklist"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "todo" ],
+        "summary" : "Add a To-do task",
+        "operationId" : "addTodoTask",
+        "parameters" : [ {
+          "name" : "title",
+          "in" : "query",
+          "description" : "Task title, up to 200 characters.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "date",
+          "in" : "query",
+          "description" : "Selected checklist date.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "createdDate",
+          "in" : "query",
+          "description" : "Local creation date.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "createdAt",
+          "in" : "query",
+          "description" : "Creation time as Unix epoch milliseconds.",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[0-9]{1,16}$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoMutation"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/todo/complete" : {
+      "post" : {
+        "tags" : [ "todo" ],
+        "summary" : "Complete an active To-do task",
+        "operationId" : "completeTodoTask",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable To-do task identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "completedDate",
+          "in" : "query",
+          "description" : "Local completion date.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "completedAt",
+          "in" : "query",
+          "description" : "Completion time as Unix epoch milliseconds.",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[0-9]{1,16}$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoMutation"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/todo/delete" : {
+      "post" : {
+        "tags" : [ "todo" ],
+        "summary" : "Permanently delete an active or completed To-do task",
+        "operationId" : "deleteTodoTask",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable To-do task identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoDeleteResult"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting To-do operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TodoError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
     "/openapi.json" : {
       "get" : {
         "tags" : [ "Documentation" ],
@@ -1873,6 +2265,110 @@
         }, {
           "$ref" : "#/components/schemas/SettingsActionFailure"
         } ]
+      },
+      "TodoTask" : {
+        "required" : [ "completedAt", "completedDate", "createdAt", "createdDate", "date", "id", "overdue", "overdueDays", "title" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "date" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "createdDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "createdAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "completedDate" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "completedAt" : {
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "overdue" : {
+            "type" : "boolean"
+          },
+          "overdueDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "TodoChecklist" : {
+        "required" : [ "active", "completed", "selectedDate" ],
+        "type" : "object",
+        "properties" : {
+          "selectedDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "active" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TodoTask"
+            }
+          },
+          "completed" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TodoTask"
+            }
+          }
+        },
+        "additionalProperties" : false
+      },
+      "TodoMutation" : {
+        "required" : [ "task" ],
+        "type" : "object",
+        "properties" : {
+          "task" : {
+            "$ref" : "#/components/schemas/TodoTask"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "TodoDeleteResult" : {
+        "required" : [ "deleted", "id" ],
+        "type" : "object",
+        "properties" : {
+          "deleted" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "TodoError" : {
+        "required" : [ "error" ],
+        "type" : "object",
+        "properties" : {
+          "error" : {
+            "type" : "string",
+            "enum" : [ "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed" ]
+          }
+        },
+        "additionalProperties" : false
       }
     },
     "securitySchemes" : {

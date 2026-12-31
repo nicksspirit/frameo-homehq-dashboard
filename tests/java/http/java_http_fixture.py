@@ -18,12 +18,15 @@ class JavaHttpFixture:
         classpath = os.pathsep.join((str(JSON_JAR), str(ANDROID_JAR), OPENAPI_CLASSPATH.read_text().strip()))
         self.classpath = os.pathsep.join((str(output), classpath))
         subprocess.run(
-            ["javac", "-source", "8", "-target", "8", "-classpath", classpath,
+            ["javac", "--release", "17", "-classpath", classpath,
              "-d", str(output),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardServer.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/HttpRequestParser.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardRouteCatalog.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardApiDispatcher.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoFailure.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoTask.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoPolicy.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/Result.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java"),
              str(ROOT / "tools/openapi/OpenApiResponseValidator.java"),

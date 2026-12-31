@@ -85,29 +85,45 @@ public final class OpenApiGenerator {
 
   private static Map<String, Object> catalog() {
     Map<String, Object> result = new LinkedHashMap<>();
-    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.ROUTES) result.put(route.method + " " + route.path, route.operationId);
-    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.IMAGE_ROUTES) result.put(route.method + " " + route.path, route.operationId);
+
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.ROUTES) {
+      result.put(route.method() + " " + route.path(), route.operationId());
+    }
+
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.IMAGE_ROUTES) {
+      result.put(route.method() + " " + route.path(), route.operationId());
+    }
+
     return result;
   }
 
   private static void addRoute(Paths paths, DashboardRouteCatalog.Route route) {
-    Operation operation = new Operation().operationId(route.operationId).summary(route.summary)
-        .addTagsItem(route.path.startsWith("/photo/") ? "Photos"
-            : route.path.startsWith("/api/") ? route.path.substring(5, route.path.indexOf('/', 5) < 0 ? route.path.length() : route.path.indexOf('/', 5))
-            : "Documentation");
-    for (DashboardRouteCatalog.Parameter parameter : route.query) {
-      operation.addParametersItem(new Parameter().name(parameter.name).in(parameter.location)
-          .description(parameter.description).required(parameter.required).schema(parameterSchema(parameter.schema)));
+    String path = route.path();
+    String tag = path.startsWith("/photo/") ? "Photos"
+        : path.startsWith("/api/") ? path.substring(5, path.indexOf('/', 5) < 0 ? path.length() : path.indexOf('/', 5))
+        : "Documentation";
+    Operation operation = new Operation().operationId(route.operationId()).summary(route.summary()).addTagsItem(tag);
+
+    for (DashboardRouteCatalog.Parameter parameter : route.query()) {
+      operation.addParametersItem(new Parameter().name(parameter.name()).in(parameter.location())
+          .description(parameter.description()).required(parameter.required()).schema(parameterSchema(parameter.schema())));
     }
-    operation.addSecurityItem(new SecurityRequirement().addList(route.securityScheme));
+
+    operation.addSecurityItem(new SecurityRequirement().addList(route.securityScheme()));
     ApiResponses responses = new ApiResponses();
-    responses.addApiResponse("200", response(route.successSchema));
-    for (String status : route.errors) responses.addApiResponse(status, response("EmptyError"));
+    responses.addApiResponse("200", response(route.successSchema()));
+
+    for (String status : route.errors()) {
+      boolean todoOutcome = path.startsWith("/api/todo")
+          && ("400".equals(status) || "404".equals(status) || "409".equals(status));
+      responses.addApiResponse(status, todoOutcome ? todoErrorResponse() : response("EmptyError"));
+    }
+
     operation.responses(responses);
-    PathItem item = paths.get(route.path);
+    PathItem item = paths.get(path);
     if (item == null) item = new PathItem();
-    item.operation(PathItem.HttpMethod.valueOf(route.method), operation);
-    paths.addPathItem(route.path, item);
+    item.operation(PathItem.HttpMethod.valueOf(route.method()), operation);
+    paths.addPathItem(path, item);
   }
 
   private static ApiResponse response(String schema) {
@@ -128,8 +144,16 @@ public final class OpenApiGenerator {
     return new ApiResponse().description(description).content(content);
   }
 
+  private static ApiResponse todoErrorResponse() {
+    Content content = new Content();
+    content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref("TodoError")));
+    content.addMediaType("text/plain; charset=utf-8", new MediaType().schema(ref("EmptyError")));
+    return new ApiResponse().description("Invalid, missing, or conflicting To-do operation").content(content);
+  }
+
   private static Schema<?> parameterSchema(String schema) {
     if ("IntegerString".equals(schema)) return new StringSchema().pattern("^-?[0-9]+$");
+    if ("LongString".equals(schema)) return new StringSchema().pattern("^[0-9]{1,16}$");
     if ("BooleanString".equals(schema)) return new StringSchema()._enum(Arrays.asList("0", "1"));
     if ("DateString".equals(schema)) return new StringSchema().format("date");
     if ("TemperatureUnit".equals(schema)) return new StringSchema()._enum(Arrays.asList("celsius", "fahrenheit"));
@@ -196,6 +220,22 @@ public final class OpenApiGenerator {
     components.addSchemas("SettingsActionSuccess", new ObjectSchema().maxProperties(0));
     components.addSchemas("SettingsActionFailure", required(closed(object(property("error", string()))), "error"));
     components.addSchemas("SettingsActionResult", oneOf(ref("SettingsActionSuccess"), ref("SettingsActionFailure")));
+    components.addSchemas("TodoTask", required(closed(object(property("id", string()), property("title", string()),
+        property("date", string().format("date")), property("createdDate", string().format("date")),
+        property("createdAt", longInteger()), property("completedDate", nullableString()),
+        property("completedAt", nullableLong()), property("overdue", bool()), property("overdueDays", integer()))),
+        "id", "title", "date", "createdDate", "createdAt", "completedDate", "completedAt", "overdue", "overdueDays"));
+    components.addSchemas("TodoChecklist", required(
+        closed(object(property("selectedDate", string().format("date")),
+            property("active", array(ref("TodoTask"))), property("completed", array(ref("TodoTask"))))),
+        "selectedDate", "active", "completed"));
+    components.addSchemas("TodoMutation", required(closed(object(property("task", ref("TodoTask")))), "task"));
+    components.addSchemas("TodoDeleteResult", required(closed(object(property("deleted", bool()),
+        property("id", string()))), "deleted", "id"));
+    components.addSchemas("TodoError", required(
+        closed(object(property("error", string()._enum(Arrays.asList(
+            "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed"))))),
+        "error"));
   }
 
   private static ObjectSchema weatherState() {

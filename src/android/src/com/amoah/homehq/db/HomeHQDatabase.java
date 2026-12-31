@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class HomeHQDatabase extends SQLiteOpenHelper {
-  public static final int VERSION = 3;
+  public static final int VERSION = 4;
   public static final String FAHRENHEIT = "fahrenheit";
   public static final String CELSIUS = "celsius";
   private static final String DELETED_KEY = "deleted_photo_ids";
@@ -27,6 +27,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     createPhotos(db);
     createWeather(db);
     createDeletedPhotos(db);
+    createTodoTasks(db);
     migrateDeletedPhotoPreferences(db);
   }
 
@@ -37,6 +38,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
       createDeletedPhotos(db);
       migrateDeletedPhotoPreferences(db);
     }
+    if (oldVersion < 4) createTodoTasks(db);
     if (newVersion > VERSION) throw new IllegalStateException("Unsupported database migration");
   }
 
@@ -72,6 +74,15 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
 
   private static void createDeletedPhotos(SQLiteDatabase db) {
     db.execSQL("CREATE TABLE IF NOT EXISTS photo_deletions (id TEXT PRIMARY KEY NOT NULL)");
+  }
+
+  private static void createTodoTasks(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS todo_tasks ("
+        + "id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, assigned_date TEXT NOT NULL, "
+        + "created_date TEXT NOT NULL, created_at INTEGER NOT NULL, completed_date TEXT, "
+        + "completed_at INTEGER, CHECK ((completed_date IS NULL) = (completed_at IS NULL)))");
+    db.execSQL("CREATE INDEX IF NOT EXISTS todo_tasks_assigned_date ON todo_tasks(assigned_date)");
+    db.execSQL("CREATE INDEX IF NOT EXISTS todo_tasks_completed_date ON todo_tasks(completed_date)");
   }
 
   private void migrateDeletedPhotoPreferences(SQLiteDatabase db) {

@@ -45,6 +45,10 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherLocationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherStatusProjection.java",
                 ROOT / "src/android/src/com/amoah/homehq/settings/SettingsPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/todo/TodoTask.java",
+                ROOT / "src/android/src/com/amoah/homehq/todo/TodoPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/http/DashboardRouteCatalog.java",
+                pathlib.Path(__file__).with_name("DashboardRouteCatalogTest.java"),
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
                 pathlib.Path(__file__).with_name("SettingsPolicyTest.java"),
                 pathlib.Path(__file__).with_name("AppPolicyTest.java"),
@@ -55,6 +59,7 @@ class JavaCoreTests(unittest.TestCase):
                 pathlib.Path(__file__).with_name("WeatherForecastPolicyTest.java"),
                 pathlib.Path(__file__).with_name("WeatherLifecyclePolicyTest.java"),
                 pathlib.Path(__file__).with_name("LocationRepositoryIterationTest.java"),
+                pathlib.Path(__file__).with_name("TodoPolicyTest.java"),
             ]
 
             # Act
@@ -139,6 +144,20 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            todo_policy = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.todo.TodoPolicyTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            route_catalog = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.http.DashboardRouteCatalogTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
 
             # Assert
             self.assertEqual(result.returncode, 0)
@@ -151,6 +170,8 @@ class JavaCoreTests(unittest.TestCase):
             self.assertEqual(weather_policy.returncode, 0)
             self.assertEqual(weather_lifecycle.returncode, 0)
             self.assertEqual(location_iteration.returncode, 0)
+            self.assertEqual(todo_policy.returncode, 0)
+            self.assertEqual(route_catalog.returncode, 0)
 
 
 if __name__ == "__main__":

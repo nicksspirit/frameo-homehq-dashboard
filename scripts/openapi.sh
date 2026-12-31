@@ -15,7 +15,7 @@ classes="$(mktemp -d "${TMPDIR:-/tmp}/homehq-openapi-classes.XXXXXX")"
 generated="$(mktemp "${TMPDIR:-/tmp}/homehq-openapi.XXXXXX")"
 trap 'rm -rf "$classes"; rm -f "$generated"' EXIT
 
-javac --release 8 -classpath "$classpath" -d "$classes" \
+javac --release 17 -classpath "$classpath" -d "$classes" \
   "$root/src/android/src/com/amoah/homehq/core/Result.java" \
   "$root/src/android/src/com/amoah/homehq/http/DashboardRouteCatalog.java" \
   "$root/tools/openapi/OpenApiGenerator.java" \
