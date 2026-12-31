@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
@@ -45,7 +45,7 @@ function safeAssetPath(pathname) {
   return resolved.startsWith(normalize(DIST + '/')) ? resolved : null;
 }
 
-async function startFixture() {
+async function startFixture(scenario = { tasks: [], items: [] }) {
   const weather = {
     status: 'available',
     location: { label: 'Philadelphia, Pennsylvania', source: 'automatic', latitude: 39.9526, longitude: -75.1652, timezone: 'America/New_York' },
@@ -63,8 +63,16 @@ async function startFixture() {
     if (url.pathname === '/api/calendar') return json(response, { configured: true, loading: false, revision: 1, range: '', events: [] });
     if (url.pathname === '/api/photos') return json(response, { photos, loading: false });
     if (url.pathname === '/api/settings/brightness') return json(response, { brightness: 65 });
-    if (url.pathname.startsWith('/api/todo')) return json(response, { tasks: [], checklist: { active: [], completed: [] } });
-    if (url.pathname.startsWith('/api/shopping')) return json(response, { stores: [], catalog: [], items: [], usuals: [] });
+    if (request.method === 'GET' && url.pathname === '/api/todo') return json(response, {
+      selectedDate: url.searchParams.get('date') || '2026-12-30', active: scenario.tasks, completed: [],
+    });
+    if (url.pathname.startsWith('/api/todo')) return json(response, { selectedDate: '2026-12-30', active: scenario.tasks, completed: [] });
+    if (request.method === 'GET' && url.pathname === '/api/shopping') return json(response, {
+      stores: scenario.stores, catalog: scenario.catalog, items: scenario.items, usuals: scenario.usuals,
+    });
+    if (url.pathname.startsWith('/api/shopping')) return json(response, {
+      stores: scenario.stores, catalog: scenario.catalog, items: scenario.items, usuals: scenario.usuals,
+    });
     if (url.pathname.startsWith('/api/')) return json(response, {});
 
     const path = safeAssetPath(url.pathname);
@@ -133,6 +141,10 @@ async function openPage(browser) {
     pending.set(requestId, resolve);
     socket.send(JSON.stringify({ id: requestId, method, params }));
   });
+  const screenshot = async path => {
+    const reply = await send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+    await writeFile(path, Buffer.from(reply.result.data, 'base64'));
+  };
   const evaluate = async expression => {
     const reply = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (reply.result?.exceptionDetails) throw new Error(reply.result.exceptionDetails.exception?.description || reply.result.exceptionDetails.text);
@@ -155,7 +167,7 @@ async function openPage(browser) {
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: ORIGIN + '/' });
   await waitFor("document.readyState === 'complete' && Boolean(document.querySelector('#stage'))");
-  return { evaluate, waitFor, close: () => socket.close() };
+  return { evaluate, waitFor, screenshot, close: () => socket.close() };
 }
 
 async function close(browser, tab) {
@@ -164,8 +176,8 @@ async function close(browser, tab) {
   await rm(browser.profile, { recursive: true, force: true });
 }
 
-async function withPage(check) {
-  const fixture = await startFixture();
+async function withPage(check, scenario) {
+  const fixture = await startFixture(scenario);
   const browser = await launch();
   let tab;
   try {
@@ -176,6 +188,129 @@ async function withPage(check) {
     await fixture.stop();
   }
 }
+
+
+const screenshotDir = process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR || join(tmpdir(), 'homehq-layout-screenshots');
+const sampleTask = index => ({
+  id: `task-${index}`,
+  title: index % 3 === 0 ? 'Call the dentist about the annual appointment' : `Household task ${index + 1}`,
+  date: '2026-12-30',
+  createdDate: '2026-12-30',
+  createdAt: NOW,
+  completedDate: null,
+  completedAt: null,
+  overdue: index === 1,
+  overdueDays: index === 1 ? 2 : 0,
+});
+const sampleItem = index => ({
+  id: `item-${index}`,
+  name: index % 3 === 0 ? 'Paper towels for the kitchen and bathrooms' : `Shopping item ${index + 1}`,
+  category: ['Produce', 'Pantry', 'Household'][index % 3],
+  quantity: index + 1,
+  storeId: index % 2 === 0 ? 'whole-foods' : 'market',
+});
+const scenario = (taskCount, itemCount) => ({
+  tasks: Array.from({ length: taskCount }, (_, index) => sampleTask(index)),
+  items: Array.from({ length: itemCount }, (_, index) => sampleItem(index)),
+  catalog: [],
+  usuals: [],
+  stores: [
+    { id: 'whole-foods', name: 'Whole Foods' },
+    { id: 'market', name: 'Neighborhood Market' },
+  ],
+});
+
+test('Today previews fit zero, sparse, mixed and dense bucket counts', async () => {
+  await mkdir(screenshotDir, { recursive: true });
+  const cases = [
+    ['one-one', 1, 1],
+    ['many-one', 6, 1],
+    ['one-many', 1, 10],
+    ['many-many', 8, 14],
+    ['zero-mixed', 0, 1],
+    ['mixed-zero', 2, 0],
+    ['zero-zero', 0, 0],
+  ];
+  for (const [name, taskCount, itemCount] of cases) {
+    await withPage(async tab => {
+      await tab.waitFor("document.querySelector('#view-home:not([hidden]) [data-testid=today-clock]')");
+      await tab.waitFor(`document.querySelectorAll('#view-home [class*=taskList] > li').length === ${Math.min(taskCount, 4) + (taskCount === 0 ? 1 : 0)}`);
+      await tab.waitFor(`document.querySelectorAll('#view-home [class*=shoppingRow]').length === ${Math.min(itemCount, 8)}`);
+      await tab.screenshot(join(screenshotDir, `today-${name}.png`));
+      const metrics = await tab.evaluate(`(() => {
+        const board = document.querySelector('#view-home [class*=noticeboard]');
+        const register = document.querySelector('#view-home [class*=register]');
+        const groups = [...register.children];
+        return {
+          board: { height: board.clientHeight, scrollHeight: board.scrollHeight },
+          register: { height: register.clientHeight, scrollHeight: register.scrollHeight },
+          groups: groups.map(group => ({ height: group.offsetHeight, scrollHeight: group.scrollHeight })),
+        };
+      })()`);
+      assert.ok(metrics.register.scrollHeight <= metrics.register.height + 1, `${name}: Today previews must not clip`);
+      assert.ok(metrics.groups.every(group => group.scrollHeight <= group.height + 1), `${name}: each Today preview group must fit`);
+    }, scenario(taskCount, itemCount));
+  }
+});
+
+test('To-do and Shopping forms and management dialogs fit at 1280x800', async () => {
+  await mkdir(screenshotDir, { recursive: true });
+  await withPage(async tab => {
+    await tab.waitFor("document.querySelector('#view-home:not([hidden]) [data-testid=today-clock]')");
+    await tab.evaluate(`[...document.querySelectorAll('#rail button')].find(button => button.textContent.includes('To-do')).click()`);
+    await tab.waitFor("document.querySelector('#view-tasks:not([hidden]) [class*=addForm]')");
+    await tab.screenshot(join(screenshotDir, 'tasks-form.png'));
+    const tasks = await tab.evaluate(`(() => {
+      const page = document.querySelector('#view-tasks');
+      const form = document.querySelector('#view-tasks [class*=addForm]');
+      const input = form.querySelector('input');
+      const button = form.querySelector('button');
+      return {
+        page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth, scrollHeight: page.scrollHeight },
+        input: { width: input.offsetWidth, height: input.offsetHeight },
+        button: { width: button.offsetWidth, height: button.offsetHeight },
+      };
+    })()`);
+    assert.ok(tasks.page.scrollWidth <= tasks.page.width + 1, 'To-do must not overflow horizontally');
+    assert.ok(tasks.page.scrollHeight <= tasks.page.height + 1, 'To-do must not overflow vertically');
+    assert.ok(tasks.input.height >= 44 && tasks.button.height >= 44, 'To-do form controls must be at least 44px high');
+
+    await tab.evaluate(`[...document.querySelectorAll('#rail button')].find(button => button.textContent.includes('Shopping')).click()`);
+    await tab.waitFor("document.querySelector('#view-shopping:not([hidden]) [class*=addPanel]')");
+    await tab.screenshot(join(screenshotDir, 'shopping-form.png'));
+    const shopping = await tab.evaluate(`(() => {
+      const page = document.querySelector('#view-shopping');
+      const side = document.querySelector('#view-shopping [class*=side]');
+      const controls = [...document.querySelectorAll('#view-shopping button, #view-shopping input, #view-shopping select')];
+      return {
+        page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth, scrollHeight: page.scrollHeight },
+        side: { height: side.clientHeight, scrollHeight: side.scrollHeight },
+        controls: controls.map(control => ({ width: control.offsetWidth, height: control.offsetHeight })),
+      };
+    })()`);
+    assert.ok(shopping.page.scrollWidth <= shopping.page.width + 1, 'Shopping must not overflow horizontally');
+    assert.ok(shopping.side.scrollHeight <= shopping.side.height + 1, 'Shopping side panel must fit without clipping');
+    assert.ok(shopping.controls.every(control => control.width >= 44 && control.height >= 44), 'Shopping controls must have usable touch targets');
+
+    for (const [name, label] of [['stores', 'Manage Stores'], ['usuals', 'Manage Usuals']]) {
+      await tab.evaluate(`[...document.querySelectorAll('#view-shopping button')].find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
+      await tab.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [class*=panel]')");
+      await tab.screenshot(join(screenshotDir, `shopping-${name}.png`));
+      const dialog = await tab.evaluate(`(() => {
+        const panel = document.querySelector('#floating-dialog [class*=panel]');
+        const controls = [...panel.querySelectorAll('button, input, select')];
+        return {
+          panel: { width: panel.clientWidth, height: panel.clientHeight, scrollWidth: panel.scrollWidth, scrollHeight: panel.scrollHeight },
+          controls: controls.map(control => ({ width: control.offsetWidth, height: control.offsetHeight })),
+        };
+      })()`);
+      assert.ok(dialog.panel.scrollWidth <= dialog.panel.width + 1, `${name}: dialog must not overflow horizontally`);
+      assert.ok(dialog.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must have usable touch targets`);
+      await tab.evaluate("document.querySelector('#floating-dialog [class*=close]').click()");
+      await tab.waitFor("!document.querySelector('#floating-dialog')?.open");
+    }
+  }, scenario(6, 10));
+});
 
 test('dashboard fills remaining viewport without sidebar overlap', async () => {
   await withPage(async tab => {
