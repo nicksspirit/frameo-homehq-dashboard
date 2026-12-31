@@ -55,10 +55,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
   function handleClockTap() {
     const transition = transitionClockGesture(clockGesture.current, { type: 'tap', now: performance.now() });
     clockGesture.current = transition.state;
-    if (transition.effect === 'open-screensaver') {
-      app.resetIdle();
-      app.setMode(app.scheduledMode());
-    }
+    if (transition.effect === 'open-screensaver') app.openScreensaver();
   }
 
   function cancelClockGesture() {

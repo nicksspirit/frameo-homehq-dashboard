@@ -153,9 +153,9 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
     <div class={styles.noticeboard}>
       <section class={styles.feature} aria-label="Today at a glance">
         <header class={styles.clock}>
-          <button type="button" class={styles.clockTime} data-testid="today-clock" title="Double-tap to start Ambient"
-            onDblClick={() => app.setMode('ambient')}
-            onClick={event => { if (event.detail === 0) app.setMode('ambient'); }}>
+          <button type="button" class={styles.clockTime} data-testid="today-clock" title="Double-tap to start the screensaver"
+            onDblClick={() => app.openScreensaver()}
+            onClick={event => { if (event.detail === 0) app.openScreensaver(); }}>
             {app.fmt.time(now, false)}<span>{app.fmt.ampm(now)}</span>
           </button>
         </header>

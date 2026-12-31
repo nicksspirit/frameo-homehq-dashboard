@@ -66,10 +66,10 @@ export function transitionShell(state: ShellState, action: ShellAction): ShellSt
       return { ...state, displayMode: 'nightdash', floatingView: { kind: 'none' }, idleSeconds: 0 };
     case 'idle-tick': {
       const idleSeconds = state.idleSeconds + 1;
-      if (state.displayMode === 'nightdash' && idleSeconds >= 20) {
-        return { ...state, idleSeconds, pageView: 'home', displayMode: action.scheduledMode, floatingView: { kind: 'none' } };
-      }
-      if (state.displayMode === 'day' && idleSeconds >= action.saverAfter) {
+      const dayTimedOut = state.displayMode === 'day' && idleSeconds >= action.saverAfter;
+      const nightDashboardTimedOut = state.displayMode === 'nightdash' && idleSeconds >= 20;
+      const screensaverActive = state.displayMode === 'ambient' || state.displayMode === 'night';
+      if (dayTimedOut || nightDashboardTimedOut || (screensaverActive && state.displayMode !== action.scheduledMode)) {
         return { ...state, idleSeconds, pageView: 'home', displayMode: action.scheduledMode, floatingView: { kind: 'none' } };
       }
       if (state.displayMode === 'day' && idleSeconds >= action.homeAfter && state.pageView !== 'home') {

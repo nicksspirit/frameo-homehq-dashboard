@@ -1032,6 +1032,7 @@ test('rail navigation retains page state and the FloatingView host uses one dial
 test('rail clock double tap opens the Screensaver and long press toggles Night dashboard', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 16, 11) }))");
     const point = await browser.evaluate(`(() => {
       const rect = document.querySelector('#railClock').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -1051,10 +1052,9 @@ test('rail clock double tap opens the Screensaver and long press toggles Night d
     await new Promise(resolve => setTimeout(resolve, 80));
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 2 });
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 2 });
-    await browser.waitFor("['ambient','night'].includes(document.querySelector('#stage').dataset.mode)");
-    const scheduled = await browser.evaluate("document.querySelector('#stage').dataset.mode");
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
     const scheduledPoint = await browser.evaluate(`(() => {
-      const rect = document.querySelector('#${scheduled}').getBoundingClientRect();
+      const rect = document.querySelector('#ambient').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...scheduledPoint, button: 'left', clickCount: 1 });
@@ -1071,7 +1071,7 @@ test('rail clock double tap opens the Screensaver and long press toggles Night d
       await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
       if (tap === 0) await new Promise(resolve => setTimeout(resolve, 80));
     }
-    await browser.waitFor("['ambient','night'].includes(document.querySelector('#stage').dataset.mode)");
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
   });
 });
 
@@ -1662,6 +1662,7 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
     await browser.evaluate("document.querySelector('#floating-dialog [data-testid=gallery-close]').click()");
 
     await browser.clickText('Today', 'nav');
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 16, 11) }))");
     await browser.evaluate(`(() => {
       const nativeSetInterval = window.setInterval.bind(window);
       const nativeClearInterval = window.clearInterval.bind(window);
@@ -1930,6 +1931,7 @@ test('Today auto-return keeps the full 120 second idle countdown', async () => {
 test('screensaver hides covered controls and restores focus to a visible rail control', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 16, 11) }))");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Today', 'nav');
     await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').click()");
@@ -2019,9 +2021,15 @@ test('toast markup is displayed as text and cannot create elements', async () =>
   });
 });
 
-test('Today clock enters Ambient and the Ambient surface wakes to Today', async () => {
+test('Today clock opens the scheduled Screensaver in daytime and at night', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate(`(() => {
+      window.homeHQTestClock = (day, hour, minute) => window.dispatchEvent(new CustomEvent('homehq-test-clock', {
+        detail: new Date(2026, 11, day, hour, minute),
+      }));
+      window.homeHQTestClock(30, 16, 11);
+    })()`);
     const point = await browser.evaluate(`(() => {
       const rect = document.querySelector('#view-home [data-testid=today-clock]').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -2030,11 +2038,22 @@ test('Today clock enters Ambient and the Ambient surface wakes to Today', async 
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 2 });
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 2 });
-    await browser.waitFor("document.querySelector('#ambient')");
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
+    await browser.evaluate('window.homeHQTestClock(30, 21, 59)');
     assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'ambient');
     await browser.evaluate("document.querySelector('#ambient').click()");
     await browser.waitFor("document.querySelector('#stage').dataset.mode === 'day'");
     assert.equal(await browser.evaluate("document.querySelector('#view-home').hidden"), false);
+
+    await browser.evaluate(`(() => {
+      window.homeHQTestClock(30, 22, 0);
+      document.querySelector('#view-home [data-testid=today-clock]').click();
+    })()`);
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'night'");
+    await browser.evaluate('window.homeHQTestClock(31, 5, 59)');
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'night');
+    await browser.evaluate('window.homeHQTestClock(31, 6, 0)');
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
   });
 });
 

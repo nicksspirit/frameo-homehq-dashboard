@@ -23,7 +23,6 @@ export function createDashboard(): Dashboard {
       return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate();
     },
     isNight() { return scheduledMode(app.now()) === 'night'; },
-    scheduledMode() { return scheduledMode(app.now()); },
     go(page, options) {
       dispatchShell({ type: 'select-page', page, resetIdle: !options?.preserveIdle });
       if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
@@ -41,6 +40,10 @@ export function createDashboard(): Dashboard {
       const state = currentShellState();
       app.mode = state.displayMode;
       if ((mode === 'ambient' || mode === 'night') && state.pageView !== 'home') app.go('home');
+    },
+    openScreensaver() {
+      app.resetIdle();
+      app.setMode(scheduledMode(app.now()));
     },
     wakeAmbient() { dispatchShell({ type: 'wake-ambient' }); app.mode = currentShellState().displayMode; },
     wakeNight() { dispatchShell({ type: 'wake-night' }); app.mode = currentShellState().displayMode; },
@@ -74,21 +77,17 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
   const initialPage = location.hash.slice(1);
   app.go(isPageView(initialPage) ? initialPage : 'home');
   let lastMinute = -1;
-  let lastScheduled = scheduledMode(app.now());
   function tick(now: Date) {
     const minute = Math.floor(now.getTime() / 60000);
     if (minute !== lastMinute) {
       lastMinute = minute;
       dashboardClock.value = now;
     }
-    const before = currentShellState();
-    const scheduled = scheduledMode(now);
-    dispatchShell({ type: 'idle-tick', scheduledMode: scheduled, homeAfter: 60, saverAfter: screensaverDelay() });
-    if (currentShellState().pageView !== before.pageView) app.go(currentShellState().pageView, { preserveIdle: true });
-    if (currentShellState().displayMode !== before.displayMode) app.setMode(currentShellState().displayMode);
-    if (scheduled !== lastScheduled && (app.mode === 'ambient' || app.mode === 'night')) app.setMode(scheduled);
-    lastScheduled = scheduled;
-    app.mode = currentShellState().displayMode;
+    const previousPage = currentShellState().pageView;
+    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: 60, saverAfter: screensaverDelay() });
+    const state = currentShellState();
+    app.mode = state.displayMode;
+    if (state.pageView !== previousPage) app.go(state.pageView, { preserveIdle: true });
   }
   if (import.meta.env.MODE === 'web-test') {
     window.addEventListener('homehq-test-clock', event => {

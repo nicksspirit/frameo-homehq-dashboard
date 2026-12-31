@@ -42,8 +42,9 @@ Replace the legacy frontend with one strict-TypeScript Preact and `@preact/signa
 - Keep inactive PageViews mounted and hidden. Retain their local state. Pause their local timers, observers, animations, layout work, and slideshow work. Continue only approved domain synchronization.
 - Return to Today after 60 seconds of idle time in day mode.
 - Enter Ambient or Night after the configured screensaver delay. The default delay is 2 minutes.
-- Return from Night Dashboard to Night after 20 seconds of idle time.
-- Preserve immediate touch navigation, keyboard activation, URL hashes, the long-press clock control, double-tap Ambient entry, and the exit path to the Frameo launcher or Android settings.
+- Return from Night Dashboard to the scheduled Screensaver after 20 seconds of idle time.
+- Use Ambient during the configured daytime hours and Night during the configured nighttime hours. Apply the schedule on entry and while the Screensaver is active.
+- Preserve immediate touch navigation, keyboard activation, URL hashes, the long-press clock control, double-tap Screensaver entry, and the exit path to the Frameo launcher or Android settings.
 
 ### State boundaries
 

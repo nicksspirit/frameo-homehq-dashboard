@@ -24,9 +24,9 @@ At the same time, replace the outdated demo features with the owner-requested ex
 3. As a frame owner, I want only one `FloatingView` open at a time (dismissible via Close, Escape, or tapping the backdrop), so that dialogs never stack or duplicate.
 4. As a frame owner, I want the dashboard to return to **Today** after 60 seconds of inactivity on another page, so that the frame stays anchored on the daily overview.
 5. As a frame owner, I want the frame to enter the scheduled **Ambient** photo display or **Night** dim clock after my configured screensaver delay (default 2 minutes), dismissing any open `FloatingView` first, so that the frame rests cleanly when unattended.
-6. As a frame owner, I want to double-tap the Today clock to start **Ambient** mode immediately, so that I can turn the frame into a photo display on demand.
+6. As a frame owner, I want to double-tap the Today or rail clock to start the scheduled **Ambient** or **Night** Screensaver immediately.
 7. As a frame owner, I want to tap anywhere on the **Ambient** display to return to **Today** in day mode, so that waking the frame is effortless.
-8. As a frame owner, I want to tap anywhere on the **Night** display to open the dashboard in **Night Dashboard** mode, and have it return to **Night** after 20 seconds of inactivity, so that I can check the board at night without blinding the room.
+8. As a frame owner, I want to tap the **Night** display to open **Night Dashboard** mode and return to the scheduled Screensaver after 20 seconds of inactivity, so that I can check the board at night without blinding the room.
 9. As a frame owner, I want to long-press (800ms) the rail clock to toggle between **Day** and **Night Dashboard** modes, so that I can manually dim or brighten the dashboard anytime.
 10. As a frame owner, I want the screensaver to automatically switch between **Ambient** and **Night** when the local clock crosses my scheduled daytime/nighttime boundaries, so that the frame adapts throughout the day without interaction.
 11. As a frame owner, I want to leave HomeHQ and return to the Frameo launcher or Android settings from **Settings**, so that the app is never a permanent lock-in kiosk.
@@ -227,7 +227,7 @@ Execute in vertical slices so the app builds and passes tests at every milestone
 2. **Secondary Seam — Pure Functional Core Unit Test Seam (New, Fast)**:
    - Run `node --test` directly against pure TypeScript core modules with zero DOM and zero Vite build.
    - Cover:
-     - **Shell & Display transitions**: 60s return-to-Today, configurable screensaver delay, 20s `nightdash → night`, scheduled `ambient ↔ night` boundary flips, and `FloatingView` auto-dismissal on tab change or idle.
+     - **Shell & Display transitions**: 60s return to Today, configurable Screensaver delay, return to the scheduled Screensaver after 20s in Night Dashboard, scheduled transitions between Ambient and Night, and automatic FloatingView dismissal on tab change or idle.
      - **Todo lifecycle**: Month-end completed-queue expiry, cross-month overdue carry-over, and hard deletion.
      - **Shopping logic**: Store rename/removal without losing items, usuals add/quantity detection, category matching, and cancellable check-off transitions.
      - **Weather & Calendar core**: Failure category normalization, `°F` ↔ `°C` conversion, overlap lane grouping, and date range calculations.
