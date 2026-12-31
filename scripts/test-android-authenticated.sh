@@ -72,7 +72,7 @@ if [[ -z "$INSTALLED_CERT" || "$INSTALLED_CERT" != "$TEST_CERT" ]]; then
   exit 1
 fi
 
-SCHEMA_SHA="$(shasum -a 256 "$ROOT/src/android/openapi.json" | awk '{print $1}')"
+SCHEMA_SHA="$(git -C "$ROOT" show HEAD:src/android/openapi.json | shasum -a 256 | awk '{print $1}')"
 INSTALL_OUTPUT="$(adb -s "$SERIAL" install -r "$TEST_APK")"
 if ! grep -Fxq 'Success' <<<"$INSTALL_OUTPUT"; then
   printf '%s\n' 'The temporary verification APK did not install.' >&2
