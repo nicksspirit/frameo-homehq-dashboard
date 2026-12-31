@@ -116,6 +116,8 @@ async function startFixture({ emptyLists = false } = {}) {
   const pendingTodoReads = [];
   let holdTodoMutations = false;
   const pendingTodoMutations = [];
+  let holdShoppingReads = false;
+  const pendingShoppingReads = [];
   let nextTodoId = 3;
   let nextCatalogId = 5;
   let nextStoreId = 3;
@@ -249,7 +251,12 @@ async function startFixture({ emptyLists = false } = {}) {
         const name = url.searchParams.get('name')?.trim();
         const category = url.searchParams.get('category')?.trim();
         const storeId = url.searchParams.get('storeId') || null;
-        if (path === '/api/shopping' && request.method === 'GET') { listJson(response, 200, shoppingSnapshot()); return; }
+        if (path === '/api/shopping' && request.method === 'GET') {
+          const snapshot = shoppingSnapshot();
+          if (holdShoppingReads) pendingShoppingReads.push(() => listJson(response, 200, snapshot));
+          else listJson(response, 200, snapshot);
+          return;
+        }
         if (path === '/api/shopping/items' && request.method === 'POST') {
           const quantity = Number(url.searchParams.get('quantity') || 1);
           if (!name || !category || quantity < 1 || quantity > 999) { listJson(response, 400, { error: 'invalid_quantity' }); return; }
@@ -473,6 +480,11 @@ async function startFixture({ emptyLists = false } = {}) {
       while (pendingTodoMutations.length) pendingTodoMutations.shift()();
     },
     setDeleteFailure(value) { deleteFailure = value; },
+    holdShoppingReads(value) { holdShoppingReads = value; },
+    releaseShoppingReads() {
+      holdShoppingReads = false;
+      while (pendingShoppingReads.length) pendingShoppingReads.shift()();
+    },
     listState() { return structuredClone({ todoTasks, shopping: shoppingSnapshot() }); },
     setListState({ tasks, items, stores: nextStores = shoppingStores, catalog: nextCatalog = shoppingCatalog, usuals: nextUsuals = shoppingUsuals }) {
       if (tasks) todoTasks = structuredClone(tasks);
@@ -1211,6 +1223,29 @@ test('To-do ignores an older checklist response after the selected date changes'
 
     assert.equal(await browser.evaluate("document.querySelector('#view-tasks input[type=date]').value"), '2026-12-29');
     assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-task-id=todo-today]') === null"), true);
+  });
+});
+
+test('Shopping keeps a successful mutation when an older snapshot read completes later', async () => {
+  const fixture = await startFixture();
+  fixture.holdShoppingReads(true);
+  await withFixtureDashboard(fixture, async browser => {
+    await waitForFixtureCall(fixture, call => call.path === '/api/shopping' && call.method === 'GET');
+
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('#shopping-entry');
+      input.value = 'Ordering check';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await browser.clickText('Add to list', '#view-shopping');
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Ordering check'))");
+    const itemId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Ordering check')).dataset.itemId");
+    await waitForFixtureCall(fixture, call => call.path === '/api/shopping/items' && call.method === 'POST');
+
+    fixture.releaseShoppingReads();
+    await browser.waitFor(`!document.querySelector('#view-shopping [data-item-id="${itemId}"] [aria-label="Increase Ordering check quantity"]')?.disabled`);
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${itemId}"] .num').textContent`), '1');
+    assert.equal(fixture.listState().shopping.items.some(item => item.id === itemId), true);
   });
 });
 

@@ -36,6 +36,10 @@ export interface ShoppingState {
 
 const empty: ShoppingState = { snapshot: null, loading: false, saving: false, error: null };
 const state = signal<ShoppingState>(empty);
+let requestRevision = 0;
+let readRequest: AbortController | null = null;
+let pendingMutations = 0;
+let refreshAfterMutations = false;
 
 function validItem(value: unknown): value is GroceryItem {
   if (!value || typeof value !== 'object') return false;
@@ -56,8 +60,8 @@ function validSnapshot(value: unknown): value is ShoppingSnapshot {
       && (typeof usual.preferredStoreId === 'string' || usual.preferredStoreId === null));
 }
 
-async function readSnapshot(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Result<ShoppingSnapshot, ListStoreError>> {
-  const response = await frameApi<unknown>(path, { method });
+async function readSnapshot(path: string, method: 'GET' | 'POST' = 'GET', signal?: AbortSignal): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+  const response = await frameApi<unknown>(path, { method, signal });
   if (!response.ok) return err(response.error);
   if (!validSnapshot(response.value)) return err({ kind: 'invalid-response' });
   return ok(response.value);
@@ -70,11 +74,17 @@ export const shoppingStore = {
   },
 
   async load(): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+    const revision = ++requestRevision;
+    readRequest?.abort();
+    const controller = new AbortController();
+    readRequest = controller;
     state.value = { ...state.value, loading: true, error: null };
-    const result = await readSnapshot('/api/shopping');
+    const result = await readSnapshot('/api/shopping', 'GET', controller.signal);
+    if (revision !== requestRevision) return result;
+    readRequest = null;
     state.value = result.ok
-      ? { snapshot: result.value, loading: false, saving: false, error: null }
-      : { ...state.value, loading: false, error: result.error };
+      ? { snapshot: result.value, loading: false, saving: pendingMutations > 0, error: null }
+      : { ...state.value, loading: false, saving: pendingMutations > 0, error: result.error };
     return result;
   },
 
@@ -125,11 +135,27 @@ export const shoppingStore = {
   },
 
   async mutate(path: string): Promise<Result<ShoppingSnapshot, ListStoreError>> {
+    const revision = ++requestRevision;
+    readRequest?.abort();
+    readRequest = null;
+    pendingMutations++;
     state.value = { ...state.value, saving: true, error: null };
     const result = await readSnapshot(path, 'POST');
-    state.value = result.ok
-      ? { snapshot: result.value, loading: false, saving: false, error: null }
-      : { ...state.value, saving: false, error: result.error };
+    if (revision === requestRevision) {
+      state.value = result.ok
+        ? { snapshot: result.value, loading: false, saving: true, error: null }
+        : { ...state.value, loading: false, saving: true, error: result.error };
+    }
+    if (result.ok) refreshAfterMutations = true;
+    pendingMutations--;
+    if (pendingMutations === 0) {
+      if (refreshAfterMutations) {
+        refreshAfterMutations = false;
+        await this.load();
+      } else {
+        state.value = { ...state.value, saving: false };
+      }
+    }
     return result;
   },
 
