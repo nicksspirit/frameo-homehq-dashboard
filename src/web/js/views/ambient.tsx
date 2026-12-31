@@ -33,7 +33,7 @@ function AmbientScreen({ app }: { app: Dashboard }) {
   return <>
     <div class={styles.ambientStage}><SlideshowStage deck={ambientDeck} active intervalMs={14000} now={now} /></div>
     <div class={styles.ambientScrim} />
-    <div class={styles.ambientInfo} ref={panel}>
+      <div class={styles.ambientInfo} data-testid="ambient-pixel-shift" ref={panel}>
       <div class={styles.ambientClock}>
         <div class={`${styles.ambientTime} num`}>{app.fmt.time(now, false)}</div>
         <div class={styles.ambientDate}>{app.fmt.day(now)}, {app.fmt.month(now)} {now.getDate()}</div>

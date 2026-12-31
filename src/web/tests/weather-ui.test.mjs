@@ -899,6 +899,21 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
     await browser.evaluate("document.querySelector('#floating-dialog [data-testid=gallery-close]').click()");
 
     await browser.clickText('Today', 'nav');
+    await browser.evaluate(`(() => {
+      const nativeSetInterval = window.setInterval.bind(window);
+      const nativeClearInterval = window.clearInterval.bind(window);
+      const activePixelShifts = new Map();
+      window.setInterval = (callback, delay, ...args) => {
+        const id = nativeSetInterval(callback, delay, ...args);
+        if (delay === 60000) activePixelShifts.set(id, callback);
+        return id;
+      };
+      window.clearInterval = id => {
+        activePixelShifts.delete(id);
+        nativeClearInterval(id);
+      };
+      window.homeHQActivePixelShifts = activePixelShifts;
+    })()`);
     const point = await browser.evaluate(`(() => {
       const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -913,8 +928,13 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
       source: document.querySelector('#ambient [data-primary-image=true]').getAttribute('src'),
     }))()`);
     assert.ok(['cover', 'pair', 'collage', 'polaroid'].includes(ambient.layout));
+    await browser.waitFor('window.homeHQActivePixelShifts.size === 1');
+    const initialTransform = await browser.evaluate("document.querySelector('#ambient [data-testid=ambient-pixel-shift]').style.transform");
+    await browser.evaluate('[...window.homeHQActivePixelShifts.values()][0]()');
+    assert.notEqual(await browser.evaluate("document.querySelector('#ambient [data-testid=ambient-pixel-shift]').style.transform"), initialTransform);
 
     await browser.evaluate("document.querySelector('#ambient').click()");
+    await browser.waitFor('window.homeHQActivePixelShifts.size === 0');
     await browser.clickText('Photos', 'nav');
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide]').dataset.layout"), 'polaroid');
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').getAttribute('src')"), photosSource);
@@ -929,6 +949,7 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...secondPoint, button: 'left', clickCount: 2 });
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...secondPoint, button: 'left', clickCount: 2 });
     await browser.waitFor("document.querySelector('#ambient [data-testid=slideshow-slide][data-layout] img[data-primary-image=true]')");
+    await browser.waitFor('window.homeHQActivePixelShifts.size === 1');
     assert.equal(await browser.evaluate("document.querySelector('#ambient [data-primary-image=true]').getAttribute('src')"), ambient.source);
   });
 });
