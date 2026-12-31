@@ -82,6 +82,10 @@ import org.json.JSONObject;
  *   checks for one and shows it, so the terms can be accepted; then it returns to the dashboard.
  */
 public class MainActivity extends Activity {
+  private interface NavigationCallback {
+    void complete(boolean handled);
+  }
+
   static final String TAG = "HomeHQ";
   static final String DEFAULT_URL = DashboardServer.ORIGIN + "/";
   static final String PREFS = "dashboard";
@@ -113,6 +117,7 @@ public class MainActivity extends Activity {
   private volatile ClockRepository.ClockStatus clockStatus;
   private ClockStatusWorker clockWorker;
   private boolean wifiWasConnected;
+  private boolean returnToTodayPending;
   private Button menuButton;
   private Thread bootanimThread;
   private final Handler handler = new Handler(Looper.getMainLooper());
@@ -190,8 +195,9 @@ public class MainActivity extends Activity {
       Log.i(TAG, "Opening dashboard controls");
       cancelPageTouches();
       if (bundledUrl(web.getUrl()) && !pageFailed) {
-        web.evaluateJavascript("if (window.App?.views?.settings) { App.go('settings'); true; } else false;",
-            handled -> { if (!"true".equals(handled)) showNativeControls(); });
+        requestWebNavigation("settings", handled -> {
+          if (!handled) showNativeControls();
+        });
       } else {
         showNativeControls();
       }
@@ -288,6 +294,7 @@ public class MainActivity extends Activity {
       public void onPageFinished(WebView view, String url) {
         if (!WebViewPolicy.isCurrentPage(mainUrl, url)) return;
         shareCalendarSession(view, url);
+        returnToTodayIfReady(url);
         if (WebViewPolicy.shouldHideOffline(pageFailed, retryPending)) {
           offline.setVisibility(View.GONE);
           handler.removeCallbacks(stall);
@@ -413,6 +420,7 @@ public class MainActivity extends Activity {
     calendar.refresh(false, false);
     web.resumeTimers();
     web.onResume();
+    returnToTodayIfReady(web.getUrl());
     com.amoah.homehq.app.NavigationService.setDashboardVisible(true);
     if (portalMode) {
       handler.removeCallbacks(portalCheck);
@@ -680,6 +688,29 @@ public class MainActivity extends Activity {
     view.evaluateJavascript("if (location.origin === " + origin + ") {"
         + "window.homeHQCalendarSession = " + session + ";"
         + "window.dispatchEvent(new Event('homehq-calendar-ready')); }", null);
+  }
+
+  private void returnToTodayIfReady(String url) {
+    if (!WebViewPolicy.shouldRequestHomeAfterReturn(returnToTodayPending, bundledUrl(url))) return;
+    requestWebNavigation("home", handled -> {
+      if (handled) returnToTodayPending = false;
+    });
+  }
+
+  private void requestWebNavigation(String page, NavigationCallback callback) {
+    String destination = JSONObject.quote(page);
+    web.evaluateJavascript("window.homeHQNavigation"
+        + " ? window.homeHQNavigation.navigate(" + destination + ")"
+        + " : ({ok:false,error:'page-not-ready'})", result -> {
+          boolean handled = false;
+          try {
+            JSONObject response = new JSONObject(result);
+            handled = response.optBoolean("ok", false);
+          } catch (org.json.JSONException invalidResult) {
+            Log.w(TAG, "Web navigation returned an invalid result");
+          }
+          callback.complete(handled);
+        });
   }
 
   private void openCalendarSource() {
@@ -1009,6 +1040,7 @@ public class MainActivity extends Activity {
       if (!isNavigationServiceConnected() && !showReturnButton()) {
         return "HomeHQ needs permission to display over other apps so you can return from Android settings.";
       }
+      returnToTodayPending = true;
       if (plan.action == SettingsPolicy.Action.LAUNCHER) openLauncher();
       else if (plan.action == SettingsPolicy.Action.WIFI) {
         try {
@@ -1019,6 +1051,7 @@ public class MainActivity extends Activity {
       } else startActivity(new Intent(Settings.ACTION_SETTINGS));
       return null;
     } catch (RuntimeException failure) {
+      returnToTodayPending = false;
       removeReturnButton();
       return "Could not open that setting.";
     }
@@ -1363,7 +1396,7 @@ public class MainActivity extends Activity {
   @Override
   public void onBackPressed() {
     if (bundledUrl(web.getUrl()) && "settings".equals(Uri.parse(web.getUrl()).getFragment())) {
-      web.evaluateJavascript("App.go('home')", null);
+      requestWebNavigation("home", ignored -> {});
     } else if (web.canGoBack()) web.goBack();
   }
 }

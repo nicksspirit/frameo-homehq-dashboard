@@ -53,6 +53,21 @@ def wait_for_overlay(serial, present):
     raise AssertionError(f"Expected HomeHQ navigation controls to be {'present' if present else 'missing'}, but they are {state}")
 
 
+def wait_for_dashboard_text(serial, expected):
+    remote_dump = f"/data/local/tmp/homehq-dashboard-{getpid()}.xml"
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            adb_shell(serial, "uiautomator", "dump", remote_dump)
+            dump = adb_shell(serial, "cat", remote_dump)
+            if expected in dump:
+                return
+            time.sleep(0.25)
+    finally:
+        adb_shell(serial, "rm", "-f", remote_dump)
+    raise AssertionError(f"Expected dashboard text {expected!r} after returning from Android settings")
+
+
 def tap_node(serial, label):
     remote_dump = f"/data/local/tmp/homehq-navigation-{getpid()}.xml"
     try:
@@ -126,6 +141,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
+        wait_for_dashboard_text(self.serial, "Today")
 
     def test_android_settings_returns_to_existing_dashboard(self):
         # Arrange
@@ -136,6 +152,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
+        wait_for_dashboard_text(self.serial, "Today")
 
     def test_system_submenu_returns_to_existing_dashboard(self):
         # Arrange
@@ -147,3 +164,13 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
+
+    def test_dashboard_reload_keeps_existing_activity_and_restores_settings_page(self):
+        # Arrange
+        adb_shell(self.serial, "input", "tap", 36, 45)
+        adb_shell(self.serial, "input", "tap", 36, 752)
+        tap_node(self.serial, "Reload HomeHQ")
+
+        # Assert
+        self.assertEqual(wait_for_activity(self.serial, HOMEHQ), self.dashboard_task)
+        wait_for_dashboard_text(self.serial, "Settings")
