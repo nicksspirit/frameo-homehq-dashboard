@@ -82,8 +82,8 @@ public final class PhotoRepository implements AutoCloseable {
   }
 
   private void importPhoto(SQLiteDatabase db, String id, String name) throws IOException {
-    if (!validId(id)) throw new IOException("Invalid photo ID");
-    if (isDeleted(db, id)) return;
+    if (!PhotoPolicy.isValidId(id)) throw new IOException("Invalid photo ID");
+    if (!PhotoPolicy.shouldImport(isDeleted(db, id))) return;
     File original = file(id, "original");
     File display = file(id, "display.jpg");
     File thumbnail = file(id, "thumb.jpg");
@@ -214,11 +214,16 @@ public final class PhotoRepository implements AutoCloseable {
 
   public synchronized void favourite(String id, boolean favourite) throws IOException {
     SQLiteDatabase db = database.getWritableDatabase();
-    if (!validId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
+    if (!PhotoPolicy.isValidId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
     db.beginTransaction();
     try {
-      if (favourite && DatabaseUtils.queryNumEntries(db, "photos", "favourite=1 AND id<>?", new String[]{id})
-          >= MAX_FAVOURITES) throw new IOException("You can select up to 10 favourites.");
+      int otherFavourites = (int) DatabaseUtils.queryNumEntries(db, "photos",
+          "favourite=1 AND id<>?", new String[]{id});
+      PhotoPolicy.FavouriteDecision decision = PhotoPolicy.favouriteDecision(id, favourite,
+          otherFavourites, MAX_FAVOURITES);
+      if (decision == PhotoPolicy.FavouriteDecision.LIMIT_REACHED) {
+        throw new IOException("You can select up to 10 favourites.");
+      }
       ContentValues values = new ContentValues();
       values.put("favourite", favourite ? 1 : 0);
       db.update("photos", values, "id=?", new String[]{id});
@@ -230,7 +235,7 @@ public final class PhotoRepository implements AutoCloseable {
 
   public synchronized void delete(String id) throws IOException {
     SQLiteDatabase db = database.getWritableDatabase();
-    if (!validId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
+    if (!PhotoPolicy.isValidId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
     db.beginTransaction();
     try {
       if (db.delete("photos", "id=?", new String[]{id}) != 1) throw new IOException("Could not delete photo.");
@@ -247,7 +252,7 @@ public final class PhotoRepository implements AutoCloseable {
   }
 
   public File image(String id, String variant) {
-    if (!validId(id) || !("display.jpg".equals(variant) || "thumb.jpg".equals(variant))
+    if (!PhotoPolicy.isValidId(id) || !("display.jpg".equals(variant) || "thumb.jpg".equals(variant))
         || !exists(database.getReadableDatabase(), id)) return null;
     File result = file(id, variant);
     return result.isFile() ? result : null;
@@ -255,10 +260,6 @@ public final class PhotoRepository implements AutoCloseable {
 
   private File file(String id, String variant) {
     return new File(directory, id + "." + variant);
-  }
-
-  private static boolean validId(String id) {
-    return id != null && id.matches("[a-f0-9]{64}");
   }
 
   private static boolean exists(SQLiteDatabase db, String id) {
