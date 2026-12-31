@@ -867,6 +867,82 @@ test('Photos remove deleted photos from current, queue, and history before resum
   });
 });
 
+async function deletePhotoFromGallery(browser, photo) {
+  await browser.clickText('Gallery', '#view-photos');
+  await browser.waitFor("document.querySelector('#floating-dialog')?.open");
+  await browser.evaluate(`(() => {
+    const thumbnail = [...document.querySelectorAll('#floating-dialog .photo-thumbnail')]
+      .find(button => button.querySelector('img')?.getAttribute('src') === ${JSON.stringify(photo.thumbnailUrl)});
+    thumbnail?.click();
+  })()`);
+  await browser.clickText('Delete photo', '#floating-dialog');
+  await browser.clickText('Delete photo', '#floating-dialog');
+  await browser.waitFor(`document.querySelectorAll('#floating-dialog .photo-thumbnail').length === ${photo._remainingCount}`);
+  await browser.evaluate("document.querySelector('#floating-dialog .photo-gallery-close').click()");
+}
+
+function photoSet(prefix, count) {
+  return Array.from({ length: count }, (_, index) => {
+    const color = ['345446', '9a4c38', '365b89', '93733c'][index];
+    const image = size => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${Math.round(size * 9 / 16)}'%3E%3Crect width='100%25' height='100%25' fill='%23${color}'/%3E%3C/svg%3E`;
+    return { id: `${prefix}-${index}`, url: image(160), thumbnailUrl: image(80), width: 160, height: 90, fav: false };
+  });
+}
+
+test('Pair history falls back to Cover after one photo is deleted', async () => {
+  const fixture = await startFixture();
+  const records = photoSet('pair', 4);
+  fixture.setPhotos(records);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Pair', '#view-photos .photo-layouts');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide--pair')");
+    const historicalSource = (await browser.evaluate(`([...document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')]
+      .map(image => image.getAttribute('src')))`))[0];
+    const removed = records.find(photo => photo.url === historicalSource);
+    assert.ok(removed);
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor("document.querySelectorAll('#view-photos .photo-slides .slide--pair').length > 0");
+
+    await deletePhotoFromGallery(browser, { ...removed, _remainingCount: records.length - 1 });
+    await browser.clickText('Calendar', 'nav');
+    await browser.clickText('Photos', 'nav');
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide--cover')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== null"), true);
+  });
+});
+
+test('Collage current and history recalculate to Pair after a shared photo is deleted', async () => {
+  const fixture = await startFixture();
+  const records = photoSet('collage', 4);
+  fixture.setPhotos(records);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Collage', '#view-photos .photo-layouts');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide--collage')");
+    const historySources = await browser.evaluate(`([...document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')]
+      .map(image => image.getAttribute('src')))`);
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--collage')");
+    const currentSources = await browser.evaluate(`([...document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')]
+      .map(image => image.getAttribute('src')))`);
+    const sharedSource = historySources.find(source => currentSources.includes(source));
+    assert.ok(sharedSource, JSON.stringify({ historySources, currentSources }));
+    const removed = records.find(photo => photo.url === sharedSource);
+    assert.ok(removed);
+
+    await deletePhotoFromGallery(browser, { ...removed, _remainingCount: records.length - 1 });
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--pair')");
+    await browser.clickText('Calendar', 'nav');
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--pair')");
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--pair')");
+    assert.equal(await browser.evaluate("document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').length"), 2);
+  });
+});
+
 test('Photos cancel hidden image callbacks and fallback timers, then reveal on resume', async () => {
   const fixture = await startFixture();
   fixture.setPhotos([{

@@ -29,6 +29,12 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
     return a;
   }
 
+  function layoutForPhotos(layout: LegacyLayout, count: number): LegacySlide['layout'] {
+    if (layout === 'collage') return count >= 3 ? 'collage' : count === 2 ? 'pair' : 'cover';
+    if (layout === 'pair') return count >= 2 ? 'pair' : 'cover';
+    return layout === 'auto' ? 'cover' : layout;
+  }
+
   function caption(ps: LegacyPhoto[], size = 'l') {
     var m = App.photoMeta(ps[0]);
     if (!m.date && !m.place) return '';
@@ -94,18 +100,21 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
     this.queue = this.queue.filter(function (photo) { return available.has(photo.id); })
       .map(function (photo) { return available.get(photo.id)!; });
     this.history = this.history.map(function (slide) {
-      return { layout: slide.layout, photos: slide.photos.filter(function (photo) { return available.has(photo.id); })
-        .map(function (photo) { return available.get(photo.id)!; }) };
+      var currentPhotos = slide.photos.filter(function (photo) { return available.has(photo.id); })
+        .map(function (photo) { return available.get(photo.id)!; });
+      return { layout: layoutForPhotos(slide.layout, currentPhotos.length), photos: currentPhotos };
     }).filter(function (slide) { return slide.photos.length > 0; });
     if (!this.current) return;
-    if (this.current.photos.every(function (photo) { return available.has(photo.id); })) {
-      this.current = { layout: this.current.layout, photos: this.current.photos.map(function (photo) { return available.get(photo.id)!; }) };
-      return;
-    }
+    var previousCount = this.current.photos.length;
+    var currentPhotos = this.current.photos.filter(function (photo) { return available.has(photo.id); })
+      .map(function (photo) { return available.get(photo.id)!; });
+    this.current = currentPhotos.length
+      ? { layout: layoutForPhotos(this.current.layout, currentPhotos.length), photos: currentPhotos }
+      : null;
+    if (currentPhotos.length === previousCount) return;
     this.clearReveal(false);
     while (this.el.firstChild) this.el.removeChild(this.el.firstChild);
-    this.current = null;
-    this.o.onChange?.({ layout: 'cover', photos: [] });
+    if (!this.current) this.o.onChange?.({ layout: 'cover', photos: [] });
   };
   S.take = function (this: LegacySlideshow, pred?: (photo: LegacyPhoto) => boolean) {
     if (!this.queue.length) this.refill();
@@ -212,6 +221,7 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
   };
   S.start = function (this: LegacySlideshow) {
     if (!this.current) this.next();
+    else if (!this.el.firstElementChild) this.render(this.current);
     else if (this.pendingReveal) this.armReveal();
     if (!this.timer) this.restart();
   };
