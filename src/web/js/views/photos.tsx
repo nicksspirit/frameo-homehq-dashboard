@@ -133,17 +133,19 @@ function SlideshowStage({ layout, details, active, onLayoutChange }: {
 
   useLayoutEffect(() => {
     if (!stage.current) return;
-    if (!photos.value.length) {
-      show.current?.stop();
-      return;
-    }
-    if (!show.current) show.current = new app.Slideshow(stage.current, {
+    if (!show.current && photos.value.length) show.current = new app.Slideshow(stage.current, {
       layout, captions: details, interval: 15000,
       onChange: slide => setCurrent(slide.photos),
     }) as Slideshow;
+    if (!show.current) return;
+    show.current.reconcile();
+    if (!photos.value.length) {
+      show.current.stop();
+      return;
+    }
     if (active) show.current.start();
     else show.current.stop();
-  }, [active, photos.value.length]);
+  }, [active, photos.value]);
 
   useEffect(() => {
     if (show.current && show.current.o.layout !== layout) show.current.setLayout(layout);

@@ -135,7 +135,12 @@ async function startFixture() {
         return;
       }
       if (url.pathname === '/api/photos/delete' && request.method === 'POST') {
-        json(response, 200, { actionError: 'Photo not found.' });
+        const index = photoRecords.findIndex(photo => photo.id === url.searchParams.get('id'));
+        if (index < 0) json(response, 200, { actionError: 'Photo not found.' });
+        else {
+          photoRecords.splice(index, 1);
+          json(response, 200, photoPayload(photoRecords));
+        }
         return;
       }
       if (url.pathname === '/api/settings/brightness' && request.method === 'GET') {
@@ -434,7 +439,7 @@ async function withFixtureDashboard(fixture, check, url = ORIGIN + '/') {
   }
 }
 
-async function enterAmbientThenScheduledNight(browser) {
+async function enterAmbientThenScheduledNight(browser, onAmbient) {
   await browser.clickText('Settings', 'nav');
   await browser.evaluate(`(() => {
     for (const [id, value] of [['ambient-start', '20:00'], ['night-start', '21:00']]) {
@@ -460,8 +465,9 @@ async function enterAmbientThenScheduledNight(browser) {
   await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
   await browser.waitFor("document.querySelector('#ambient')");
   const ambient = await browser.evaluate("document.querySelector('#ambient').textContent");
+  await onAmbient?.();
   await browser.evaluate(`(() => {
-    window.homeHQTestNow = new Date(2026, 11, 30, 21, 0, 0);
+    window.homeHQTestNow = new Date(2026, 11, 30, 21, 1, 0);
     window.homeHQTestIdleTick();
   })()`);
   await browser.waitFor("document.querySelector('#night')");
@@ -680,12 +686,12 @@ test('task completion pauses while hidden and resumes with its pending state', a
       const chore = window.DATA.chores.find(item => item.id === row.dataset.ch);
       window.homeHQPendingChore = chore;
       document.querySelector('[data-ch="' + chore.id + '"]').click();
-      App.go('calendar');
-      window.homeHQHiddenUntil = Date.now() + 450;
     })()`);
+    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 450');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
     assert.equal(await browser.evaluate('window.homeHQPendingChore.done'), false);
-    await browser.evaluate("App.go('tasks')");
+    await browser.clickText('To-do', 'nav');
     await browser.waitFor('window.homeHQPendingChore.done');
     assert.equal(await browser.evaluate(`document.querySelector('[data-ch="' + window.homeHQPendingChore.id + '"]').classList.contains('is-done')`), true);
   }, ORIGIN + '/?homehqFixture=legacy');
@@ -760,12 +766,12 @@ test('shopping completion pauses while hidden and resumes with its pending state
       const grocery = window.DATA.groceries.find(item => !item.done);
       window.homeHQPendingGrocery = grocery;
       document.querySelector('[data-check="' + grocery.id + '"]').click();
-      App.go('calendar');
-      window.homeHQHiddenUntil = Date.now() + 1300;
     })()`);
+    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 1300');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
     assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), false);
-    await browser.evaluate("App.go('shopping')");
+    await browser.clickText('Shopping', 'nav');
     await browser.waitFor('window.homeHQPendingGrocery.done');
     assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), true);
   }, ORIGIN + '/?homehqFixture=legacy');
@@ -780,14 +786,14 @@ test('brightness debounce pauses while Settings is hidden and saves once on resu
       const slider = document.querySelector('#homehq-brightness');
       slider.value = '72';
       slider.dispatchEvent(new Event('input', { bubbles: true }));
-      App.go('calendar');
-      window.homeHQHiddenUntil = Date.now() + 250;
     })()`);
+    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 250');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
     assert.equal(fixture.calls.filter(call => call.path === '/api/settings/action').length, 0);
     assert.equal(await browser.evaluate("document.querySelector('#homehq-brightness').value"), '72');
 
-    await browser.evaluate("App.go('settings')");
+    await browser.clickText('Settings', 'nav');
     await waitForFixtureCondition(() => fixture.calls.some(call => call.path === '/api/settings/action' && call.search.includes('level=72')));
     assert.equal(fixture.calls.filter(call => call.path === '/api/settings/action').length, 1);
   });
@@ -810,12 +816,54 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
     await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
     await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== ${JSON.stringify(first)}`);
     const second = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
-    await browser.evaluate("App.go('calendar')");
-    await browser.evaluate("App.go('photos')");
+    await browser.clickText('Calendar', 'nav');
+    await browser.clickText('Photos', 'nav');
     assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), second);
     await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
     await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') === ${JSON.stringify(first)}`);
     assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), first);
+  });
+});
+
+test('Photos remove deleted photos from current, queue, and history before resume', async () => {
+  const fixture = await startFixture();
+  const records = ['removed', 'kept-one', 'kept-two'].map((id, index) => {
+    const color = ['345446', '9a4c38', '365b89'][index];
+    const image = size => `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${Math.round(size * 9 / 16)}'%3E%3Crect width='100%25' height='100%25' fill='%23${color}'/%3E%3C/svg%3E`;
+    return { id, url: image(160), thumbnailUrl: image(80), width: 160, height: 90, fav: false, date: `2026-12-${30 - index}` };
+  });
+  fixture.setPhotos(records);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')");
+    const historySource = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
+    const removed = records.find(photo => photo.url === historySource);
+    assert.ok(removed);
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== ${JSON.stringify(historySource)}`);
+
+    await browser.clickText('Gallery', '#view-photos');
+    await browser.waitFor("document.querySelector('#floating-dialog')?.open");
+    await browser.evaluate(`(() => {
+      const thumbnail = [...document.querySelectorAll('#floating-dialog .photo-thumbnail')]
+        .find(button => button.querySelector('img')?.getAttribute('src') === ${JSON.stringify(removed.thumbnailUrl)});
+      thumbnail?.click();
+    })()`);
+    await browser.clickText('Delete photo', '#floating-dialog');
+    await browser.clickText('Delete photo', '#floating-dialog');
+    await browser.waitFor("document.querySelectorAll('#floating-dialog .photo-thumbnail').length === 2");
+    await browser.evaluate("document.querySelector('#floating-dialog .photo-gallery-close').click()");
+    await browser.clickText('Calendar', 'nav');
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')");
+    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), historySource);
+
+    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
+    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), historySource);
+    for (let index = 0; index < 6; index++) {
+      await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
+      assert.notEqual(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), historySource);
+    }
   });
 });
 
@@ -847,7 +895,8 @@ test('Photos cancel hidden image callbacks and fallback timers, then reveal on r
     await browser.clickText('Photos', 'nav');
     await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)')?.getAttribute('src') === '/slow.svg'");
     await waitForFixtureCondition(() => fixture.slowPhotoCount > 0);
-    await browser.evaluate("App.go('calendar'); window.homeHQHiddenUntil = Date.now() + 2600");
+    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 2600');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
     const hiddenReveal = await browser.evaluate(`(() => ({
       visible: document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in'),
@@ -858,7 +907,7 @@ test('Photos cancel hidden image callbacks and fallback timers, then reveal on r
     fixture.releaseSlowPhotos();
     await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)').complete");
     assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in')"), false);
-    await browser.evaluate("App.go('photos')");
+    await browser.clickText('Photos', 'nav');
     await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in')");
     assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)').naturalWidth"), 160);
   });
@@ -908,17 +957,73 @@ test('screensaver hides covered controls and restores focus to a visible rail co
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Calendar', 'nav');
-    await browser.evaluate("App.setMode('ambient')");
+    await browser.clickText('Today', 'nav');
+    await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
     await browser.waitFor("document.activeElement?.id === 'ambient'");
-    assert.deepEqual(await browser.evaluate(`(() => ({
+    const state = await browser.evaluate(`(() => {
+      const skip = document.querySelector('a[href="#view-home"]');
+      skip.focus();
+      return {
       mainInert: document.querySelector('#page-host').inert,
       mainHidden: document.querySelector('#page-host').getAttribute('aria-hidden'),
       railInert: document.querySelector('#rail').inert,
       railHidden: document.querySelector('#rail').getAttribute('aria-hidden'),
-    }))()`), { mainInert: true, mainHidden: 'true', railInert: true, railHidden: 'true' });
+      skipInert: skip.inert,
+      skipHidden: skip.getAttribute('aria-hidden'),
+      skipFocused: document.activeElement === skip,
+      skipZ: Number(getComputedStyle(skip).zIndex),
+      saverZ: Number(getComputedStyle(document.querySelector('#ambient')).zIndex),
+    }; })()`);
+    assert.deepEqual({ mainInert: state.mainInert, mainHidden: state.mainHidden, railInert: state.railInert, railHidden: state.railHidden },
+      { mainInert: true, mainHidden: 'true', railInert: true, railHidden: 'true' });
+    assert.equal(state.skipInert, true);
+    assert.equal(state.skipHidden, 'true');
+    assert.equal(state.skipFocused, false);
+    assert.ok(state.skipZ < state.saverZ, JSON.stringify(state));
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('href') === '#view-home'"), false);
     await browser.evaluate("document.querySelector('#ambient').click()");
     await browser.waitFor("document.activeElement?.matches('#rail [aria-current=page], #railClock')");
     assert.equal(await browser.evaluate("document.activeElement.closest('#rail') !== null"), true);
+  });
+});
+
+test('Night keyboard wake resets idle and returns to Night after a full 20 seconds', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    const screens = await enterAmbientThenScheduledNight(browser);
+    assert.ok(screens.night.length > 0);
+    const skip = await browser.evaluate(`(() => {
+      const link = document.querySelector('a[href="#view-home"]');
+      link.focus();
+      return {
+        inert: link.inert,
+        hidden: link.getAttribute('aria-hidden'),
+        focused: document.activeElement === link,
+        z: Number(getComputedStyle(link).zIndex),
+        saverZ: Number(getComputedStyle(document.querySelector('#night')).zIndex),
+      };
+    })()`);
+    assert.deepEqual({ inert: skip.inert, hidden: skip.hidden, focused: skip.focused }, { inert: true, hidden: 'true', focused: false });
+    assert.ok(skip.z < skip.saverZ, JSON.stringify(skip));
+
+    await browser.evaluate("document.querySelector('#night').focus()");
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('href') === '#view-home'"), false);
+    await browser.evaluate("document.querySelector('#night').focus()");
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'nightdash'");
+    const beforeReturn = await browser.evaluate(`(() => {
+      for (let second = 0; second < 19; second++) window.homeHQTestIdleTick();
+      return document.querySelector('#stage').dataset.mode;
+    })()`);
+    assert.equal(beforeReturn, 'nightdash');
+    await browser.evaluate('window.homeHQTestIdleTick()');
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'night'");
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'night');
   });
 });
 

@@ -76,7 +76,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
   }, [state.displayMode]);
 
   return <div class={styles.stage} data-mode={state.displayMode} data-calendar-v1 id="stage">
-    <a class={styles.skipLink} href="#view-home">Skip to content</a>
+    <a class={styles.skipLink} href="#view-home" inert={screensaverActive} aria-hidden={screensaverActive}>Skip to content</a>
     <nav class={styles.rail} id="rail" aria-label="Sections" inert={screensaverActive} aria-hidden={screensaverActive}>
       {pages.filter(page => page.id !== 'settings').map(page => <button
         type="button" class={`${styles.railItem}${state.pageView === page.id ? ` ${styles.railItemActive}` : ''}`}
@@ -150,7 +150,12 @@ function DashboardShell({ app }: { app: Dashboard }) {
       <Screensaver app={app} screen="ambient" />
     </button>}
     {state.displayMode === 'night' && <button ref={nightLayer} id="night" type="button" class={styles.nightLayer} aria-label="Open Night dashboard"
-      onClick={() => app.setMode('nightdash')}><Screensaver app={app} screen="night" /></button>}
+      onClick={() => app.wakeNight()}
+      onKeyDown={event => {
+        if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
+        event.preventDefault();
+        app.wakeNight();
+      }}><Screensaver app={app} screen="night" /></button>}
   </div>;
 }
 

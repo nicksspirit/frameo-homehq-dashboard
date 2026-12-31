@@ -104,6 +104,7 @@ export interface LegacySlideshow {
   pendingReveal: (() => void) | null;
   revealTimer: ReturnType<typeof setTimeout> | null;
   refill(): void;
+  reconcile(): void;
   take(predicate?: (photo: LegacyPhoto) => boolean): LegacyPhoto | null;
   pick(): LegacySlide | null;
   render(slide: LegacySlide): void;
@@ -158,6 +159,7 @@ export interface LegacyDashboard {
   centerOf(element: HTMLElement): { x: number; y: number };
   resetIdle(): void;
   setMode(mode: LegacyDashboard['mode']): void;
+  wakeNight(): void;
   go(view: string, options?: { rerender?: boolean; preserveIdle?: boolean }): void;
   rerender(): void;
   fmt: {

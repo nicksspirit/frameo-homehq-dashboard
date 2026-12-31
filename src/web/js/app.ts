@@ -199,6 +199,11 @@ import type { PageView, DisplayMode } from './core/shell-state';
     App.mode = currentShellState().displayMode;
     App.current = currentShellState().pageView;
   };
+  App.wakeNight = function () {
+    dispatchShell({ type: 'wake-night' });
+    App.current = currentShellState().pageView;
+    App.mode = currentShellState().displayMode;
+  };
 
   // ------------------------------------------------------------ idle
   App.idle = { home: 60 };

@@ -89,6 +89,24 @@ import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySli
     shuffle(q).sort(function (a, b) { return (App.photoMeta(b).onThisDay ? 1 : 0) - (App.photoMeta(a).onThisDay ? 1 : 0); });
     this.queue = q;
   };
+  S.reconcile = function (this: LegacySlideshow) {
+    var available = new Map(photos.peek().map(function (photo) { return [photo.id, photo] as const; }));
+    this.queue = this.queue.filter(function (photo) { return available.has(photo.id); })
+      .map(function (photo) { return available.get(photo.id)!; });
+    this.history = this.history.map(function (slide) {
+      return { layout: slide.layout, photos: slide.photos.filter(function (photo) { return available.has(photo.id); })
+        .map(function (photo) { return available.get(photo.id)!; }) };
+    }).filter(function (slide) { return slide.photos.length > 0; });
+    if (!this.current) return;
+    if (this.current.photos.every(function (photo) { return available.has(photo.id); })) {
+      this.current = { layout: this.current.layout, photos: this.current.photos.map(function (photo) { return available.get(photo.id)!; }) };
+      return;
+    }
+    this.clearReveal(false);
+    while (this.el.firstChild) this.el.removeChild(this.el.firstChild);
+    this.current = null;
+    this.o.onChange?.({ layout: 'cover', photos: [] });
+  };
   S.take = function (this: LegacySlideshow, pred?: (photo: LegacyPhoto) => boolean) {
     if (!this.queue.length) this.refill();
     for (var i = 0; i < this.queue.length; i++) if (!pred || pred(this.queue[i])) return this.queue.splice(i, 1)[0];
