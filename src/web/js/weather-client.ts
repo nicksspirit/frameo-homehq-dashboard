@@ -65,7 +65,6 @@ function applyWeather(state: WeatherState) {
     clock: state.clock || previous.clock,
     failureCategory: normalizedCategory(state.failureCategory),
   };
-  app?.emit('weather', weatherState.value);
 }
 
 function unavailable(category: string, diagnostics: string) {
@@ -78,7 +77,6 @@ function unavailable(category: string, diagnostics: string) {
     failureCategory: category,
     diagnostics,
   };
-  app?.emit('weather', weatherState.value);
 }
 
 async function api(path: string, method = 'GET'): Promise<Result<unknown, WeatherClientError>> {

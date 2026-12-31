@@ -120,7 +120,6 @@ export interface LegacyEventMap {
   data: undefined;
   photos: undefined;
   calendar: undefined;
-  weather: undefined;
   ready: undefined;
   'photo-layout': LegacyLayout;
   'open-photo-gallery': undefined;
@@ -210,7 +209,7 @@ export interface LegacyDashboard {
   Slideshow: new (root: HTMLElement, options: LegacySlideshowOptions) => LegacySlideshow;
   openWeatherDetails?: () => void;
   openWeatherDetailsDialog?: () => () => void;
-  openFloatingView?(kind: 'weather-details'): void;
+  openFloatingView?(view: import('./core/shell-state').FloatingView): void;
 }
 
 declare global {

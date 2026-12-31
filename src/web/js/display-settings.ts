@@ -1,5 +1,9 @@
 import { signal } from '@preact/signals';
 import { err, ok, type Result } from './result';
+import {
+  nextAmbientStartFor as calculateNextAmbientStart,
+  scheduledDisplayMode as calculateScheduledMode,
+} from './core/display-schedule';
 
 export interface DisplaySchedule {
   delay: number;
@@ -42,28 +46,23 @@ export function saveSchedule(value: DisplaySchedule): Result<void, { message: st
   return ok(undefined);
 }
 
-function minutes(value: string) {
-  const [hour, minute] = value.split(':').map(Number);
-  return hour * 60 + minute;
-}
-
 export function screensaverDelay() {
   const { delay, unit } = displaySchedule.value;
   return delay * (unit === 'minutes' ? 60 : 1);
 }
 
 export function scheduledMode(now: Date) {
-  const { ambient, night } = displaySchedule.value;
-  const begin = minutes(ambient), end = minutes(night);
-  const current = now.getHours() * 60 + now.getMinutes();
-  const inAmbient = begin < end ? current >= begin && current < end : current >= begin || current < end;
-  return inAmbient ? 'ambient' : 'night';
+  return scheduledDisplayMode(displaySchedule.value, now);
+}
+
+export function scheduledDisplayMode(schedule: DisplaySchedule, now: Date) {
+  return calculateScheduledMode(schedule, now);
 }
 
 export function nextAmbientStart(now: Date) {
-  const start = new Date(now);
-  const [hour, minute] = displaySchedule.value.ambient.split(':').map(Number);
-  start.setHours(hour, minute, 0, 0);
-  if (start <= now) start.setDate(start.getDate() + 1);
-  return start;
+  return nextAmbientStartFor(displaySchedule.value, now);
+}
+
+export function nextAmbientStartFor(schedule: DisplaySchedule, now: Date) {
+  return calculateNextAmbientStart(schedule, now);
 }

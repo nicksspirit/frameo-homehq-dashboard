@@ -195,8 +195,8 @@ import type { PageView, DisplayMode } from './core/shell-state';
     dispatchShell({ type: 'close-floating' });
     onClose?.();
   };
-  App.openFloatingView = function (kind: 'weather-details') {
-    dispatchShell({ type: 'open-floating', view: { kind } });
+  App.openFloatingView = function (view: import('./core/shell-state').FloatingView) {
+    dispatchShell({ type: 'open-floating', view });
   };
 
   // Stage-local coordinates for an element's center (stage may be scaled on desktop)

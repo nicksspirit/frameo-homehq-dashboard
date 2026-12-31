@@ -201,31 +201,6 @@ export function NightWeather() {
   </div>;
 }
 
-function Modal({ open, onClose, children }: {
-  open: boolean;
-  onClose: () => void;
-  children?: ComponentChildren;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (open && !element.open) element.showModal();
-    if (!open && element.open) element.close();
-    if (open) closeButton.current?.focus();
-  }, [open]);
-
-  return <dialog class="weather-dialog" ref={dialog} aria-labelledby="weather-details-title"
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    {open && <WeatherDetailsContent onClose={onClose} closeButton={closeButton} />}
-  </dialog>;
-}
-
 function HourlyDetails({ hours, state }: { hours: WeatherHour[]; state: WeatherState }) {
   return <section class="weather-hourly" aria-labelledby="weather-hourly-title">
     <h3 id="weather-hourly-title">Next 12 hours</h3>
@@ -418,18 +393,18 @@ export function WeatherDetailsPanel({ onClose }: { onClose: () => void }) {
 }
 
 export function WeatherDetails({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return <Modal open={open} onClose={onClose} />;
+  return open ? <WeatherDetailsPanel onClose={onClose} /> : null;
 }
 
 export function installWeatherDetailsBridge(app: Dashboard) {
   app.openWeatherDetailsDialog = () => {
-    app.openFloatingView?.('weather-details');
+    app.openFloatingView?.({ kind: 'weather-details' });
     return () => app.closeSheet();
   };
 }
 
 export function WeatherDetailsDialog({ onClose }: { app: Dashboard; onClose: () => void }) {
-  return <WeatherDetails open onClose={onClose} />;
+  return <WeatherDetailsPanel onClose={onClose} />;
 }
 
 export function WeatherSettingsSection({ app }: { app: Dashboard }) {

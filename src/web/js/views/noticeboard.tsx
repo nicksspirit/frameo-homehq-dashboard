@@ -22,16 +22,15 @@ function ordinate(day: number) {
   return <span class="p-nb-date-ordinal">{teen ? 'th' : ordinals[day % 10]}</span>;
 }
 
-function EventTitle({ title, app }: { title: string; app: Dashboard }) {
+function EventTitle({ title, app, active }: { title: string; app: Dashboard; active: boolean }) {
   const viewport = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLParagraphElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const [canReveal, setCanReveal] = useState(false);
 
   useLayoutEffect(() => {
     const titleViewport = viewport.current;
     const titleScroll = scroll.current;
-    if (!titleViewport || !titleScroll) return;
+    if (!active || !titleViewport || !titleScroll) return;
 
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let timeout: number | undefined;
@@ -44,7 +43,7 @@ function EventTitle({ title, app }: { title: string; app: Dashboard }) {
     }
 
     function reveal(distance: number) {
-      if (document.hidden || app.current !== 'home' || app.mode === 'ambient' || app.mode === 'night' || dialog.current?.open) {
+      if (document.hidden || app.current !== 'home' || app.mode === 'ambient' || app.mode === 'night') {
         timeout = window.setTimeout(() => reveal(distance), 10000);
         return;
       }
@@ -80,34 +79,28 @@ function EventTitle({ title, app }: { title: string; app: Dashboard }) {
       observer.disconnect();
       reducedMotion.removeEventListener('change', measure);
     };
-  }, [title, app]);
+  }, [title, app, active]);
 
   return <>
     <div class="p-nb-event-heading">
       <p class="p-kicker">Next event</p>
-      {canReveal && <button type="button" class="p-heading-link" onClick={() => dialog.current?.showModal()}>Full title</button>}
+      {canReveal && <button type="button" class="p-heading-link"
+        onClick={() => app.openFloatingView?.({ kind: 'full-event-title', title })}>Full title</button>}
     </div>
     <div class="p-nb-title-window" ref={viewport}>
       <p class="p-nb-event-title">{title}</p>
       <p class="p-nb-title-scroll" ref={scroll} aria-hidden="true">{title}</p>
     </div>
-    <dialog class="calendar-dialog p-title-dialog" aria-labelledby="noticeboard-event-title" ref={dialog}>
-      <section>
-        <form method="dialog"><button class="p-button cal-dialog-close">Close</button></form>
-        <h2 id="noticeboard-event-title">Event title</h2>
-        <p>{title}</p>
-      </section>
-    </dialog>
   </>;
 }
 
-function NextEvent({ app, event, today }: { app: Dashboard; event?: CalendarEvent; today: Date }) {
+function NextEvent({ app, event, today, active }: { app: Dashboard; event?: CalendarEvent; today: Date; active: boolean }) {
   if (!event) return <div class="p-nb-date-feature">
     <span class="p-nb-date-day">{today.getDate()}{ordinate(today.getDate())}</span>
     <span class="p-nb-date-month">{app.fmt.month(today)}</span>
   </div>;
   return <div class="p-nb-event">
-    <EventTitle title={event.title} app={app} />
+    <EventTitle title={event.title} app={app} active={active} />
     <p class="p-nb-event-time">{app.fmt.range(event.start, event.end)}</p>
     {event.loc && <p class="p-nb-event-location">{event.loc}</p>}
   </div>;
@@ -142,7 +135,7 @@ function ListPreviews({ app, lists }: { app: Dashboard; lists: NoticeboardLists 
   </section>;
 }
 
-function Noticeboard({ app, lists }: { app: Dashboard; lists: NoticeboardLists }) {
+function Noticeboard({ app, lists, active }: { app: Dashboard; lists: NoticeboardLists; active: boolean }) {
   const now = clock.value ?? app.now();
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
 
@@ -157,7 +150,7 @@ function Noticeboard({ app, lists }: { app: Dashboard; lists: NoticeboardLists }
             {app.fmt.time(now, false)}<span>{app.fmt.ampm(now)}</span>
           </button>
         </header>
-        <div class="p-nb-feature-main"><NextEvent app={app} event={next} today={now} /></div>
+        <div class="p-nb-feature-main"><NextEvent app={app} event={next} today={now} active={active} /></div>
         <ClockWarning onOpen={() => app.openWeatherDetails?.()} />
         <NoticeboardWeather onOpen={() => app.openWeatherDetails?.()} />
       </section>
@@ -169,21 +162,14 @@ function Noticeboard({ app, lists }: { app: Dashboard; lists: NoticeboardLists }
 export function installNoticeboard(app: Dashboard) {
   const lists: NoticeboardLists = window.DATA;
   function show(root: HTMLElement) {
-    if (app.current === 'home') render(<Noticeboard app={app} lists={lists} />, root);
+    if (app.current === 'home') render(<Noticeboard app={app} lists={lists} active />, root);
   }
 
   app.register('home', {
     show,
     resume: show,
-    hide() {
-      return;
-    },
+    hide() { render(<Noticeboard app={app} lists={lists} active={false} />, app.$('#view-home')); },
   });
-  app.on('minute', date => { clock.value = date; });
-  app.on('data', () => { listRevision.value++; });
-  app.on('weather', () => {
-    if (app.current !== 'home') return;
-    const root = app.$('#view-home');
-    if (root) render(<Noticeboard app={app} lists={lists} />, root);
-  });
+  app.on('minute', date => { if (app.current === 'home') clock.value = date; });
+  app.on('data', () => { if (app.current === 'home') listRevision.value++; });
 }

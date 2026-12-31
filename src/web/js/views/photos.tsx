@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { photos, photoStatus, setPhotoFavourite, deletePhoto, type PhotoRecord } from '../photo-client';
 import type { Dashboard } from '../calendar-types';
 import '../../css/views/photos.css';
@@ -27,8 +27,7 @@ function dateLabel(photo: PhotoRecord) {
   return Number.isFinite(date.getTime()) ? app.fmt.month(date) + ' ' + date.getDate() + ', ' + date.getFullYear() : photo.date;
 }
 
-function Gallery({ close }: { close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -37,7 +36,6 @@ function Gallery({ close }: { close: () => void }) {
   const selected = library.find(photo => photo.id === selectedId) || null;
   const status = photoStatus.value;
 
-  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     if (selectedId && !library.some(photo => photo.id === selectedId)) setSelectedId(null);
   }, [library, selectedId]);
@@ -61,11 +59,7 @@ function Gallery({ close }: { close: () => void }) {
     setWorking(false);
   }
 
-  return <dialog class="photo-gallery-dialog" ref={dialog} aria-labelledby="photo-gallery-title"
-    onCancel={event => { event.preventDefault(); close(); }} onClick={event => {
-      if (event.target === event.currentTarget) close();
-    }}>
-    <section class="photo-gallery">
+  return <section class="photo-gallery" aria-labelledby="photo-gallery-title">
       <header class="photo-gallery-head">
         <div>
           <p class="photo-gallery-kicker">Photo library</p>
@@ -127,17 +121,18 @@ function Gallery({ close }: { close: () => void }) {
         <Icon name="photo" size={48} />
         <h2>{status.loading ? 'Loading photos…' : status.error || 'No photos yet'}</h2>
       </div>}
-    </section>
-  </dialog>;
+  </section>;
 }
 
-function SlideshowStage({ layout, details }: { layout: Layout; details: boolean }) {
+function SlideshowStage({ layout, details, active, onLayoutChange }: {
+  layout: Layout; details: boolean; active: boolean; onLayoutChange(layout: Layout): void;
+}) {
   const stage = useRef<HTMLDivElement>(null);
   const show = useRef<Slideshow | null>(null);
   const [current, setCurrent] = useState<PhotoRecord[]>([]);
 
   useEffect(() => {
-    if (!stage.current || photos.value.length === 0) return;
+    if (!active || !stage.current || photos.value.length === 0) return;
     const instance = new app.Slideshow(stage.current, {
       layout, captions: details, interval: 15000,
       onChange: slide => setCurrent(slide.photos),
@@ -145,7 +140,7 @@ function SlideshowStage({ layout, details }: { layout: Layout; details: boolean 
     show.current = instance;
     instance.start();
     return () => { instance.stop(); show.current = null; };
-  }, [photos.value.length]);
+  }, [active, photos.value.length]);
 
   useEffect(() => { show.current?.setLayout(layout); }, [layout]);
   useEffect(() => { if (show.current) { show.current.o.captions = details; show.current.next(); } }, [details]);
@@ -162,12 +157,12 @@ function SlideshowStage({ layout, details }: { layout: Layout; details: boolean 
     <button class="photo-zone photo-zone--next" type="button" aria-label="Next photo"
       onClick={() => show.current?.next()} />
     <div class="photo-topbar">
-      <button class="photo-gallery-trigger" type="button" onClick={() => app.emit('open-photo-gallery')}>
+      <button class="photo-gallery-trigger" type="button" onClick={() => app.openFloatingView?.({ kind: 'photo-gallery' })}>
         <Icon name="gallery" size={25} /><span>Gallery</span>
       </button>
       <div class="photo-layouts" aria-label="Photo layout">
         {layouts.map(([id, label]) => <button key={id} type="button" class={id === layout ? 'is-on' : ''}
-          aria-pressed={id === layout} onClick={() => app.emit('photo-layout', id)}>{label}</button>)}
+          aria-pressed={id === layout} onClick={() => onLayoutChange(id)}>{label}</button>)}
       </div>
     </div>
     <div class="photo-actions">
@@ -188,35 +183,20 @@ function SlideshowStage({ layout, details }: { layout: Layout; details: boolean 
   </div>;
 }
 
-function PhotosView() {
+function PhotosView({ active }: { active: boolean }) {
   const [layout, setLayout] = useState<Layout>('auto');
   const [details, setDetails] = useState(true);
-  const [gallery, setGallery] = useState(false);
-
-  useEffect(() => {
-    const changeLayout = (value: import('../globals').LegacyLayout) => setLayout(value);
-    const openGallery = () => setGallery(true);
-    const toggleDetails = () => setDetails(value => !value);
-    app.on('photo-layout', changeLayout);
-    app.on('open-photo-gallery', openGallery);
-    app.on('photo-details', toggleDetails);
-    return () => {
-      app.off('photo-layout', changeLayout);
-      app.off('open-photo-gallery', openGallery);
-      app.off('photo-details', toggleDetails);
-    };
-  }, []);
 
   return <section class="p-photos">
-    <SlideshowStage layout={layout} details={details} />
+    <SlideshowStage layout={layout} details={details} active={active} onLayoutChange={setLayout} />
     <button class="photo-details-hotspot" type="button" aria-label="Show photo details"
-      onClick={() => app.emit('photo-details')} />
-    {gallery && <Gallery close={() => setGallery(false)} />}
+      onClick={() => setDetails(value => !value)} />
   </section>;
 }
 
 export function installPhotosView(dashboard: Dashboard) {
   app = dashboard;
-  const show = (root: HTMLElement) => { render(<PhotosView />, root); };
-  app.register('photos', { show, resume: show, hide() {} });
+  const show = (root: HTMLElement) => { render(<PhotosView active />, root); };
+  const hide = () => { render(<PhotosView active={false} />, app.$('#view-photos')); };
+  app.register('photos', { show, resume: show, hide });
 }

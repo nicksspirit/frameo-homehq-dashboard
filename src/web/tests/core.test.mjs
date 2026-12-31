@@ -5,6 +5,7 @@ import { initialShellState, transitionShell } from '../js/core/shell-state.ts';
 import { frameApi } from '../js/frame-api.ts';
 import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
 import { installNativeNavigation } from '../js/native-navigation.ts';
+import { nextAmbientStartFor, scheduledDisplayMode } from '../js/core/display-schedule.ts';
 
 const policy = {
   homeAfterSeconds: 60,
@@ -42,6 +43,32 @@ test('idle resets on activity and uses the scheduled mode at the saver boundary'
   assert.equal(entered.displayMode, 'night');
   assert.equal(entered.pageView, 'home');
   assert.equal(transitionShell(entered, { type: 'activity' }).idleSeconds, 0);
+});
+
+test('scheduled display changes at the configured start and end minute', () => {
+  const schedule = { delay: 2, unit: 'minutes', ambient: '06:30', night: '21:15' };
+  assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 1, 6, 29)), 'night');
+  assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 1, 6, 30)), 'ambient');
+  assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 1, 21, 14)), 'ambient');
+  assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 1, 21, 15)), 'night');
+});
+
+test('overnight schedule keeps Ambient through midnight and finds the next start', () => {
+  const schedule = { delay: 2, unit: 'minutes', ambient: '20:00', night: '06:00' };
+  assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 2, 2, 0)), 'ambient');
+  assert.equal(scheduledDisplayMode(schedule, new Date(2026, 0, 2, 6, 0)), 'night');
+  const next = nextAmbientStartFor(schedule, new Date(2026, 0, 2, 7, 0));
+  assert.equal(next.getDate(), 2);
+  assert.equal(next.getHours(), 20);
+});
+
+test('Ambient wake returns to Today in Day mode', () => {
+  const nightState = { ...initialShellState, pageView: 'settings', floatingView: { kind: 'weather-details' }, displayMode: 'ambient' };
+  const awake = transitionShell(nightState, { type: 'wake-ambient' });
+  assert.equal(awake.pageView, 'home');
+  assert.equal(awake.displayMode, 'day');
+  assert.deepEqual(awake.floatingView, { kind: 'none' });
+  assert.equal(awake.idleSeconds, 0);
 });
 
 test('returns to Today at 60 seconds and dismisses its floating view', () => {

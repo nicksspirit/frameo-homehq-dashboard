@@ -6,6 +6,8 @@ import { transitionShell, initialShellState, type PageView, type ShellState } fr
 import { Icon } from './components/primitives';
 import { Screensaver } from './views/ambient';
 import { WeatherDetailsPanel } from './weather-ui';
+import { CalendarFloatingView } from './views/calendar';
+import { PhotoGalleryFloatingView } from './views/photos';
 import styles from './shell.module.css';
 
 export const shellState = signal<ShellState>(initialShellState);
@@ -72,6 +74,13 @@ function DashboardShell({ app }: { app: Dashboard }) {
       onClick={event => { if (event.target === dialog.current) app.closeSheet(); }}>
       <div id="floating-view-content">
         {state.floatingView.kind === 'weather-details' && <WeatherDetailsPanel onClose={() => app.closeSheet()} />}
+        {(state.floatingView.kind === 'calendar-event' || state.floatingView.kind === 'calendar-overlap') &&
+          <CalendarFloatingView view={state.floatingView} close={() => app.closeSheet()} />}
+        {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView close={() => app.closeSheet()} />}
+        {state.floatingView.kind === 'full-event-title' && <section class="sheet-pad">
+          <h2 class="serif sheet-h">Full title</h2><p class="sheet-p">{state.floatingView.title}</p>
+          <button type="button" class="sheet-x" onClick={() => app.closeSheet()} aria-label="Close">×</button>
+        </section>}
         {state.floatingView.kind === 'legacy' && <>
           <button class="sheet-x" type="button" aria-label="Close" onClick={() => app.closeSheet()} />
           <div class={`sheet ${state.floatingView.className}`} dangerouslySetInnerHTML={{ __html: state.floatingView.content }} />

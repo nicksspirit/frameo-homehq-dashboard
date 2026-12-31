@@ -102,8 +102,9 @@ function EventButton({ event, style, select }: { event: CalendarEvent; style?: J
   </button>;
 }
 
-function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToClock }: Schedule & {
+function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToClock, active }: Schedule & {
   clock: Date; select: SelectEvent; showOverlap: (ids: string[]) => void; period: string; scrollToClock: number;
+  active: boolean;
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -114,6 +115,7 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
   })), [days, events]);
 
   useLayoutEffect(() => {
+    if (!active) return;
     const column = grid.current?.querySelector<HTMLElement>('.p-cal-track');
     const measure = () => {
       if (column?.offsetWidth) setColumnWidth(column.offsetWidth);
@@ -122,14 +124,15 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
     const watcher = new ResizeObserver(measure);
     if (column) watcher.observe(column);
     return () => watcher.disconnect();
-  }, [period]);
+  }, [period, active]);
 
   useLayoutEffect(() => {
+    if (!active) return;
     const includesToday = days.some(day => sameDay(day, clock));
     if (!scroll.current) return;
     scroll.current.scrollTop = scrollPosition?.period === period ? scrollPosition.top
       : includesToday ? Math.max(0, hourPoint(clock) - hourHeight) : 0;
-  }, [period, scrollToClock]);
+  }, [period, scrollToClock, active]);
 
   return <div class="p-cal-timeline" style={{ '--days': days.length, '--hour': hourHeight + 'px' }}>
     <div class="p-cal-days"><span />{days.map(day => <div key={dateKey(day)}
@@ -187,15 +190,7 @@ function MonthGrid({ days, events, focus, clock, openDay }: Schedule & {
 function EventDialog({ event, overlapping, select, close }: {
   event?: CalendarEvent; overlapping: CalendarEvent[]; select: SelectEvent; close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  return <dialog class="calendar-dialog" ref={dialog} aria-labelledby="cal-dialog-title"
-    onCancel={event => { event.preventDefault(); close(); }} onClick={event => {
-      if (event.target === event.currentTarget) close();
-    }}>
-    <section class="p-event-detail" style={{ '--event-color': event ? eventColor(event) : '#527364' }}>
+  return <section class="p-event-detail" style={{ '--event-color': event ? eventColor(event) : '#527364' }}>
       <button class="p-button cal-dialog-close" type="button" onClick={close}>Close</button>
       <h2 id="cal-dialog-title">{event ? event.title : 'Overlapping events'}</h2>
       {event ? <>
@@ -205,8 +200,22 @@ function EventDialog({ event, overlapping, select, close }: {
         {event.notes && <p class="calendar-notes">{event.notes}</p>}
       </> : <ul class="p-list calendar-overlap-list">{overlapping.map(item =>
         <li key={item.id}><EventButton event={item} select={select} /></li>)}</ul>}
-    </section>
-  </dialog>;
+  </section>;
+}
+
+export function CalendarFloatingView({ view, close }: {
+  view: import('../core/shell-state').FloatingView;
+  close: () => void;
+}) {
+  const events = calendarSnapshot.value.events;
+  const eventId = view.kind === 'calendar-event' ? view.eventId : null;
+  const overlapIds = view.kind === 'calendar-overlap' ? view.eventIds : [];
+  const event = events.find(item => item.id === eventId);
+  const overlapping = overlapIds.map(id => events.find(item => item.id === id))
+    .filter((item): item is CalendarEvent => item !== undefined);
+  const select = (id: string) => app.openFloatingView?.({ kind: 'calendar-event', eventId: id });
+  if (!event && overlapping.length === 0) return null;
+  return <EventDialog event={event} overlapping={overlapping} select={select} close={close} />;
 }
 
 function CalendarSync({ days, events, scheduleAvailable }: Schedule & { scheduleAvailable: boolean }) {
@@ -235,7 +244,7 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
   </div>;
 }
 
-function CalendarView() {
+function CalendarView({ active }: { active: boolean }) {
   const clock = now.value || app.now();
   const focus = selected.value || app.dayStart(clock);
   const view = mode.value;
@@ -245,19 +254,14 @@ function CalendarView() {
   const selectedRange = 'from=' + dateKey(days[0]) + '&until=' + dateKey(add(days[days.length - 1], 1)) + '&';
   const scheduleAvailable = snapshot.range.startsWith(selectedRange);
   const events = snapshot.events;
-  const [eventId, select] = useState<string | null>(null);
-  const [overlapIds, showOverlap] = useState<string[]>([]);
   const [scrollToClock, scrollTo] = useState(0);
 
   useLayoutEffect(() => {
+    if (!active) return;
     requestCalendarRange(days[0], add(days[days.length - 1], 1));
-  }, [period]);
-  const event = events.find(item => item.id === eventId);
-  const overlapping = overlapIds.map(id => events.find(item => item.id === id)).filter((item): item is CalendarEvent => item !== undefined);
-  const close = () => { select(null); showOverlap([]); };
-  useLayoutEffect(() => {
-    if ((eventId && !event) || (overlapIds.length && !overlapping.length)) close();
-  }, [snapshot, eventId]);
+  }, [period, active]);
+  const select = (id: string) => app.openFloatingView?.({ kind: 'calendar-event', eventId: id });
+  const showOverlap = (eventIds: string[]) => app.openFloatingView?.({ kind: 'calendar-overlap', eventIds });
 
   function shift(direction: number) {
     const count = views.find(([key]) => key === view)?.[2] ?? 1;
@@ -287,24 +291,21 @@ function CalendarView() {
       ? <MonthGrid days={days} events={events} focus={focus} clock={clock}
         openDay={day => { selected.value = day; mode.value = 'day'; }} />
       : <TimedGrid days={days} events={events} clock={clock} select={select} showOverlap={showOverlap}
-        period={period} scrollToClock={scrollToClock} />)}
-    {(event || overlapping.length > 0) &&
-      <EventDialog event={event} overlapping={overlapping} select={select} close={close} />}
+        period={period} scrollToClock={scrollToClock} active={active} />)}
   </div>;
 }
 
 export function installCalendarView(dashboard: Dashboard) {
   app = dashboard;
   function show(root: HTMLElement) {
-    if (app.current === 'calendar') render(<CalendarView />, root);
+    if (app.current === 'calendar') render(<CalendarView active />, root);
   }
+  function hide() { render(<CalendarView active={false} />, app.$('#view-calendar')); }
   app.register('calendar', {
     show,
     resume: show,
-    hide() {
-      return;
-    },
+    hide,
   });
-  app.on('minute', date => { now.value = date; });
-  app.on('time', () => { now.value = app.now(); });
+  app.on('minute', date => { if (app.current === 'calendar') now.value = date; });
+  app.on('time', () => { if (app.current === 'calendar') now.value = app.now(); });
 }
