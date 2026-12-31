@@ -1,4 +1,5 @@
 [tool.poe.tasks]
+jdtls-android = { cmd = "bash scripts/jdtls-android.sh", help = "Prepare Android API 34 stubs without JDK packages for Sublime" }
 install = { cmd = "npm ci", cwd = "src/web", help = "Install dashboard dependencies from the lockfile" }
 dev = { cmd = "npm run dev", cwd = "src/web", help = "Run the dashboard development server" }
 check = { cmd = "npm run check", cwd = "src/web", help = "Check the dashboard TypeScript" }
@@ -51,4 +52,3 @@ shell = 'adb -s "$(scripts/adb-device.sh)" install -r src/android/build/homehq.a
 
 [tool.poe.tasks._open-dashboard]
 shell = 'adb -s "$(scripts/adb-device.sh)" shell am start -n com.amoah.homehq/.MainActivity'
-

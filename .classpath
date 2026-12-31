@@ -2,7 +2,7 @@
 <classpath>
 	<classpathentry kind="src" path="src/android/src"/>
 	<classpathentry kind="src" path="src/android/build/gen"/>
-	<classpathentry kind="lib" path="/opt/homebrew/share/android-commandlinetools/platforms/android-34/android.jar"/>
+	<classpathentry kind="lib" path="src/android/.deps/android-34-jdtls.jar"/>
 	<classpathentry kind="lib" path="src/android/.deps/biweekly-0.6.8.jar"/>
 	<classpathentry kind="lib" path="src/android/.deps/vinnie-2.0.2.jar"/>
 	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-27"/>
