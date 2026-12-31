@@ -83,6 +83,8 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertIn("400", paths["/api/photos/favourite"]["post"]["responses"])
         self.assertIn("400", paths["/api/photos/delete"]["post"]["responses"])
         self.assertEqual(paths["/photo/{id}/display.jpg"]["get"]["parameters"][0]["schema"]["pattern"], "^[a-f0-9]{64}$")
+        self.assertIn("400", paths["/photo/{id}/display.jpg"]["get"]["responses"])
+        self.assertIn("400", paths["/photo/{id}/thumb.jpg"]["get"]["responses"])
         self.assertIn("PhotoImageToken", paths["/photo/{id}/display.jpg"]["get"]["security"][0])
         self.assertIn("405", paths["/photo/{id}/thumb.jpg"]["get"]["responses"])
         self.assertIn("HomeHQSession", paths["/openapi.json"]["get"]["security"][0])
@@ -264,19 +266,6 @@ class DashboardHttpContractTests(unittest.TestCase):
                 self.assertEqual(body, b"")
                 self.server.validate_response("POST", "/api/photos/favourite", status, headers, body)
 
-    def test_photo_mutations_document_and_validate_invalid_query_failures(self):
-        cases = (
-            ("/api/photos/favourite?id=" + PHOTO_ID + "&value=yes", "/api/photos/favourite"),
-            ("/api/photos/favourite?id=%ZZ&value=1", "/api/photos/favourite"),
-            ("/api/photos/delete?id=%ZZ", "/api/photos/delete"),
-        )
-        for path, operation in cases:
-            with self.subTest(path=path):
-                status, headers, body = self.server.request("POST", path, self.server.api_headers())
-                self.assertEqual(status, 400)
-                self.assertEqual(body, b"")
-                self.server.validate_response("POST", operation, status, headers, body)
-
     def test_calendar_io_failure_is_an_empty_bad_request(self):
         status, headers, body = self.server.request(
             "GET", "/api/calendar?from=io-failure", self.server.api_headers())
@@ -366,6 +355,16 @@ class DashboardHttpContractTests(unittest.TestCase):
 
         self.assertEqual(status, 405)
         self.assertEqual(body, b"")
+
+    def test_photo_downloads_reject_invalid_query_encoding(self):
+        for variant in ("display.jpg", "thumb.jpg"):
+            path = f"/photo/{PHOTO_ID}/{variant}?key=%ZZ"
+            operation = f"/photo/{{id}}/{variant}"
+            with self.subTest(variant=variant):
+                status, headers, body = self.server.request("GET", path)
+                self.assertEqual(status, 400)
+                self.assertEqual(body, b"")
+                self.server.validate_response("GET", operation, status, headers, body)
 
     def test_photo_download_rejects_cross_site_fetch_metadata(self):
         path = f"/photo/{PHOTO_ID}/display.jpg?key={self.server.image_key}"

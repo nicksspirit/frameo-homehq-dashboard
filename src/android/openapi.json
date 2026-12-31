@@ -1039,6 +1039,16 @@
               }
             }
           },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
           "403" : {
             "description" : "Empty HTTP error response",
             "content" : {
@@ -1105,6 +1115,16 @@
               "image/jpeg" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/JpegImage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
                 }
               }
             }

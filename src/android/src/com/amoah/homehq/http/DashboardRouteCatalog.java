@@ -89,10 +89,10 @@ final class DashboardRouteCatalog {
   static final List<Route> IMAGE_ROUTES = Collections.unmodifiableList(Arrays.asList(
       new Route("GET", "/photo/{id}/display.jpg", "getPhotoDisplay", "Download a keyed display image", "JpegImage",
           Arrays.asList(new Parameter("id", "64-character lowercase hexadecimal photo identifier.", true, "PhotoId", "path"),
-              new Parameter("key", "Temporary photo image access token.", true, "String")), "PhotoImageToken", "403", "404", "405"),
+              new Parameter("key", "Temporary photo image access token.", true, "String")), "PhotoImageToken", "400", "403", "404", "405"),
       new Route("GET", "/photo/{id}/thumb.jpg", "getPhotoThumbnail", "Download a keyed photo thumbnail", "JpegImage",
           Arrays.asList(new Parameter("id", "64-character lowercase hexadecimal photo identifier.", true, "PhotoId", "path"),
-              new Parameter("key", "Temporary photo image access token.", true, "String")), "PhotoImageToken", "403", "404", "405")
+              new Parameter("key", "Temporary photo image access token.", true, "String")), "PhotoImageToken", "400", "403", "404", "405")
   ));
 
   private DashboardRouteCatalog() { }
