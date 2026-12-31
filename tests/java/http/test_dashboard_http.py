@@ -313,8 +313,8 @@ class DashboardHttpContractTests(unittest.TestCase):
                          "updatedAt": 1743670000},
             "temperatureUnit": unit,
             "lastSuccess": 1743670000, "failureCategory": None, "diagnostics": None,
-            "current": {"temperature_2m": 18.5, "weatherCode": 2, "conditionCode": 2, "precipitation": 0},
-            "hourly": [{"time": "2025-04-03T12:00", "temperature_2m": 19.0,
+            "current": {"temperature": 18.5, "weatherCode": 2, "conditionCode": 2, "precipitation": 0},
+            "hourly": [{"time": "2025-04-03T12:00", "temperature": 19.0,
                         "weatherCode": 2, "conditionCode": 2}],
             "clock": {"warning": False, "category": None, "lastChecked": 1743670000,
                       "verification": "available", "verificationDetail": "Trusted time checked.",
@@ -335,7 +335,8 @@ class DashboardHttpContractTests(unittest.TestCase):
     def places_shape(query):
         if query is None:
             return {"places": []}
-        return {"places": [{"id": "fixture-place", "name": query, "latitude": 59.9, "longitude": 10.7}]}
+        return {"places": [{"id": "fixture-place", "label": query, "latitude": 59.9,
+                            "longitude": 10.7, "timezone": "Europe/Oslo"}]}
 
     @staticmethod
     def photo_shape(favourite):

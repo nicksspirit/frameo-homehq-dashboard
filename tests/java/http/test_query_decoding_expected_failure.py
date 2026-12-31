@@ -71,7 +71,8 @@ class ApprovedQueryDecodingCharacterizations(unittest.TestCase):
 
     @staticmethod
     def places(query):
-        return {"places": [{"id": "fixture-place", "name": query, "latitude": 59.9, "longitude": 10.7}]}
+        return {"places": [{"id": "fixture-place", "label": query, "latitude": 59.9,
+                            "longitude": 10.7, "timezone": "Europe/Oslo"}]}
 
 
 if __name__ == "__main__":

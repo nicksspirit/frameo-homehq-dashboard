@@ -95,8 +95,8 @@ public final class DashboardServerFixture {
           @Override public String automaticLocation() { return weatherJson("available", "Bergen", "celsius"); }
           @Override public String places(String query) {
             if (query == null) return "{\"places\":[]}";
-            return "{\"places\":[{\"id\":\"fixture-place\",\"name\":" + quote(query)
-                + ",\"latitude\":59.9,\"longitude\":10.7}]}";
+            return "{\"places\":[{\"id\":\"fixture-place\",\"label\":" + quote(query)
+                + ",\"latitude\":59.9,\"longitude\":10.7,\"timezone\":\"Europe/Oslo\"}]}";
           }
           @Override public String selectPlace(String id) { return weatherJson("available", id, "celsius"); }
         }, 0, SESSION, IMAGE);
@@ -120,9 +120,9 @@ public final class DashboardServerFixture {
         + ",\"label\":" + quote(label) + ",\"latitude\":59.9,\"longitude\":10.7,"
         + "\"timezone\":\"Europe/Oslo\",\"updatedAt\":1743670000},\"temperatureUnit\":" + quote(unit)
         + ",\"lastSuccess\":1743670000,\"failureCategory\":null,\"diagnostics\":null,"
-        + "\"current\":{\"temperature_2m\":18.5,\"weatherCode\":2,\"conditionCode\":2,"
+        + "\"current\":{\"temperature\":18.5,\"weatherCode\":2,\"conditionCode\":2,"
         + "\"precipitation\":0},\"hourly\":[{\"time\":\"2025-04-03T12:00\","
-        + "\"temperature_2m\":19.0,\"weatherCode\":2,\"conditionCode\":2}],"
+        + "\"temperature\":19.0,\"weatherCode\":2,\"conditionCode\":2}],"
         + "\"clock\":{\"warning\":false,\"category\":null,\"lastChecked\":1743670000,"
         + "\"verification\":\"available\",\"verificationDetail\":\"Trusted time checked.\","
         + "\"recoveryReason\":null,\"automaticTimeEnabled\":true,"
