@@ -206,7 +206,7 @@ public final class WeatherRepository implements AutoCloseable {
         synchronized (WeatherRepository.this) {
           if (!ownsLocationUpdate(operation)) return;
           problem = timezone == null ? "Weather service did not return the location time zone."
-              : saveLocation("automatic", place.label, place.latitude, place.longitude, timezone);
+              : saveLocation("automatic", place.label(), place.latitude(), place.longitude(), timezone);
           updatingLocation = false;
           if (problem != null) error = problem;
           schedule();
@@ -234,10 +234,10 @@ public final class WeatherRepository implements AutoCloseable {
       JSONArray result = new JSONArray();
       for (LocationRepository.Place place : places) {
         try {
-          result.put(new JSONObject().put("id", place.id).put("label", place.label)
-              .put("latitude", place.latitude).put("longitude", place.longitude)
-              .put("timezone", place.timezone));
-          searchedPlaces.put(place.id, place);
+          result.put(new JSONObject().put("id", place.id()).put("label", place.label())
+              .put("latitude", place.latitude()).put("longitude", place.longitude())
+              .put("timezone", place.timezone()));
+          searchedPlaces.put(place.id(), place);
         } catch (JSONException ignored) {
         }
       }
@@ -308,8 +308,8 @@ public final class WeatherRepository implements AutoCloseable {
                 "Weather service did not return the location time zone.");
           } else {
             try {
-              String problem = saveLocation("manual", place.label, place.latitude,
-                  place.longitude, timezone);
+              String problem = saveLocation("manual", place.label(), place.latitude(),
+                  place.longitude(), timezone);
               result = problem == null ? WeatherOperation.success()
                   : WeatherOperation.failed(WeatherOperation.Failure.STORAGE, problem);
             } catch (RuntimeException failure) {
@@ -560,11 +560,11 @@ public final class WeatherRepository implements AutoCloseable {
   }
 
   private String resolveLocationTimezone(LocationRepository.Place place) {
-    String timezone = place.timezone;
+    String timezone = place.timezone();
     if (timezone == null || timezone.isEmpty()) {
       try {
-        JSONObject response = source.json(FORECAST_URL + "?latitude=" + place.latitude
-            + "&longitude=" + place.longitude + "&timezone=auto&current=temperature_2m");
+        JSONObject response = source.json(FORECAST_URL + "?latitude=" + place.latitude()
+            + "&longitude=" + place.longitude() + "&timezone=auto&current=temperature_2m");
         timezone = response.optString("timezone", "");
         if (timezone.isEmpty()) return null;
       } catch (IOException | JSONException failure) {

@@ -17,8 +17,7 @@ public final class LocationRepositoryIterationTest {
     iteratorRejectsNextAfterExhaustion();
     photoManifestTraversalKeepsUnboundedSlotSemantics();
     decoderPreservesSearchSlotLimitOrderAndPlaceDefaults();
-    decoderRejectsInvalidCoordinatesInsideTheLimit();
-    decoderRetainsPlacesDecodedBeforeInvalidCoordinate();
+    decoderStopsAtMalformedCoordinateAndRetainsPartialPlaces();
   }
 
   private static void iteratorTraversesNullScalarAndObjectSlotsUpToLimit() throws Exception {
@@ -80,46 +79,35 @@ public final class LocationRepositoryIterationTest {
         .put(place("fourth", "Fourth", 14.0, 24.0, "Europe/London"))
         .put(place("excluded", "Excluded", 15.0, 25.0, "UTC"));
 
-    List<LocationRepository.Place> places = LocationRepository.readPlaces(results, 8);
+    LocationRepository.PlaceDecodeResult decoded = LocationRepository.readPlaces(results, 8);
+    List<LocationRepository.Place> places = decoded.places();
 
+    equal(LocationRepository.PlaceDecodeStatus.COMPLETE, decoded.status(), "complete decode status");
     equal(4, places.size(), "valid place count");
-    equal("first", places.get(0).id, "first place order");
-    equal("First, Norway", places.get(0).label, "first place label");
-    equal(10.0, places.get(0).latitude, "first place latitude");
-    equal(20.0, places.get(0).longitude, "first place longitude");
-    equal("Europe/Oslo", places.get(0).timezone, "explicit timezone");
-    equal("geocoder:11.00000,21.00000", places.get(1).id, "coordinate ID fallback");
-    equal("", places.get(1).timezone, "null timezone becomes empty");
-    equal("third", places.get(2).id, "place before cap");
-    equal("fourth", places.get(3).id, "last place in cap");
+    equal("first", places.get(0).id(), "first place order");
+    equal("First, Norway", places.get(0).label(), "first place label");
+    equal(10.0, places.get(0).latitude(), "first place latitude");
+    equal(20.0, places.get(0).longitude(), "first place longitude");
+    equal("Europe/Oslo", places.get(0).timezone(), "explicit timezone");
+    equal("geocoder:11.00000,21.00000", places.get(1).id(), "coordinate ID fallback");
+    equal("", places.get(1).timezone(), "null timezone becomes empty");
+    equal("third", places.get(2).id(), "place before cap");
+    equal("fourth", places.get(3).id(), "last place in cap");
   }
 
-  private static void decoderRejectsInvalidCoordinatesInsideTheLimit() throws Exception {
+  private static void decoderStopsAtMalformedCoordinateAndRetainsPartialPlaces() throws Exception {
     JSONArray results = new JSONArray()
         .put(place("valid", "Valid", 1.0, 2.0, "UTC"))
-        .put(new JSONObject().put("latitude", "not-a-number").put("longitude", 2.0));
+        .put(new JSONObject().put("latitude", "not-a-number").put("longitude", 2.0))
+        .put(place("excluded", "Excluded", 3.0, 4.0, "UTC"));
 
-    try {
-      LocationRepository.readPlaces(results, 8);
-      throw new AssertionError("invalid coordinate should fail decoding");
-    } catch (org.json.JSONException expected) {
-      equal(true, expected.getMessage().contains("not-a-number"), "invalid coordinate error");
-    }
-  }
+    LocationRepository.PlaceDecodeResult decoded = LocationRepository.readPlaces(results, 8);
 
-  private static void decoderRetainsPlacesDecodedBeforeInvalidCoordinate() throws Exception {
-    JSONArray results = new JSONArray()
-        .put(place("valid", "Valid", 1.0, 2.0, "UTC"))
-        .put(new JSONObject().put("latitude", "not-a-number").put("longitude", 2.0));
-    List<LocationRepository.Place> places = new ArrayList<>();
-
-    try {
-      LocationRepository.readPlaces(results, 8, places);
-      throw new AssertionError("invalid coordinate should fail decoding");
-    } catch (org.json.JSONException expected) {
-      equal(1, places.size(), "partial place count");
-      equal("valid", places.get(0).id, "partial place before invalid coordinate");
-    }
+    equal(LocationRepository.PlaceDecodeStatus.MALFORMED_PLACE, decoded.status(),
+        "malformed coordinate status");
+    equal(1, decoded.places().size(), "partial place count");
+    equal("valid", decoded.places().get(0).id(), "partial place before malformed coordinate");
+    assertUnmodifiable(decoded.places());
   }
 
   private static JSONObject place(
@@ -145,6 +133,14 @@ public final class LocationRepositoryIterationTest {
       iterator.next();
       throw new AssertionError("next() should reject exhaustion");
     } catch (NoSuchElementException expected) {
+    }
+  }
+
+  private static void assertUnmodifiable(List<LocationRepository.Place> places) {
+    try {
+      places.add(null);
+      throw new AssertionError("decoded places should be unmodifiable");
+    } catch (UnsupportedOperationException expected) {
     }
   }
 

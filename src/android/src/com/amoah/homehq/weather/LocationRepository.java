@@ -18,6 +18,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -48,19 +49,19 @@ final class LocationRepository implements AutoCloseable {
     void complete(List<Place> places, LocationOutcome outcome);
   }
 
-  static final class Place {
-    final String id;
-    final String label;
-    final double latitude;
-    final double longitude;
-    final String timezone;
+  record Place(String id, String label, double latitude, double longitude, String timezone) {
+    Place {
+      timezone = timezone == null ? "" : timezone;
+    }
+  }
 
-    Place(String id, String label, double latitude, double longitude, String timezone) {
-      this.id = id;
-      this.label = label;
-      this.latitude = latitude;
-      this.longitude = longitude;
-      this.timezone = timezone == null ? "" : timezone;
+  enum PlaceDecodeStatus { COMPLETE, MALFORMED_PLACE }
+
+  record PlaceDecodeResult(List<Place> places, PlaceDecodeStatus status) {
+    PlaceDecodeResult {
+      places = Collections.unmodifiableList(
+          new ArrayList<>(Objects.requireNonNull(places, "places")));
+      status = Objects.requireNonNull(status, "status");
     }
   }
 
@@ -182,14 +183,21 @@ final class LocationRepository implements AutoCloseable {
           } else {
             JSONObject response = readJson(connection);
             JSONArray results = response.optJSONArray("results");
-            if (results != null) readPlaces(results, SEARCH_RESULTS, places);
+            if (results != null) {
+              PlaceDecodeResult decoded = readPlaces(results, SEARCH_RESULTS);
+              places = decoded.places();
+              if (decoded.status() == PlaceDecodeStatus.MALFORMED_PLACE) {
+                outcome = LocationOutcome.failed(LocationOutcome.Failure.INTERNET,
+                    "No internet connection.");
+              }
+            }
           }
         } finally {
           connection.disconnect();
         }
       } catch (IOException failure) {
         outcome = LocationOutcome.fromIOException(failure);
-      } catch (org.json.JSONException | RuntimeException failure) {
+      } catch (RuntimeException failure) {
         outcome = LocationOutcome.failed(LocationOutcome.Failure.INTERNET,
             "No internet connection.");
       }
@@ -204,24 +212,27 @@ final class LocationRepository implements AutoCloseable {
     });
   }
 
-  static List<Place> readPlaces(final JSONArray results, final int limit)
-      throws org.json.JSONException {
+  static PlaceDecodeResult readPlaces(final JSONArray results, final int limit) {
     List<Place> places = new ArrayList<>();
-    readPlaces(results, limit, places);
-    return places;
-  }
-
-  static void readPlaces(final JSONArray results, final int limit, final List<Place> places)
-      throws org.json.JSONException {
     for (JSONObject result : JsonObjects.iterObjects(results, limit)) {
       if (result == null || !result.has("latitude") || !result.has("longitude")) continue;
 
-      double latitude = result.getDouble("latitude");
-      double longitude = result.getDouble("longitude");
-      String id = result.has("id") ? result.get("id").toString() : id(latitude, longitude);
+      double latitude;
+      double longitude;
+      String id;
+      try {
+        latitude = result.getDouble("latitude");
+        longitude = result.getDouble("longitude");
+        id = result.has("id") ? result.get("id").toString() : id(latitude, longitude);
+      } catch (org.json.JSONException failure) {
+        return new PlaceDecodeResult(places, PlaceDecodeStatus.MALFORMED_PLACE);
+      }
+
       places.add(new Place(id, placeLabel(result), latitude, longitude,
           result.optString("timezone", "")));
     }
+
+    return new PlaceDecodeResult(places, PlaceDecodeStatus.COMPLETE);
   }
 
   private static JSONObject readJson(HttpURLConnection connection) throws IOException {
