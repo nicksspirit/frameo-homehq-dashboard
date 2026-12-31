@@ -508,7 +508,9 @@ async function startFixture({ emptyLists = false } = {}) {
     releasePhotoLoad() { holdPhotoLoad = false; while (pendingPhotoResponses.length) pendingPhotoResponses.shift()(); },
     get slowPhotoCount() { return slowPhotoResponses.length; },
     releaseSlowPhotos() { while (slowPhotoResponses.length) slowPhotoResponses.shift()(); },
-    async stop() { await new Promise(resolve => server.close(resolve)); },
+    async stop() {
+      await new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); });
+    },
   };
 }
 
@@ -583,7 +585,6 @@ class Browser {
     this.nextId = 0;
     this.pending = new Map();
     this.problems = [];
-    this.loaded = null;
   }
 
   async open(url = ORIGIN + '/', options = {}) {
@@ -601,19 +602,16 @@ class Browser {
     await this.send('Emulation.setDeviceMetricsOverride', {
       width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
     });
-    const loaded = new Promise(resolve => { this.loaded = resolve; });
     const reply = await this.send('Page.navigate', { url });
     if (reply.error || reply.result?.errorText) throw new Error('Dashboard navigation failed');
-    await Promise.race([loaded, new Promise(resolve => setTimeout(resolve, 5000))]);
     if (url.endsWith('/tests/primitives-test.html')) {
-      await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('[data-testid=selected-view]'))");
+      await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('[data-testid=selected-view]'))", 15000);
     } else {
-      await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('#stage'))");
+      await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('#stage'))", 15000);
     }
   }
 
   receive(message) {
-    if (message.method === 'Page.loadEventFired' && this.loaded) this.loaded();
     if (message.id && this.pending.has(message.id)) {
       const callback = this.pending.get(message.id);
       this.pending.delete(message.id);
