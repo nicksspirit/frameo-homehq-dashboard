@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
 import { err, ok, type Result } from './result';
+import { weatherPlaceSearchError } from './core/response-errors';
 import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 import {
   initialWeatherState,
@@ -21,6 +22,18 @@ export const weatherState = signal<WeatherState>(initialWeatherState);
 export interface WeatherClientError {
   category: 'network' | 'weather-service';
   message: string;
+}
+
+export function parseWeatherPlaces(payload: unknown): Result<WeatherPlace[], WeatherClientError> {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const object = payload as Record<string, unknown>;
+    const error = weatherPlaceSearchError(payload);
+    if (error) return err({ category: 'weather-service', message: error });
+    if (Array.isArray(object.places)) return ok(object.places as WeatherPlace[]);
+    if (Array.isArray(object.results)) return ok(object.results as WeatherPlace[]);
+  }
+  if (Array.isArray(payload)) return ok(payload as WeatherPlace[]);
+  return err({ category: 'weather-service', message: 'Place search returned an invalid response.' });
 }
 
 function stateFromPayload(value: unknown): WeatherState | null {
@@ -163,14 +176,7 @@ export async function searchWeatherPlaces(query: string): Promise<Result<Weather
   if (!query.trim()) return err({ category: 'weather-service', message: 'Enter a town, city, or postcode.' });
   const response = await api('/api/weather/places?query=' + encodeURIComponent(query));
   if (!response.ok) return response;
-  const payload = response.value;
-  if (Array.isArray(payload)) return ok(payload as WeatherPlace[]);
-  if (payload && typeof payload === 'object') {
-    const object = payload as Record<string, unknown>;
-    if (Array.isArray(object.places)) return ok(object.places as WeatherPlace[]);
-    if (Array.isArray(object.results)) return ok(object.results as WeatherPlace[]);
-  }
-  return err({ category: 'weather-service', message: 'Place search returned an invalid response.' });
+  return parseWeatherPlaces(response.value);
 }
 
 export async function selectWeatherLocation(id: string | number): Promise<Result<void, WeatherClientError>> {

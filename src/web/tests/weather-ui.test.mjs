@@ -98,6 +98,7 @@ async function startFixture() {
   let mode = 'available';
   let weather = availableWeather();
   let brightness = 65;
+  let placesError = null;
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, ORIGIN);
@@ -120,6 +121,10 @@ async function startFixture() {
       }
       if (url.pathname === '/api/photos' && request.method === 'GET') {
         json(response, 200, photoPayload());
+        return;
+      }
+      if (url.pathname === '/api/photos/delete' && request.method === 'POST') {
+        json(response, 200, { actionError: 'Photo not found.' });
         return;
       }
       if (url.pathname === '/api/settings/brightness' && request.method === 'GET') {
@@ -158,7 +163,9 @@ async function startFixture() {
         return;
       }
       if (url.pathname === '/api/weather/places' && request.method === 'GET') {
-        json(response, 200, [{ id: 'place-1', label: 'Portland, Oregon', detail: 'United States' }]);
+        json(response, 200, placesError
+          ? { places: [], error: placesError }
+          : [{ id: 'place-1', label: 'Portland, Oregon', detail: 'United States' }]);
         return;
       }
       if (url.pathname === '/api/weather/location/select' && request.method === 'POST') {
@@ -201,6 +208,7 @@ async function startFixture() {
   return {
     calls,
     setMode(value) { mode = value; },
+    setPlacesError(value) { placesError = value; },
     setWeather(value) { weather = value; },
     async stop() { await new Promise(resolve => server.close(resolve)); },
   };
@@ -425,6 +433,8 @@ test('shared primitives expose keyboard-safe controls and frameApi session reque
     const request = fixture.calls.find(call => call.path === '/api/weather');
     assert.ok(request);
     assert.equal(request.session, SESSION);
+    await browser.clickText('Delete missing photo', 'main');
+    await browser.waitFor("document.querySelector('[data-testid=photo-action-error]')?.textContent === 'Photo not found.'");
   } finally {
     try { await browser.close(); }
     finally { await fixture.stop(); }
@@ -666,6 +676,30 @@ test('Internet-based location calls the approved location action', async () => {
       // Assert
       assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/location/automatic'));
     });
+});
+
+test('place search displays the backend error when the result list is empty', async () => {
+  const fixture = await startFixture();
+  fixture.setMode('error');
+  fixture.setPlacesError('Place search timed out.');
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+    await browser.clickText('Why unavailable?', '#view-home');
+    await browser.waitFor(() => document.querySelector('dialog')?.open);
+    await browser.clickText('Update location', 'dialog');
+    await browser.waitFor(() => document.querySelector('dialog #weather-place-query'));
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('dialog #weather-place-query');
+      input.value = 'Portland';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await browser.evaluate('new Promise(resolve => requestAnimationFrame(resolve))');
+    await browser.evaluate(`document.querySelector('dialog #weather-place-query').closest('form').requestSubmit()`);
+    await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/places'));
+    await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('Place search timed out.'));
+    assert.match(await browser.evaluate(`document.querySelector('dialog').textContent`), /Place search timed out\./);
+    assert.doesNotMatch(await browser.evaluate(`document.querySelector('dialog').textContent`), /Portland, Oregon/);
+  });
 });
 
 test('Settings applies and persists Fahrenheit to Celsius through the API', async () => {

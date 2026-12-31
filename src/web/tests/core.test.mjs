@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceIdle } from '../js/core/idle.ts';
 import { frameApi } from '../js/frame-api.ts';
+import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
 
 const policy = {
   homeAfterSeconds: 60,
@@ -67,4 +68,12 @@ test('frameApi returns a typed HTTP error', async () => {
   });
 
   assert.deepEqual(result, { ok: false, error: { kind: 'http', status: 503 } });
+});
+
+test('photo action errors take priority over missing photo lists', () => {
+  assert.equal(photoActionError({ actionError: 'Photo not found.' }), 'Photo not found.');
+});
+
+test('weather place search preserves backend errors when places is empty', () => {
+  assert.equal(weatherPlaceSearchError({ places: [], error: 'Place search timed out.' }), 'Place search timed out.');
 });

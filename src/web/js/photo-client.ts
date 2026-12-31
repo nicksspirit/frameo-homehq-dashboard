@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
 import { err, ok, type Result } from './result';
+import { photoActionError } from './core/response-errors';
 import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 
 export interface PhotoRecord {
@@ -18,7 +19,7 @@ export interface PhotoRecord {
   tag?: string;
 }
 
-interface PhotoResponse {
+export interface PhotoResponse {
   photos: PhotoRecord[];
   loading: boolean;
   error?: string | null;
@@ -26,6 +27,17 @@ interface PhotoResponse {
 }
 
 export interface PhotoClientError { message: string; }
+
+export function parsePhotoResponse(payload: unknown): Result<PhotoResponse, PhotoClientError> {
+  if (!payload || typeof payload !== 'object') return err({ message: 'Photo response is invalid.' });
+  const response = payload as Partial<PhotoResponse>;
+  const actionError = photoActionError(payload);
+  if (actionError) return err({ message: actionError });
+  if (!Array.isArray(response.photos) || typeof response.loading !== 'boolean') {
+    return err({ message: 'Photo response is invalid.' });
+  }
+  return ok(response as PhotoResponse);
+}
 
 let app: Dashboard;
 let pending: Promise<void> | undefined;
@@ -35,11 +47,10 @@ export const photos = signal<PhotoRecord[]>([]);
 export const photoStatus = signal<{ loading: boolean; error?: string | null }>({ loading: true });
 
 async function api(path = '', method = 'GET'): Promise<Result<PhotoResponse, PhotoClientError>> {
-  const response = await frameApi<PhotoResponse>('/api/photos' + path, { method: method as 'GET' | 'POST' });
+  const response = await frameApi<unknown>('/api/photos' + path, { method: method as 'GET' | 'POST' });
   if (!response.ok) return err({ message: 'Photo request failed.' });
   if (!response.value) return err({ message: 'Photo response is empty.' });
-  if (!Array.isArray(response.value.photos)) return err({ message: 'Photo response is invalid.' });
-  return ok(response.value);
+  return parsePhotoResponse(response.value);
 }
 
 function apply(response: PhotoResponse): Result<void, PhotoClientError> {

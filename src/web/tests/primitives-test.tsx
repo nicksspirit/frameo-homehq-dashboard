@@ -2,11 +2,13 @@ import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { Button, FloatingDialog, Icon, PageHeader, SegmentedControl, ToastBanner } from '../js/components/primitives';
 import { frameApi } from '../js/frame-api';
+import { deletePhoto } from '../js/photo-client';
 
 function PrimitiveChecks() {
   const [view, setView] = useState<'today' | 'calendar'>('today');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [requestState, setRequestState] = useState('Not requested');
+  const [photoActionError, setPhotoActionError] = useState('Not requested');
 
   async function checkFrameRequest() {
     const result = await frameApi<{ status: string }>('/api/weather');
@@ -28,6 +30,10 @@ function PrimitiveChecks() {
       {(['default', 'primary', 'danger', 'ghost', 'link'] as const).map(variant => <Button variant={variant}>{variant}</Button>)}
     </div>
     <p data-testid="request-state">{requestState}</p>
+    <Button onClick={() => void deletePhoto('missing-photo').then(result => {
+      setPhotoActionError(result.ok ? 'deleted' : result.error.message);
+    })}>Delete missing photo</Button>
+    <p data-testid="photo-action-error">{photoActionError}</p>
     <ToastBanner message="Saved" />
     <FloatingDialog open={dialogOpen} title="Details" onClose={() => setDialogOpen(false)} size="small">
       <p>Dialog content</p>
