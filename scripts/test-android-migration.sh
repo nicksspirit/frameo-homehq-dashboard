@@ -5,17 +5,23 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID_HOME="${ANDROID_HOME:-${HOMEHQ_ANDROID_SDK:-/opt/homebrew/share/android-commandlinetools}}"
 BUILD_TOOLS="${BUILD_TOOLS:-$ANDROID_HOME/build-tools/36.1.0}"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+TEST_BASE_JAR="$ANDROID_HOME/platforms/android-34/optional/android.test.base.jar"
+TEST_RUNNER_JAR="$ANDROID_HOME/platforms/android-34/optional/android.test.runner.jar"
 KEYSTORE="${HOMEHQ_KEYSTORE:-$ROOT/.signing/homehq.keystore}"
+TEST_TIMEOUT_SECONDS="${HOMEHQ_MIGRATION_TIMEOUT_SECONDS:-60}"
 SERIAL="$(FRAMEO_ADB_SERIAL="${FRAMEO_ADB_SERIAL:-}" "$ROOT/scripts/adb-device.sh")"
 TEST_BUILD="$ROOT/src/android/build/migration-test"
 TEST_APK="$TEST_BUILD/homehq-migration-test.apk"
 TEST_PACKAGE="com.amoah.homehq.migrationtest"
-TEST_RUNNER="com.amoah.homehq.test.DatabaseMigrationTest"
+TEST_RUNNER="android.test.InstrumentationTestRunner"
+TEST_CLASS="com.amoah.homehq.test.DatabaseMigrationTest"
 
 cleanup() {
+  adb -s "$SERIAL" shell am force-stop "$TEST_PACKAGE" >/dev/null 2>&1 || true
   adb -s "$SERIAL" uninstall "$TEST_PACKAGE" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 rm -rf "$TEST_BUILD"
 mkdir -p "$TEST_BUILD/classes" "$TEST_BUILD/gen"
@@ -23,12 +29,12 @@ mkdir -p "$TEST_BUILD/classes" "$TEST_BUILD/gen"
   --manifest "$ROOT/tests/android/AndroidManifest.xml" --java "$TEST_BUILD/gen" \
   --min-sdk-version 23 --target-sdk-version 28 --version-code 1 --version-name 1.0 --debug-mode
 javac -nowarn -source 8 -target 8 \
-  -classpath "$ANDROID_JAR:$ROOT/src/android/build/classes" \
+  -classpath "$ANDROID_JAR:$TEST_BASE_JAR:$TEST_RUNNER_JAR:$ROOT/src/android/build/classes" \
   -d "$TEST_BUILD/classes" \
   "$ROOT/src/android/src/com/amoah/homehq/db/HomeHQDatabase.java" \
   "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoPolicy.java" \
   "$ROOT/tests/android/java/com/amoah/homehq/test/DatabaseMigrationTest.java"
-"$BUILD_TOOLS/d8" --min-api 23 --lib "$ANDROID_JAR" \
+"$BUILD_TOOLS/d8" --min-api 23 --lib "$ANDROID_JAR" --lib "$TEST_BASE_JAR" --lib "$TEST_RUNNER_JAR" \
   --output "$TEST_BUILD" \
   $(find "$TEST_BUILD/classes" -name '*.class')
 (cd "$TEST_BUILD" && zip -qj base.apk classes.dex)
@@ -36,14 +42,54 @@ javac -nowarn -source 8 -target 8 \
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android \
   --out "$TEST_APK" "$TEST_BUILD/aligned.apk"
 
-adb -s "$SERIAL" install -r "$TEST_APK"
-INSTRUMENTATION_OUTPUT="$(adb -s "$SERIAL" shell am instrument -w "$TEST_PACKAGE/$TEST_RUNNER")"
-printf '%s\n' "$INSTRUMENTATION_OUTPUT"
-if ! grep -Fq 'PASS: isolated Android database migration checks' <<<"$INSTRUMENTATION_OUTPUT"; then
-  printf '%s\n' 'Migration instrumentation did not report PASS.' >&2
+INSTALL_OUTPUT="$(adb -s "$SERIAL" install -r "$TEST_APK")"
+printf '%s\n' "$INSTALL_OUTPUT"
+if ! grep -Fxq 'Success' <<<"$INSTALL_OUTPUT"; then
+  printf '%s\n' 'Isolated migration test package did not install.' >&2
   exit 1
 fi
-if grep -Eq 'shortMsg=|FAIL:' <<<"$INSTRUMENTATION_OUTPUT"; then
+
+set +e
+INSTRUMENTATION_OUTPUT="$(TIMEOUT_SECONDS="$TEST_TIMEOUT_SECONDS" python3 - "$SERIAL" "$TEST_PACKAGE" "$TEST_RUNNER" "$TEST_CLASS" <<'PY'
+import os
+import subprocess
+import sys
+
+serial, package, runner, test_class = sys.argv[1:]
+timeout = float(os.environ["TIMEOUT_SECONDS"])
+command = [
+    "adb", "-s", serial, "shell", "am", "instrument", "-w",
+    "-e", "class", test_class, f"{package}/{runner}",
+]
+try:
+    result = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
+except subprocess.TimeoutExpired as error:
+    output = error.stdout or ""
+    if isinstance(output, bytes):
+        output = output.decode(errors="replace")
+    print(output, end="")
+    print(f"TIMEOUT: instrumentation exceeded {timeout:g} seconds", file=sys.stderr)
+    raise SystemExit(124)
+print(result.stdout, end="")
+print(result.stderr, end="", file=sys.stderr)
+raise SystemExit(result.returncode)
+PY
+)"
+INSTRUMENTATION_STATUS=$?
+set -e
+printf '%s\n' "$INSTRUMENTATION_OUTPUT"
+if [[ $INSTRUMENTATION_STATUS -ne 0 ]]; then
+  printf 'Migration instrumentation command failed with status %s.\n' "$INSTRUMENTATION_STATUS" >&2
+  adb -s "$SERIAL" logcat -d -v brief -t 300 \
+    | grep -E 'HomeHQMigrationTest|DatabaseMigrationTest|AndroidRuntime|SQLite' >&2 || true
+  exit "$INSTRUMENTATION_STATUS"
+fi
+if ! grep -Fxq 'OK (1 test)' <<<"$INSTRUMENTATION_OUTPUT"; then
+  printf '%s\n' 'Migration instrumentation did not report a passing test.' >&2
+  exit 1
+fi
+if grep -Eq 'shortMsg=|FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' <<<"$INSTRUMENTATION_OUTPUT"; then
   printf '%s\n' 'Migration instrumentation reported a failure.' >&2
   exit 1
 fi
+printf '%s\n' 'PASS: isolated Android database migration checks'

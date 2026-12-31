@@ -1,17 +1,15 @@
 package com.amoah.homehq.test;
 
-import android.app.Instrumentation;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.os.Bundle;
-import android.util.Log;
+import android.test.AndroidTestCase;
 
-import com.amoah.homehq.photos.PhotoPolicy;
 import com.amoah.homehq.db.HomeHQDatabase;
+import com.amoah.homehq.photos.PhotoPolicy;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -19,7 +17,7 @@ import java.io.FileOutputStream;
 import java.util.HashSet;
 import java.util.Set;
 
-public final class DatabaseMigrationTest extends Instrumentation {
+public final class DatabaseMigrationTest extends AndroidTestCase {
   private static final String V2_DATABASE = "homehq-migration-v2-test.db";
   private static final String FRESH_DATABASE = "homehq-migration-fresh-test.db";
   private static final String V2_PREFERENCES = "homehq-migration-v2-test";
@@ -27,58 +25,49 @@ public final class DatabaseMigrationTest extends Instrumentation {
   private static final String MIGRATED_ID =
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   private static final String INVALID_ID = "../invalid-photo-id";
+  private Context v2;
+  private Context fresh;
+  private File marker;
 
-  @Override public void onStart() {
-    Bundle result = new Bundle();
-    try {
-      Log.i("HomeHQMigrationTest", "runner started");
-      runMigrationChecks(getTargetContext(), getContext());
-      Log.i("HomeHQMigrationTest", "migration assertions passed");
-      result.putString("stream", "PASS: isolated Android database migration checks\n");
-      finish(0, result);
-    } catch (Throwable failure) {
-      result.putString("stream", "FAIL: " + failure + "\n");
-      finish(1, result);
-    }
+  @Override protected void setUp() throws Exception {
+    super.setUp();
+    Context context = getContext();
+    v2 = new IsolatedContext(context, V2_DATABASE, V2_PREFERENCES);
+    fresh = new IsolatedContext(context, FRESH_DATABASE, FRESH_PREFERENCES);
+    resetContext(v2, V2_DATABASE, V2_PREFERENCES);
+    resetContext(fresh, FRESH_DATABASE, FRESH_PREFERENCES);
+    marker = new File(context.getFilesDir(), "migration-test-preserved-photo.bin");
   }
 
-  private static void runMigrationChecks(Context context, Context testContext) throws Exception {
-    Context v2 = new IsolatedContext(context, V2_DATABASE, V2_PREFERENCES);
-    Context fresh = new IsolatedContext(context, FRESH_DATABASE, FRESH_PREFERENCES);
-    v2.deleteDatabase(V2_DATABASE);
-    fresh.deleteDatabase(FRESH_DATABASE);
-    clearPreferences(v2, V2_PREFERENCES);
-    clearPreferences(fresh, FRESH_PREFERENCES);
-    File marker = new File(testContext.getFilesDir(), "migration-test-preserved-photo.bin");
-    try {
-      seedV2Database(v2, marker);
-      SharedPreferences preferences = v2.getSharedPreferences(V2_PREFERENCES, Context.MODE_PRIVATE);
-      Set<String> ids = new HashSet<>();
-      ids.add(MIGRATED_ID);
-      ids.add(INVALID_ID);
-      require(preferences.edit().putStringSet("deleted_photo_ids", ids).commit(),
-          "legacy preferences seed must commit");
-
-      expectInterruptedUpgrade(v2, preferences);
-      retryUpgrade(v2, preferences, marker);
-      freshInstallImportsLegacyDeletion(fresh);
-    } finally {
-      v2.deleteDatabase(V2_DATABASE);
-      fresh.deleteDatabase(FRESH_DATABASE);
-      clearPreferences(v2, V2_PREFERENCES);
-      clearPreferences(fresh, FRESH_PREFERENCES);
-      marker.delete();
-    }
+  @Override protected void tearDown() throws Exception {
+    resetContext(v2, V2_DATABASE, V2_PREFERENCES);
+    resetContext(fresh, FRESH_DATABASE, FRESH_PREFERENCES);
+    if (marker != null) marker.delete();
+    super.tearDown();
   }
 
-  private static void seedV2Database(Context context, File marker) throws Exception {
-    File parent = marker.getParentFile();
+  public void testSeededV2UpgradeRollbackRetryAndFreshInstall() throws Exception {
+    seedV2Database(marker);
+    SharedPreferences preferences = preferences(v2, V2_PREFERENCES);
+    seedLegacyDeletionIds(preferences);
+    expectInterruptedUpgrade(preferences);
+    retryUpgrade(preferences);
+    freshInstallImportsLegacyDeletion();
+  }
+
+  private static void resetContext(Context context, String databaseName, String preferencesName) {
+    context.deleteDatabase(databaseName);
+    context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE).edit().clear().commit();
+  }
+
+  private void seedV2Database(File preservedPhoto) throws Exception {
+    File parent = preservedPhoto.getParentFile();
     if (!parent.isDirectory() && !parent.mkdirs()) throw new AssertionError("test file directory unavailable");
-    try (FileOutputStream output = new FileOutputStream(marker)) {
+    try (FileOutputStream output = new FileOutputStream(preservedPhoto)) {
       output.write(new byte[] {11, 22, 33, 44});
       output.getFD().sync();
     }
-    SQLiteDatabase db = context.openOrCreateDatabase(V2_DATABASE, Context.MODE_PRIVATE, null);
+    SQLiteDatabase db = v2.openOrCreateDatabase(V2_DATABASE, Context.MODE_PRIVATE, null);
     try {
       db.execSQL("CREATE TABLE photos (id TEXT PRIMARY KEY, filename TEXT NOT NULL, "
           + "file_uri TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, "
@@ -95,18 +84,21 @@ public final class DatabaseMigrationTest extends Instrumentation {
       ContentValues photo = new ContentValues();
       photo.put("id", MIGRATED_ID);
       photo.put("filename", "preserved.bin");
-      photo.put("file_uri", marker.getAbsolutePath());
+      photo.put("file_uri", preservedPhoto.getAbsolutePath());
       photo.put("mime_type", "application/octet-stream");
       photo.put("size_bytes", 4);
       photo.put("width", 1);
       photo.put("height", 1);
+      photo.put("captured_date", "2026-12-30");
       photo.put("imported_at", 101L);
       photo.put("favourite", 1);
       photo.put("location", "Kitchen");
       photo.put("caption", "Keep this photo");
-      require(db.insertOrThrow("photos", null, photo) > 0, "v2 photo seed failed");
-      db.execSQL("INSERT INTO weather_preferences VALUES (1, 'celsius', 201, 202, 'weather_unavailable', 'saved', 203)");
-      db.execSQL("INSERT INTO frame_location VALUES (1, 'manual', 'Seattle', 47.6, -122.3, 'America/Los_Angeles', 204)");
+      assertTrue("v2 photo seed failed", db.insertOrThrow("photos", null, photo) > 0);
+      db.execSQL("INSERT INTO weather_preferences VALUES (1, 'celsius', 201, 202, "
+          + "'weather_unavailable', 'saved', 203)");
+      db.execSQL("INSERT INTO frame_location VALUES (1, 'manual', 'Seattle', 47.6, -122.3, "
+          + "'America/Los_Angeles', 204)");
       db.execSQL("CREATE TABLE photo_deletions (wrong_column TEXT)");
       db.setVersion(2);
     } finally {
@@ -114,8 +106,16 @@ public final class DatabaseMigrationTest extends Instrumentation {
     }
   }
 
-  private static void expectInterruptedUpgrade(Context context, SharedPreferences preferences) {
-    HomeHQDatabase database = new HomeHQDatabase(context);
+  private static void seedLegacyDeletionIds(SharedPreferences preferences) {
+    Set<String> ids = new HashSet<>();
+    ids.add(MIGRATED_ID);
+    ids.add(INVALID_ID);
+    assertTrue("legacy preferences seed must commit",
+        preferences.edit().putStringSet("deleted_photo_ids", ids).commit());
+  }
+
+  private void expectInterruptedUpgrade(SharedPreferences preferences) {
+    HomeHQDatabase database = new HomeHQDatabase(v2);
     boolean interrupted = false;
     try {
       database.getWritableDatabase();
@@ -124,79 +124,121 @@ public final class DatabaseMigrationTest extends Instrumentation {
     } finally {
       database.close();
     }
-    require(interrupted, "broken deletion table must interrupt migration");
-    SQLiteDatabase rolledBack = context.openOrCreateDatabase(V2_DATABASE, Context.MODE_PRIVATE, null);
+    assertTrue("broken deletion table must interrupt migration", interrupted);
+    SQLiteDatabase rolledBack = v2.openOrCreateDatabase(V2_DATABASE, Context.MODE_PRIVATE, null);
     try {
-      require(rolledBack.getVersion() == 2, "failed migration must roll back database version");
+      assertEquals("failed migration must roll back database version", 2, rolledBack.getVersion());
+      assertPreservedRows(rolledBack, marker);
     } finally {
       rolledBack.close();
     }
-    require(preferences.contains("deleted_photo_ids"), "failed migration must retain legacy preferences");
+    assertTrue("failed migration must retain legacy preferences",
+        preferences.contains("deleted_photo_ids"));
   }
 
-  private static void retryUpgrade(Context context, SharedPreferences preferences, File marker) {
-    SQLiteDatabase repair = context.openOrCreateDatabase(V2_DATABASE, Context.MODE_PRIVATE, null);
+  private void retryUpgrade(SharedPreferences preferences) {
+    SQLiteDatabase repair = v2.openOrCreateDatabase(V2_DATABASE, Context.MODE_PRIVATE, null);
     repair.execSQL("DROP TABLE photo_deletions");
     repair.close();
-    HomeHQDatabase database = new HomeHQDatabase(context);
+
+    HomeHQDatabase database = new HomeHQDatabase(v2);
     SQLiteDatabase upgraded = database.getWritableDatabase();
     try {
-      require(upgraded.getVersion() == HomeHQDatabase.VERSION, "retry must finish schema version 3");
-      require(hasDeletion(upgraded, MIGRATED_ID), "valid legacy deletion must migrate");
-      require(!hasDeletion(upgraded, INVALID_ID), "invalid legacy deletion must be ignored");
-      require(!PhotoPolicy.shouldImport(hasDeletion(upgraded, MIGRATED_ID)),
-          "reseed must not import a deleted photo");
-      require(photoCount(upgraded, MIGRATED_ID) == 1, "existing photo row must be preserved");
-      require(favourite(upgraded, MIGRATED_ID), "photo favourite must be preserved");
-      require("celsius".equals(scalarText(upgraded,
-          "SELECT temperature_unit FROM weather_preferences WHERE id=1")),
-          "weather temperature unit must be preserved");
-      require(scalarLong(upgraded,
-          "SELECT last_success_at FROM weather_preferences WHERE id=1") == 201,
-          "weather snapshot metadata must be preserved");
-      require(scalarLong(upgraded,
-          "SELECT last_attempt_at FROM weather_preferences WHERE id=1") == 202,
-          "weather attempt metadata must be preserved");
-      require("weather_unavailable".equals(scalarText(upgraded,
-          "SELECT failure_category FROM weather_preferences WHERE id=1")),
-          "weather failure category must be preserved");
-      require("saved".equals(scalarText(upgraded,
-          "SELECT failure_detail FROM weather_preferences WHERE id=1")),
-          "weather failure detail must be preserved");
-      require("Seattle".equals(scalarText(upgraded,
-          "SELECT label FROM frame_location WHERE id=1")), "frame location must be preserved");
-      require(marker.isFile() && marker.length() == 4, "photo file must be preserved");
-      try (FileInputStream input = new FileInputStream(marker)) {
-        require(input.read() == 11 && input.read() == 22 && input.read() == 33
-            && input.read() == 44, "photo file contents must be preserved");
-      } catch (Exception failure) {
-        throw new AssertionError("photo file must remain readable", failure);
-      }
-      require(marker.getAbsolutePath().equals(scalarText(upgraded,
-          "SELECT file_uri FROM photos WHERE id='" + MIGRATED_ID + "'")),
-          "photo file reference must be preserved");
+      assertEquals("retry must finish schema version 3", HomeHQDatabase.VERSION, upgraded.getVersion());
+      assertTrue("valid legacy deletion must migrate", hasDeletion(upgraded, MIGRATED_ID));
+      assertFalse("invalid legacy deletion must be ignored", hasDeletion(upgraded, INVALID_ID));
+      assertFalse("reseed must not import a deleted photo",
+          PhotoPolicy.shouldImport(hasDeletion(upgraded, MIGRATED_ID)));
+      assertEquals("existing photo row must be preserved", 1, photoCount(upgraded, MIGRATED_ID));
+      assertTrue("photo favourite must be preserved", favourite(upgraded, MIGRATED_ID));
+      assertPreservedRows(upgraded, marker);
       database.clearMigratedDeletionPreferences();
     } finally {
       database.close();
     }
-    require(!preferences.contains("deleted_photo_ids"), "successful migration cleanup must clear legacy preferences");
+    assertFalse("successful migration cleanup must clear legacy preferences",
+        preferences.contains("deleted_photo_ids"));
+
+    HomeHQDatabase reopenedDatabase = new HomeHQDatabase(v2);
+    SQLiteDatabase reopened = reopenedDatabase.getWritableDatabase();
+    try {
+      assertTrue("deletion must survive database restart", hasDeletion(reopened, MIGRATED_ID));
+      assertPreservedRows(reopened, marker);
+    } finally {
+      reopenedDatabase.close();
+    }
   }
 
-  private static void freshInstallImportsLegacyDeletion(Context context) {
-    SharedPreferences preferences = context.getSharedPreferences(FRESH_PREFERENCES, Context.MODE_PRIVATE);
-    Set<String> ids = new HashSet<>();
-    ids.add(MIGRATED_ID);
-    ids.add(INVALID_ID);
-    require(preferences.edit().putStringSet("deleted_photo_ids", ids).commit(),
-        "fresh legacy preferences seed must commit");
-    HomeHQDatabase database = new HomeHQDatabase(context);
+  private void freshInstallImportsLegacyDeletion() {
+    SharedPreferences preferences = preferences(fresh, FRESH_PREFERENCES);
+    seedLegacyDeletionIds(preferences);
+    HomeHQDatabase database = new HomeHQDatabase(fresh);
     SQLiteDatabase created = database.getWritableDatabase();
     try {
-      require(created.getVersion() == HomeHQDatabase.VERSION, "fresh install must create current schema");
-      require(hasDeletion(created, MIGRATED_ID), "fresh install must retain legacy deletion");
-      require(!hasDeletion(created, INVALID_ID), "fresh install must ignore invalid deletion");
+      assertEquals("fresh install must create current schema",
+          HomeHQDatabase.VERSION, created.getVersion());
+      assertTrue("fresh install must retain legacy deletion", hasDeletion(created, MIGRATED_ID));
+      assertFalse("fresh install must ignore invalid deletion", hasDeletion(created, INVALID_ID));
     } finally {
       database.close();
+    }
+  }
+
+  private static void assertPreservedRows(SQLiteDatabase db, File photoFile) {
+    try {
+      assertEquals("photo filename must be preserved",
+          "preserved.bin", scalarText(db, "SELECT filename FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo MIME type must be preserved",
+          "application/octet-stream", scalarText(db, "SELECT mime_type FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo size must be preserved",
+          4L, scalarLong(db, "SELECT size_bytes FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo width must be preserved",
+          1L, scalarLong(db, "SELECT width FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo height must be preserved",
+          1L, scalarLong(db, "SELECT height FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo captured date must be preserved",
+          "2026-12-30", scalarText(db, "SELECT captured_date FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo import time must be preserved",
+          101L, scalarLong(db, "SELECT imported_at FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo location must be preserved",
+          "Kitchen", scalarText(db, "SELECT location FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertEquals("photo caption must be preserved",
+          "Keep this photo", scalarText(db, "SELECT caption FROM photos WHERE id='" + MIGRATED_ID + "'"));
+      assertTrue("photo favourite must be preserved", favourite(db, MIGRATED_ID));
+      assertEquals("weather Temperature Unit must be preserved",
+          "celsius", scalarText(db, "SELECT temperature_unit FROM weather_preferences WHERE id=1"));
+      assertEquals("weather success time must be preserved",
+          201L, scalarLong(db, "SELECT last_success_at FROM weather_preferences WHERE id=1"));
+      assertEquals("weather attempt time must be preserved",
+          202L, scalarLong(db, "SELECT last_attempt_at FROM weather_preferences WHERE id=1"));
+      assertEquals("weather failure category must be preserved",
+          "weather_unavailable", scalarText(db, "SELECT failure_category FROM weather_preferences WHERE id=1"));
+      assertEquals("weather failure detail must be preserved",
+          "saved", scalarText(db, "SELECT failure_detail FROM weather_preferences WHERE id=1"));
+      assertEquals("weather failure time must be preserved",
+          203L, scalarLong(db, "SELECT failure_at FROM weather_preferences WHERE id=1"));
+      assertEquals("Frame Location source must be preserved",
+          "manual", scalarText(db, "SELECT source FROM frame_location WHERE id=1"));
+      assertEquals("Frame Location label must be preserved",
+          "Seattle", scalarText(db, "SELECT label FROM frame_location WHERE id=1"));
+      assertEquals("Frame Location latitude must be preserved",
+          47.6, scalarDouble(db, "SELECT latitude FROM frame_location WHERE id=1"), 0.000001);
+      assertEquals("Frame Location longitude must be preserved",
+          -122.3, scalarDouble(db, "SELECT longitude FROM frame_location WHERE id=1"), 0.000001);
+      assertEquals("Frame Location timezone must be preserved",
+          "America/Los_Angeles", scalarText(db, "SELECT timezone FROM frame_location WHERE id=1"));
+      assertEquals("Frame Location update time must be preserved",
+          204L, scalarLong(db, "SELECT updated_at FROM frame_location WHERE id=1"));
+    } finally {
+      assertTrue("photo file must be preserved", photoFile.isFile() && photoFile.length() == 4);
+      try (FileInputStream input = new FileInputStream(photoFile)) {
+        assertEquals("photo file byte 1 must be preserved", 11, input.read());
+        assertEquals("photo file byte 2 must be preserved", 22, input.read());
+        assertEquals("photo file byte 3 must be preserved", 33, input.read());
+        assertEquals("photo file byte 4 must be preserved", 44, input.read());
+      } catch (Exception failure) {
+        throw new AssertionError("photo file must remain readable", failure);
+      }
     }
   }
 
@@ -233,12 +275,14 @@ public final class DatabaseMigrationTest extends Instrumentation {
     }
   }
 
-  private static void clearPreferences(Context context, String name) {
-    context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit();
+  private static double scalarDouble(SQLiteDatabase db, String sql) {
+    try (Cursor row = db.rawQuery(sql, null)) {
+      return row.moveToFirst() ? row.getDouble(0) : Double.NaN;
+    }
   }
 
-  private static void require(boolean condition, String message) {
-    if (!condition) throw new AssertionError(message);
+  private static SharedPreferences preferences(Context context, String name) {
+    return context.getSharedPreferences(name, Context.MODE_PRIVATE);
   }
 
   private static final class IsolatedContext extends ContextWrapper {
@@ -255,7 +299,7 @@ public final class DatabaseMigrationTest extends Instrumentation {
       return this;
     }
 
-    @Override public java.io.File getDatabasePath(String name) {
+    @Override public File getDatabasePath(String name) {
       return super.getDatabasePath("homehq.db".equals(name) ? databaseName : name);
     }
 
