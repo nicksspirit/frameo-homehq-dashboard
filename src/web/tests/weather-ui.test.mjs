@@ -1676,6 +1676,36 @@ test('weather poll requested during a unit save runs after the save', async () =
   });
 });
 
+test('unit save publishes before a poll queued with no older read', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('68°F')");
+    await browser.clickText('Settings', 'nav');
+
+    fixture.holdUnitResponse(true);
+    await browser.clickText('Celsius', '#view-settings');
+    await waitForFixtureCall(fixture, call => call.method === 'POST' && call.path === '/api/weather/unit');
+
+    fixture.holdWeatherReads(true);
+    const readsBeforePoll = fixture.calls.filter(call => call.method === 'GET' && call.path === '/api/weather').length;
+    await browser.evaluate("window.dispatchEvent(new Event('homehq-weather-changed'))");
+    await browser.evaluate('new Promise(resolve => setTimeout(resolve, 50))');
+    assert.equal(fixture.calls.filter(call => call.method === 'GET' && call.path === '/api/weather').length, readsBeforePoll);
+
+    fixture.releaseUnitResponse();
+    await browser.waitFor("document.querySelector('#view-settings [role=status]')?.textContent.includes('Celsius selected.')");
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('20°')");
+
+    fixture.releaseWeatherReads();
+    await waitForFixtureCondition(() => fixture.weatherReadsCompleted === 1);
+    await browser.evaluate('new Promise(resolve => setTimeout(resolve, 40))');
+    const noticeboard = await browser.evaluate("document.querySelector('#view-home').textContent");
+    assert.match(noticeboard, /20°/);
+    assert.doesNotMatch(noticeboard, /68°F/);
+  });
+});
+
 test('failed Temperature Unit save rolls the selected control back', async () => {
   const fixture = await startFixture();
   fixture.setUnitFailure(true);
