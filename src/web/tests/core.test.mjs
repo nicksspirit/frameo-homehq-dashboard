@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceIdle } from '../js/core/idle.ts';
-import { initialShellState, transitionShell } from '../js/core/shell-state.ts';
+import { initialShellState, isPageView, transitionShell } from '../js/core/shell-state.ts';
 import { frameApi } from '../js/frame-api.ts';
 import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
 import { installNativeNavigation } from '../js/native-navigation.ts';
@@ -312,6 +312,9 @@ test('native navigation exposes every mounted page through the typed interface',
     assert.equal(selected, 'settings');
     assert.deepEqual(window.homeHQNavigation.navigate('calendar'), { ok: true });
     assert.equal(selected, 'calendar');
+    assert.deepEqual(window.homeHQNavigation.navigate('unexpected'), { ok: false, error: 'page-not-ready' });
+    assert.equal(isPageView('home'), true);
+    assert.equal(isPageView('unexpected'), false);
     dispose();
     assert.equal(window.homeHQNavigation, undefined);
   } finally {

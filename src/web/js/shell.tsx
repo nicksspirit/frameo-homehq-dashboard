@@ -82,7 +82,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
   }, [state.displayMode]);
 
   return <div class={styles.stage} data-mode={state.displayMode} data-page-view={state.pageView} data-calendar-v1 id="stage">
-    <a class={styles.skipLink} href="#view-home" inert={screensaverActive} aria-hidden={screensaverActive}>Skip to content</a>
+    <a class={styles.skipLink} href="#page-host" inert={screensaverActive} aria-hidden={screensaverActive}>Skip to content</a>
     <nav class={styles.rail} id="rail" aria-label="Sections" inert={screensaverActive} aria-hidden={screensaverActive}>
       {pages.filter(page => page.id !== 'settings').map(page => <button
         type="button" class={`${styles.railItem}${state.pageView === page.id ? ` ${styles.railItemActive}` : ''}`}
@@ -119,7 +119,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
       </button>
     </nav>
 
-    <main class={styles.views} id="page-host" inert={screensaverActive} aria-hidden={screensaverActive}>
+    <main class={styles.views} id="page-host" tabIndex={-1} inert={screensaverActive} aria-hidden={screensaverActive}>
       {(['home', 'settings', 'calendar', 'tasks', 'shopping', 'photos'] as const).map(page =>
         <section class={`${styles.page}${page === 'photos' ? ` ${styles.pageBleed}` : ''}${state.pageView === page ? ` ${styles.pageActive}` : ''}`}
           id={`view-${page}`} data-view={page} aria-label={pages.find(item => item.id === page)?.label}

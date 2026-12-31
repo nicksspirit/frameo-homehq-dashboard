@@ -1,6 +1,10 @@
 export type PageView = 'home' | 'calendar' | 'tasks' | 'shopping' | 'photos' | 'settings';
 export type DisplayMode = 'day' | 'ambient' | 'night' | 'nightdash';
 
+export function isPageView(value: string): value is PageView {
+  return ['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(value);
+}
+
 export type FloatingView =
   | { kind: 'none' }
   | { kind: 'weather-details' }

@@ -2,7 +2,7 @@ import { scheduledMode, screensaverDelay } from './display-settings';
 import { startIdleClock, type IdleScheduler } from './core/idle';
 import { mountDashboardShell, dispatchShell, currentShellState, updateShellClock } from './shell';
 import type { Dashboard } from './calendar-types';
-import type { DisplayMode, PageView } from './core/shell-state';
+import { isPageView, type DisplayMode, type PageView } from './core/shell-state';
 
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -68,7 +68,8 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
   const root = document.querySelector('#app-root');
   if (!root) throw new Error('Required dashboard element is missing: #app-root');
   mountDashboardShell(app, root);
-  app.go(location.hash.slice(1) as PageView || 'home');
+  const initialPage = location.hash.slice(1);
+  app.go(isPageView(initialPage) ? initialPage : 'home');
   let lastMinute = -1;
   let lastScheduled = scheduledMode(app.now());
   function tick(now: Date) {
@@ -101,7 +102,10 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
   };
   fit();
   window.addEventListener('resize', fit);
-  window.addEventListener('hashchange', () => app.go(location.hash.slice(1) as PageView));
+  window.addEventListener('hashchange', () => {
+    const requested = location.hash.slice(1);
+    app.go(isPageView(requested) ? requested : 'home');
+  });
   document.addEventListener('pointerdown', app.resetIdle, true);
   tick(app.now());
   startIdleClock(tick, app.now, idleScheduler);

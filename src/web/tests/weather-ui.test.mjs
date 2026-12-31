@@ -632,6 +632,22 @@ test('native navigation routes through the typed interface and survives reload',
   }
 });
 
+test('invalid page hashes fall back to Today and the skip link targets the visible page host', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.open(ORIGIN + '/#not-a-page');
+    await browser.waitFor("document.querySelector('#stage').dataset.pageView === 'home'");
+    assert.equal(await browser.evaluate('location.hash'), '#home');
+    const skipTarget = await browser.evaluate(`(() => {
+      const skip = document.querySelector('.skip-link, a[href="#page-host"]');
+      skip.click();
+      return { href: skip.getAttribute('href'), targetHidden: document.querySelector('#page-host').hidden };
+    })()`);
+    assert.deepEqual(skipTarget, { href: '#page-host', targetHidden: false });
+    assert.deepEqual(await browser.evaluate("window.homeHQNavigation.navigate('unknown-page')"), { ok: false, error: 'page-not-ready' });
+  });
+});
+
 test('rail navigation retains page state and the FloatingView host uses one dialog', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
