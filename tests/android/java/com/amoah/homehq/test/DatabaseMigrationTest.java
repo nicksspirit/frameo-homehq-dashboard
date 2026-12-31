@@ -10,12 +10,14 @@ import android.test.AndroidTestCase;
 
 import com.amoah.homehq.db.HomeHQDatabase;
 import com.amoah.homehq.photos.PhotoPolicy;
+import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -60,6 +62,43 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     freshInstallImportsLegacyDeletion();
   }
 
+  public void testPhotoDeleteWinsOverDelayedProvisioning() throws Exception {
+    Context context = getContext();
+    context.deleteDatabase("homehq.db");
+    PhotoRepository repository = new PhotoRepository(context);
+    Thread importWorker = null;
+    try {
+      repository.start();
+      awaitPhotoIdle(repository);
+      SQLiteDatabase db = context.openOrCreateDatabase("homehq.db", Context.MODE_PRIVATE, null);
+      try {
+        ContentValues photo = photoValues(MIGRATED_ID);
+        db.insertOrThrow("photos", null, photo);
+      } finally {
+        db.close();
+      }
+
+      synchronized (repository) {
+        importWorker = startImport(repository, context, MIGRATED_ID);
+        awaitBlockedImport();
+        repository.delete(MIGRATED_ID);
+      }
+
+      importWorker.join(5000);
+      assertFalse("provision worker must stop after delete", importWorker.isAlive());
+      SQLiteDatabase verify = context.openOrCreateDatabase("homehq.db", Context.MODE_PRIVATE, null);
+      try {
+        assertEquals("delete must remove the photo row", 0, photoCount(verify, MIGRATED_ID));
+        assertTrue("delete must keep the deletion tombstone", hasDeletion(verify, MIGRATED_ID));
+      } finally {
+        verify.close();
+      }
+    } finally {
+      repository.close();
+      context.deleteDatabase("homehq.db");
+    }
+  }
+
   public void testManualLocationSelectionCannotPersistAfterShutdown() throws Exception {
     Context context = getContext();
     context.deleteDatabase("homehq.db");
@@ -100,6 +139,62 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       repository.close();
       context.deleteDatabase("homehq.db");
     }
+  }
+
+  private static void awaitPhotoIdle(PhotoRepository repository) throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+    while (repository.read("token").getBoolean("loading")
+        && android.os.SystemClock.elapsedRealtime() < deadline) {
+      Thread.yield();
+    }
+    if (repository.read("token").getBoolean("loading")) throw new AssertionError("photo seed did not finish");
+  }
+
+  private static Thread startImport(PhotoRepository repository, Context context, String id)
+      throws Exception {
+    Method importPhoto = PhotoRepository.class.getDeclaredMethod(
+        "importPhoto", SQLiteDatabase.class, String.class, String.class);
+    importPhoto.setAccessible(true);
+    SQLiteDatabase db = new HomeHQDatabase(context).getWritableDatabase();
+    Thread worker = new Thread(() -> {
+      try {
+        importPhoto.invoke(repository, db, id, "delayed.jpg");
+      } catch (Exception failure) {
+        throw new AssertionError("delayed import failed", failure);
+      } finally {
+        db.close();
+      }
+    }, "photo-import-test");
+    worker.start();
+    return worker;
+  }
+
+  private static void awaitBlockedImport() throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+      for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+        if (entry.getKey().getState() != Thread.State.BLOCKED) continue;
+        for (StackTraceElement frame : entry.getValue()) {
+          if (frame.getClassName().equals(PhotoRepository.class.getName())
+              && frame.getMethodName().equals("importPhoto")) return;
+        }
+      }
+      Thread.yield();
+    }
+    throw new AssertionError("provision worker did not reach the publish gate");
+  }
+
+  private static ContentValues photoValues(String id) {
+    ContentValues photo = new ContentValues();
+    photo.put("id", id);
+    photo.put("filename", "seeded.jpg");
+    photo.put("file_uri", "/tmp/seeded.jpg");
+    photo.put("mime_type", "image/jpeg");
+    photo.put("size_bytes", 1);
+    photo.put("width", 1);
+    photo.put("height", 1);
+    photo.put("imported_at", 101L);
+    return photo;
   }
 
   private static void awaitNotChecking(WeatherRepository repository, String operation)

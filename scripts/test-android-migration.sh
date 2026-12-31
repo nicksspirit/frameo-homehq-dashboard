@@ -50,6 +50,7 @@ javac -nowarn --release 17 \
   -d "$TEST_BUILD/classes" \
   "$ROOT/src/android/src/com/amoah/homehq/db/HomeHQDatabase.java" \
   "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoRepository.java" \
   "$ROOT/src/android/src/com/amoah/homehq/core/Result.java" \
   "$ROOT/src/android/src/com/amoah/homehq/core/Strings.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherLocationPolicy.java" \
@@ -58,6 +59,7 @@ javac -nowarn --release 17 \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherForecastPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/LocationRepository.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherRepository.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/calendar/CalendarSource.java" \
   "$ROOT/tests/android/java/com/amoah/homehq/test/DatabaseMigrationTest.java"
 "$BUILD_TOOLS/d8" --min-api 23 --lib "$ANDROID_JAR" --lib "$TEST_BASE_JAR" --lib "$TEST_RUNNER_JAR" \
   --output "$TEST_BUILD" \
@@ -109,7 +111,7 @@ if [[ $INSTRUMENTATION_STATUS -ne 0 ]]; then
     | grep -E 'HomeHQMigrationTest|DatabaseMigrationTest|AndroidRuntime|SQLite' >&2 || true
   exit "$INSTRUMENTATION_STATUS"
 fi
-if ! grep -Fxq 'OK (2 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
+if ! grep -Fxq 'OK (3 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
   printf '%s\n' 'Migration instrumentation did not report a passing test.' >&2
   exit 1
 fi

@@ -81,7 +81,7 @@ public final class PhotoRepository implements AutoCloseable {
     }
   }
 
-  private void importPhoto(SQLiteDatabase db, String id, String name) throws IOException {
+  private synchronized void importPhoto(SQLiteDatabase db, String id, String name) throws IOException {
     if (!PhotoPolicy.isValidId(id)) throw new IOException("Invalid photo ID");
     if (!PhotoPolicy.shouldImport(isDeleted(db, id))) return;
     File original = file(id, "original");
@@ -126,23 +126,31 @@ public final class PhotoRepository implements AutoCloseable {
       }
       writePreview(staged, display, bounds, orientation, 1600);
       writePreview(staged, thumbnail, bounds, orientation, 320);
-      if (!staged.renameTo(original)) throw new IOException("Could not save original");
 
       ContentValues values = new ContentValues();
       values.put("id", id);
       values.put("filename", name);
       values.put("file_uri", android.net.Uri.fromFile(original).toString());
       values.put("mime_type", bounds.outMimeType);
-      values.put("size_bytes", original.length());
+      values.put("size_bytes", staged.length());
       boolean rotated = orientation >= 5 && orientation <= 8;
       values.put("width", rotated ? bounds.outHeight : bounds.outWidth);
       values.put("height", rotated ? bounds.outWidth : bounds.outHeight);
       values.put("captured_date", captured);
       values.put("imported_at", System.currentTimeMillis());
-      if (exists(db, id)) {
-        values.remove("imported_at");
-        db.update("photos", values, "id=?", new String[]{id});
-      } else db.insertOrThrow("photos", null, values);
+      db.beginTransaction();
+      try {
+        if (!staged.renameTo(original)) throw new IOException("Could not save original");
+        if (exists(db, id)) {
+          values.remove("imported_at");
+          db.update("photos", values, "id=?", new String[]{id});
+        } else {
+          db.insertOrThrow("photos", null, values);
+        }
+        db.setTransactionSuccessful();
+      } finally {
+        db.endTransaction();
+      }
     } finally {
       staged.delete();
     }
