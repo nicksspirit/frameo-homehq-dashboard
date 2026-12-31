@@ -1523,6 +1523,7 @@ test('Manage Frameo dispatches each native action once through the settings endp
     for (const [label, action] of actions) {
       await browser.clickText(label, '#view-settings');
       await waitForFixtureCall(fixture, call => call.path === '/api/settings/action' && call.search === `?action=${action}`);
+      await browser.waitFor(`![...document.querySelectorAll('#view-settings button')].find(button => button.textContent.includes(${JSON.stringify(label)}))?.disabled`);
     }
     const requests = fixture.calls.filter(call => call.path === '/api/settings/action');
     assert.deepEqual(requests.map(call => new URLSearchParams(call.search).get('action')),
