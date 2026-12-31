@@ -9,6 +9,7 @@ import com.amoah.homehq.clock.ClockRepository;
 import com.amoah.homehq.core.DashboardUrlPolicy;
 import com.amoah.homehq.core.NavigationPolicy;
 import com.amoah.homehq.core.PortalPolicy;
+import com.amoah.homehq.core.WebViewPolicy;
 import com.amoah.homehq.http.DashboardServer;
 
 import android.app.Activity;
@@ -233,12 +234,14 @@ public class MainActivity extends Activity {
       @Override
       public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
         String action = request.getUrl().toString();
-        if (!"homehq://calendar-source".equals(action) && !"homehq://settings".equals(action)) return false;
-        if (request.isForMainFrame() && request.hasGesture() && bundledUrl(view.getUrl())) {
-          if ("homehq://calendar-source".equals(action)) openCalendarSource();
-          else showControls.run();
+        WebViewPolicy.Navigation navigation = WebViewPolicy.classifyNavigation(action,
+            request.isForMainFrame(), request.hasGesture(), bundledUrl(view.getUrl()));
+        if (navigation == WebViewPolicy.Navigation.OPEN_CALENDAR_SOURCE) {
+          openCalendarSource();
+        } else if (navigation == WebViewPolicy.Navigation.OPEN_CONTROLS) {
+          showControls.run();
         }
-        return true;
+        return navigation != WebViewPolicy.Navigation.PASS_THROUGH;
       }
 
       @Override
@@ -257,7 +260,7 @@ public class MainActivity extends Activity {
       @Override
       public void onPageFinished(WebView view, String url) {
         shareCalendarSession(view, url);
-        if (!pageFailed && !retryPending) {
+        if (WebViewPolicy.shouldHideOffline(pageFailed, retryPending)) {
           offline.setVisibility(View.GONE);
           handler.removeCallbacks(stall);
         }
@@ -287,7 +290,7 @@ public class MainActivity extends Activity {
         // A hosting proxy answers with its own error page while the app restarts or deploys
         // ("upstream connect error ... 503"). That page has no reload code of its own, so the dashboard
         // would show it until someone reloads by hand. Treat a 5xx on the page itself as a failed load.
-        if (!req.isForMainFrame() || res.getStatusCode() < 500 || res.getStatusCode() >= 600) return;
+        if (!WebViewPolicy.isMainFrameServerFailure(req.isForMainFrame(), res.getStatusCode())) return;
         Log.w(TAG, "Page answered HTTP " + res.getStatusCode() + ", retrying in " + RETRY_MS + " ms");
         pageFailed = true;
         showOffline();
@@ -306,7 +309,7 @@ public class MainActivity extends Activity {
         h.cancel();
         // Images and scripts report certificate errors here too. Android 6 doesn't trust every
         // CA, so one such image must not cover a working page; only the page itself counts.
-        if (mainUrl != null && !mainUrl.equals(error.getUrl())) {
+        if (WebViewPolicy.isSubresourceCertificateFailure(mainUrl, error.getUrl())) {
           Log.w(TAG, "Certificate error " + error.getPrimaryError() + " on a subresource; blocked");
           return;
         }

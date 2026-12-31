@@ -8,6 +8,7 @@ public final class AppPolicyTest {
     filtersOnlyTheHomeHQNavigationService();
     classifiesCaptivePortalResponses();
     returnsToDashboardWhenPortalBecomesOnline();
+    classifiesWebViewNavigationAndFailures();
   }
 
   private static void acceptsOnlyWebSchemes() {
@@ -48,6 +49,19 @@ public final class AppPolicyTest {
         PortalPolicy.Probe.ONLINE, 1000, 10_000);
 
     equal(PortalPolicy.Action.RETURN_TO_DASHBOARD, plan.action);
+  }
+
+  private static void classifiesWebViewNavigationAndFailures() {
+    equal(WebViewPolicy.Navigation.OPEN_CALENDAR_SOURCE, WebViewPolicy.classifyNavigation(
+        "homehq://calendar-source", true, true, true));
+    equal(WebViewPolicy.Navigation.BLOCK, WebViewPolicy.classifyNavigation(
+        "homehq://settings", true, false, true));
+    equal(WebViewPolicy.Navigation.PASS_THROUGH, WebViewPolicy.classifyNavigation(
+        "https://example.test", true, true, true));
+    equal(true, WebViewPolicy.isMainFrameServerFailure(true, 503));
+    equal(false, WebViewPolicy.isMainFrameServerFailure(false, 503));
+    equal(true, WebViewPolicy.shouldHideOffline(false, false));
+    equal(false, WebViewPolicy.shouldHideOffline(true, false));
   }
 
   private static void equal(Object expected, Object actual) {

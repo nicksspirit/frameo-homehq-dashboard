@@ -18,6 +18,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/DashboardUrlPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/NavigationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/PortalPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/core/WebViewPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/settings/SettingsPolicy.java",
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
                 pathlib.Path(__file__).with_name("SettingsPolicyTest.java"),
