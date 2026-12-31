@@ -98,6 +98,20 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"actionError": "Photo not found."})
 
+    def test_favourite_json_serialization_failure_remains_an_empty_bad_request(self):
+        status, _, body = self.server.request(
+            "POST", "/api/photos/favourite?id=json-failure&value=1", self.server.api_headers())
+
+        self.assertEqual(status, 400)
+        self.assertEqual(body, b"")
+
+    def test_delete_json_serialization_failure_remains_an_empty_bad_request(self):
+        status, _, body = self.server.request(
+            "POST", "/api/photos/delete?id=json-failure", self.server.api_headers())
+
+        self.assertEqual(status, 400)
+        self.assertEqual(body, b"")
+
     def test_settings_action_error_remains_inside_json_response(self):
         status, _, body = self.server.request(
             "POST", "/api/settings/action", self.server.api_headers())

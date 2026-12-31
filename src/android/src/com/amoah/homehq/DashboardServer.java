@@ -30,8 +30,8 @@ final class DashboardServer implements AutoCloseable {
   static final String ORIGIN = "http://" + HOST;
 
   interface Assets { InputStream open(String name) throws IOException; }
-  interface CalendarActions { String read(Map<String, String> query) throws IOException; void refresh(boolean manual) throws IOException; String state() throws IOException; }
-  interface PhotoActions { String read(String imageToken) throws IOException; void favourite(String id, boolean value) throws IOException; void delete(String id) throws IOException; File image(String id, String filename); }
+  interface CalendarActions { String read(Map<String, String> query) throws org.json.JSONException, IOException; void refresh(boolean manual) throws IOException; String state() throws org.json.JSONException, IOException; }
+  interface PhotoActions { String read(String imageToken) throws org.json.JSONException, IOException; void favourite(String id, boolean value) throws IOException; void delete(String id) throws IOException; File image(String id, String filename); }
   private final Assets assets;
   private final CalendarActions calendar;
   private final PhotoActions photos;
@@ -265,7 +265,7 @@ final class DashboardServer implements AutoCloseable {
     if (lower.endsWith(".webp")) return "image/webp";
     if (lower.endsWith(".gif")) return "image/gif";
     if (lower.endsWith(".woff2")) return "font/woff2";
-    if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
+    if (lower.endsWith(".txt")) return "text/plain";
     return "application/octet-stream";
   }
 

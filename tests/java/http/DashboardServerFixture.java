@@ -13,6 +13,7 @@ public final class DashboardServerFixture {
   private static final String IMAGE = "host-image-token";
 
   public static void main(String[] arguments) throws Exception {
+    final boolean[] failPhotoSerialization = {false};
     File image = File.createTempFile("homehq-http-photo-", ".jpg");
     try (FileOutputStream output = new FileOutputStream(image)) {
       output.write(new byte[]{(byte) 0xff, (byte) 0xd8, 0x11, 0x22, (byte) 0xff, (byte) 0xd9});
@@ -31,11 +32,19 @@ public final class DashboardServerFixture {
           @Override public String state() { return "{\"calendar\":\"refreshed\"}"; }
         },
         new DashboardServer.PhotoActions() {
-          @Override public String read(String key) { return "{\"photos\":[],\"key\":" + quote(key) + "}"; }
+          @Override public String read(String key) throws org.json.JSONException {
+            if (failPhotoSerialization[0]) {
+              failPhotoSerialization[0] = false;
+              throw new org.json.JSONException("Fixture photo JSON failure.");
+            }
+            return "{\"photos\":[],\"key\":" + quote(key) + "}";
+          }
           @Override public void favourite(String id, boolean value) throws IOException {
+            if ("json-failure".equals(id)) failPhotoSerialization[0] = true;
             if ("missing".equals(id)) throw new IOException("Photo not found.");
           }
           @Override public void delete(String id) throws IOException {
+            if ("json-failure".equals(id)) failPhotoSerialization[0] = true;
             if ("missing".equals(id)) throw new IOException("Photo not found.");
           }
           @Override public File image(String id, String filename) {

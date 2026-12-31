@@ -571,20 +571,12 @@ public class MainActivity extends Activity {
   private void startDashboardServer() {
     try {
       dashboard = new DashboardServer(name -> getAssets().open(name), new DashboardServer.CalendarActions() {
-        @Override public String read(java.util.Map<String, String> query) throws java.io.IOException {
-          try { return calendar.read(query).toString(); }
-          catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
-        }
+        @Override public String read(java.util.Map<String, String> query)
+            throws org.json.JSONException, java.io.IOException { return calendar.read(query).toString(); }
         @Override public void refresh(boolean manual) throws java.io.IOException { calendar.refresh(manual, false); }
-        @Override public String state() throws java.io.IOException {
-          try { return calendar.state().toString(); }
-          catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
-        }
+        @Override public String state() throws org.json.JSONException, java.io.IOException { return calendar.state().toString(); }
       }, new DashboardServer.PhotoActions() {
-        @Override public String read(String imageToken) throws java.io.IOException {
-          try { return photos.read(imageToken).toString(); }
-          catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
-        }
+        @Override public String read(String imageToken) throws org.json.JSONException { return photos.read(imageToken).toString(); }
         @Override public void favourite(String id, boolean value) throws java.io.IOException { photos.favourite(id, value); }
         @Override public void delete(String id) throws java.io.IOException { photos.delete(id); }
         @Override public java.io.File image(String id, String filename) { return photos.image(id, filename); }
