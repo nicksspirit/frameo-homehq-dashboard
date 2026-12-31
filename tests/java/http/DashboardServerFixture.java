@@ -1,5 +1,7 @@
 package com.amoah.homehq;
 
+import com.amoah.homehq.http.DashboardServer;
+
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;

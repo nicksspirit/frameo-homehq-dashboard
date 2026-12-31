@@ -8,6 +8,7 @@ import com.amoah.homehq.clock.ClockRepository;
 import com.amoah.homehq.core.DashboardUrlPolicy;
 import com.amoah.homehq.core.NavigationPolicy;
 import com.amoah.homehq.core.PortalPolicy;
+import com.amoah.homehq.http.DashboardServer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
