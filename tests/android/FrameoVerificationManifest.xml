@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.amoah.homehq.frameoverification">
+  <application android:label="HomeHQ Frameo verification">
+    <uses-library android:name="android.test.runner" />
+  </application>
+  <instrumentation
+      android:name="android.test.InstrumentationTestRunner"
+      android:targetPackage="com.amoah.homehq"
+      android:label="HomeHQ authenticated Frameo verification" />
+</manifest>
