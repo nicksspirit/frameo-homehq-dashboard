@@ -160,7 +160,7 @@ public final class DashboardServer implements AutoCloseable {
         openapi(output, headers);
       } else if (path.startsWith("/api/")) {
         api(output, request.method, uri, headers);
-      } else if (path.startsWith("/photo/") && request.method.equals("GET")) {
+      } else if (DashboardRouteCatalog.findImage(request.method, path).isOk()) {
         image(output, uri, headers);
       } else if (request.method.equals("GET")) {
         asset(output, path);

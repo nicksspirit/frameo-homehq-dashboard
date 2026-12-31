@@ -104,6 +104,16 @@ final class DashboardRouteCatalog {
     return Result.err(Error.UNKNOWN_ROUTE);
   }
 
+  static Result<Route, Error> findImage(String method, String path) {
+    String[] parts = path.split("/");
+    if (parts.length != 4 || !"photo".equals(parts[1])) return Result.err(Error.UNKNOWN_ROUTE);
+    String template = "/photo/{id}/" + parts[3];
+    for (Route route : IMAGE_ROUTES) {
+      if (route.method.equals(method) && route.path.equals(template)) return Result.ok(route);
+    }
+    return Result.err(Error.UNKNOWN_ROUTE);
+  }
+
   private static Handler handlerFor(String operationId) {
     switch (operationId) {
       case "getWeather": return Handler.WEATHER;
