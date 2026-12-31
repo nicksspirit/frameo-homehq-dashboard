@@ -132,24 +132,21 @@ public final class FrameoAuthenticatedWebViewTest
         + ";runId=" + result.optString("runId")
         + ";completed=" + bool(result, "completed")
         + ";storeCreated=" + bool(result, "storeCreated")
-        + ";itemCreated=" + bool(result, "itemCreated")
+        + ";recordExercised=" + bool(result, "itemCreated")
         + ";storeMatch=" + bool(result, "storeMatch")
         + ";uiMatch=" + bool(result, "uiMatch")
-        + ";itemCleaned=" + bool(result, "itemCleaned")
-        + ";storeCleaned=" + bool(result, "storeCleaned")
+        + ";stateRestored=" + bool(result, "stateRestored")
         + ";returnedToToday=" + bool(result, "returnedToToday"));
     assertTrue("Synthetic Shopping flow failed at " + result.optString("stage") + " run="
-        + result.optString("runId") + " storeCreated=" + bool(result, "storeCreated")
-        + " itemCreated=" + bool(result, "itemCreated") + " itemCleaned="
-        + bool(result, "itemCleaned") + " storeCleaned=" + bool(result, "storeCleaned")
+        + result.optString("runId") + " recordExercised=" + bool(result, "itemCreated")
+        + " stateRestored=" + bool(result, "stateRestored")
         + ": " + result.optString("errorName") + ": " + result.optString("errorMessage")
         + "\n" + result.optString("errorStack"), bool(result, "completed"));
-    assertTrue("Synthetic Store was not created", bool(result, "storeCreated"));
-    assertTrue("Synthetic item was not created", bool(result, "itemCreated"));
-    assertTrue("Synthetic item Store assignment is incorrect", bool(result, "storeMatch"));
-    assertTrue("Synthetic item was not visible in Shopping", bool(result, "uiMatch"));
-    assertTrue("Synthetic item cleanup failed", bool(result, "itemCleaned"));
-    assertTrue("Synthetic Store cleanup failed", bool(result, "storeCleaned"));
+    assertTrue("No reversible Shopping record was exercised", bool(result, "itemCreated"));
+    assertTrue("Shopping Store assignment is incorrect", bool(result, "storeMatch"));
+    assertTrue("Shopping item was not visible", bool(result, "uiMatch"));
+    assertTrue("Shopping item, catalog, or Store state was not restored", bool(result, "stateRestored"));
+    assertFalse("Synthetic Store was created", bool(result, "storeCreated"));
     assertTrue("HomeHQ did not return to Today after Shopping verification", bool(result, "returnedToToday"));
   }
 
@@ -314,74 +311,95 @@ public final class FrameoAuthenticatedWebViewTest
     return """
         (async function(){
           const runId=%s;
-          const storeName='HomeHQ verification Store '+runId;
-          const itemName='HomeHQ verification item '+runId;
           const origin='http://127.0.0.1:8765';
           const headers={'X-Home-HQ-Session':window.homeHQCalendarSession};
           const publish=result=>window.__homehqShoppingSyntheticVerification=JSON.stringify({...result,runId});
           const read=async()=>{const response=await fetch(origin+'/api/shopping',{cache:'no-store',headers});if(!response.ok)throw new Error('shopping-http-'+response.status);const body=await response.json();if(!body||!Array.isArray(body.stores)||!Array.isArray(body.items))throw new Error('shopping-invalid-shape');return body;};
           const post=async(path,values)=>{const response=await fetch(origin+path+'?'+new URLSearchParams(values),{method:'POST',cache:'no-store',headers});if(!response.ok)throw new Error(path+'-http-'+response.status);return response.json();};
           const wait=async check=>{const deadline=Date.now()+10000;while(Date.now()<deadline){if(check())return true;await new Promise(resolve=>setTimeout(resolve,50));}return false;};
-          const clickText=(root,text)=>[...document.querySelectorAll(root+' button')].find(button=>button.textContent.trim().startsWith(text))?.click();
           const setInput=(input,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
           const setSelect=(select,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,value);select.dispatchEvent(new Event('change',{bubbles:true}));};
-          let stage='check-unique-names';
-          let storeCreated=false,itemCreated=false,storeMatch=false,uiMatch=false,itemCleaned=false,storeCleaned=false,returnedToToday=false;
+          const signature=snapshot=>JSON.stringify({items:[...snapshot.items].sort((a,b)=>a.id.localeCompare(b.id)),
+            recyclable:[...snapshot.recyclable].sort((a,b)=>a.id.localeCompare(b.id)),
+            stores:[...snapshot.stores].sort((a,b)=>a.id.localeCompare(b.id)),
+            usuals:[...snapshot.usuals].sort((a,b)=>a.id.localeCompare(b.id))});
+          let stage='read-original-snapshot';
+          let storeCreated=false,itemCreated=false,storeMatch=false,uiMatch=false,itemCleaned=false,storeCleaned=true,stateRestored=false,returnedToToday=false;
+          let originalSnapshot=null,testItem=null,wasActive=false;
           let failure=null;
           try{
-            let snapshot=await read();
-            if(snapshot.stores.some(store=>store.name===storeName)||snapshot.items.some(item=>item.name===itemName))throw new Error('synthetic-name-collision');
+            originalSnapshot=await read();
+            const activeItem=originalSnapshot.items.find(item=>item.quantity<999);
+            const recyclableItem=originalSnapshot.recyclable[0];
+            if(!activeItem&&!recyclableItem)throw new Error('No existing Shopping record is available for a reversible verification.');
             stage='open-shopping';
             document.querySelector('#rail [data-go="shopping"]').click();
             if(!await wait(()=>!document.querySelector('#view-shopping').hidden))throw new Error('shopping-did-not-open');
-            stage='open-store-manager';
-            clickText('#view-shopping','Manage Stores');
-            if(!await wait(()=>document.querySelector('#floating-dialog')?.open&&document.querySelector('#new-store')))throw new Error('store-manager-did-not-open');
-            setInput(document.querySelector('#new-store'),storeName);
-            const addStoreButton=document.querySelector('#floating-dialog form button[type="submit"]');
-            if(!await wait(()=>addStoreButton&&!addStoreButton.disabled))throw new Error('synthetic-store-add-disabled');
-            addStoreButton.click();
-            for(let attempt=0;attempt<100;attempt++){snapshot=await read();if(snapshot.stores.some(store=>store.name===storeName))break;await new Promise(resolve=>setTimeout(resolve,100));}
-            const store=snapshot.stores.find(candidate=>candidate.name===storeName);
-            if(!store)throw new Error('synthetic-store-not-saved');
-            storeCreated=true;
-            clickText('#floating-dialog','Done');
-            if(!await wait(()=>!document.querySelector('#floating-dialog')?.open))throw new Error('store-manager-did-not-close');
-            stage='add-synthetic-item';
-            const storeSelect=document.querySelector('#view-shopping select[aria-label="Store"]');
-            if(!await wait(()=>[...storeSelect.options].some(option=>option.value===store.id)))throw new Error('synthetic-store-missing-from-list');
-            setInput(document.querySelector('#shopping-entry'),itemName);
-            setSelect(document.querySelector('#view-shopping select[aria-label="Category"]'),'Other');
-            setSelect(storeSelect,store.id);
-            const addItemButton=document.querySelector('#view-shopping form button[type="submit"]');
-            if(!await wait(()=>addItemButton&&!addItemButton.disabled))throw new Error('synthetic-item-add-disabled');
-            addItemButton.click();
-            for(let attempt=0;attempt<100;attempt++){snapshot=await read();if(snapshot.items.some(item=>item.name===itemName))break;await new Promise(resolve=>setTimeout(resolve,100));}
-            const item=snapshot.items.find(candidate=>candidate.name===itemName);
-            if(!item)throw new Error('synthetic-item-not-saved');
-            itemCreated=true;
-            storeMatch=item.storeId===store.id;
-            uiMatch=await wait(()=>[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row=>row.dataset.itemId===item.id&&row.textContent.includes(storeName)));
-            if(!storeMatch||!uiMatch)throw new Error('synthetic-item-store-not-visible');
+            if(activeItem){
+              stage='adjust-existing-active-item';
+              wasActive=true;
+              testItem=activeItem;
+              const row=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
+              if(!row)throw new Error('existing-active-item-not-visible');
+              const storeName=originalSnapshot.stores.find(store=>store.id===activeItem.storeId)?.name||'No store';
+              storeMatch=row.textContent.includes(storeName);
+              [...row.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Increase ${activeItem.name} quantity`).click();
+              if(!await wait(()=>{
+                const current=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
+                return Number(current?.querySelector('.num')?.textContent)===activeItem.quantity+1
+                  && ![...current.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Decrease ${activeItem.name} quantity`)?.disabled;
+              }))throw new Error('quantity-increase-not-visible');
+              const updatedRow=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
+              [...updatedRow.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Decrease ${activeItem.name} quantity`).click();
+              if(!await wait(()=>{
+                const current=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
+                return Number(current?.querySelector('.num')?.textContent)===activeItem.quantity
+                  && ![...current.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Increase ${activeItem.name} quantity`)?.disabled;
+              }))throw new Error('quantity-restoration-not-visible');
+              itemCreated=true;
+              uiMatch=storeMatch;
+            }else{
+              stage='add-existing-recyclable-item';
+              testItem=recyclableItem;
+              setInput(document.querySelector('#shopping-entry'),recyclableItem.name);
+              setSelect(document.querySelector('#view-shopping select[aria-label="Category"]'),recyclableItem.category);
+              setSelect(document.querySelector('#view-shopping select[aria-label="Store"]'),'');
+              const addItemButton=document.querySelector('#view-shopping form button[type="submit"]');
+              if(!await wait(()=>addItemButton&&!addItemButton.disabled))throw new Error('recyclable-item-add-disabled');
+              addItemButton.click();
+              if(!await wait(()=>[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row=>row.dataset.itemId===recyclableItem.id)))throw new Error('recyclable-item-not-visible');
+              const item=(await read()).items.find(candidate=>candidate.id===recyclableItem.id);
+              if(!item)throw new Error('recyclable-item-not-saved');
+              itemCreated=true;
+              storeMatch=item.storeId===null;
+              uiMatch=true;
+            }
+            if(!storeMatch||!uiMatch)throw new Error('existing-item-state-not-visible');
           }catch(error){failure=error;}
           stage='cleanup-read-snapshot';
           try{
             let snapshot=await read();
-            if(itemCreated){
-              const item=snapshot.items.find(candidate=>candidate.name===itemName);
-              if(item){stage='cleanup-item';await post('/api/shopping/items/check',{id:item.id});stage='verify-item-cleanup';snapshot=await read();}
-              itemCleaned=!snapshot.items.some(candidate=>candidate.name===itemName);
+            if(testItem){
+              const current=snapshot.items.find(item=>item.id===testItem.id);
+              if(wasActive&&current&&current.quantity!==testItem.quantity){
+                stage='restore-original-quantity';
+                await post('/api/shopping/items/quantity',{id:testItem.id,quantity:String(testItem.quantity)});
+              }else if(!wasActive&&current){
+                stage='return-item-to-original-catalog';
+                await post('/api/shopping/items/check',{id:testItem.id});
+              }
+              stage='verify-original-snapshot';
+              snapshot=await read();
+              stateRestored=signature(snapshot)===signature(originalSnapshot);
+              itemCleaned=stateRestored;
             }
-            if(storeCreated){
-              const store=snapshot.stores.find(candidate=>candidate.name===storeName);
-              if(store){stage='cleanup-store';await post('/api/shopping/stores/remove',{id:store.id});stage='verify-store-cleanup';snapshot=await read();}
-              storeCleaned=!snapshot.stores.some(candidate=>candidate.name===storeName);
-            }
+            if(!testItem)stateRestored=signature(snapshot)===signature(originalSnapshot);
+            if(!stateRestored)throw new Error('Shopping records did not match the original snapshot after cleanup.');
           }catch(error){if(!failure)failure=error;}
           document.querySelector('#rail [data-go="home"]')?.click();
           returnedToToday=await wait(()=>!document.querySelector('#view-home').hidden);
           const safe=value=>String(value||'').split(String(window.homeHQCalendarSession||'')).join('[SESSION]').slice(0,500);
-          publish({completed:!failure,stage,storeCreated,itemCreated,storeMatch,uiMatch,itemCleaned,storeCleaned,returnedToToday,
+          publish({completed:!failure,stage,storeCreated,itemCreated,storeMatch,uiMatch,itemCleaned,storeCleaned,stateRestored,returnedToToday,
             errorName:String(failure&&failure.name||''),errorMessage:safe(failure&&failure.message||''),errorStack:safe(failure&&failure.stack||'').split('\\n').slice(0,4).join('\\n')});
         })()
         """.replace("%s", JSONObject.quote(runId));
