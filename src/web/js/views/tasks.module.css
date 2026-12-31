@@ -34,8 +34,8 @@
 .sectionHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex: none; padding: 18px 20px 12px; border-bottom: 1px solid var(--todo-line); }
 .sectionHeader h2 { margin: 0; color: var(--todo-ink); font: 400 32px/1.1 var(--serif); }
 .sectionHeader span { color: var(--todo-muted); font-size: 18px; font-variant-numeric: tabular-nums; }
-.taskList { min-height: 0; overflow-y: auto; margin: 0; padding: 4px 18px 20px; list-style: none; }
-.taskRow { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 0; border-bottom: 1px solid var(--todo-line); }
+.taskList { min-height: 0; overflow-y: auto; margin: 0; padding: 4px 18px 16px; list-style: none; scroll-padding-block-end: 16px; }
+.taskRow { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--todo-line); }
 .taskRow:last-child { border-bottom: 0; }
 .taskCopy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .taskCopy b { color: var(--todo-ink); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }

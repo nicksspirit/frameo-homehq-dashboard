@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
@@ -473,6 +473,13 @@ async function startFixture({ emptyLists = false } = {}) {
     },
     setDeleteFailure(value) { deleteFailure = value; },
     listState() { return structuredClone({ todoTasks, shopping: shoppingSnapshot() }); },
+    setListState({ tasks, items, stores: nextStores = shoppingStores, catalog: nextCatalog = shoppingCatalog, usuals: nextUsuals = shoppingUsuals }) {
+      if (tasks) todoTasks = structuredClone(tasks);
+      if (items) shoppingItems = structuredClone(items);
+      shoppingStores = structuredClone(nextStores);
+      shoppingCatalog = structuredClone(nextCatalog);
+      shoppingUsuals = structuredClone(nextUsuals);
+    },
     setMode(value) { mode = value; },
     setUnitFailure(value) { unitFailure = value; },
     holdUnitResponse(value) { holdUnitResponse = value; },
@@ -653,6 +660,11 @@ class Browser {
       return true;
     })()`);
     assert.equal(result, true, `Missing clickable text: ${text}`);
+  }
+
+  async screenshot(path) {
+    const reply = await this.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+    await writeFile(path, Buffer.from(reply.result.data, 'base64'));
   }
 
   async close() {
@@ -2255,6 +2267,118 @@ test('Celsius keeps four Noticeboard forecast rows and converts the temperatures
       assert.match(snapshot.text, /20°/);
       assert.match(snapshot.text, /(?:21|22|23)°/);
     });
+});
+
+
+const uiShotDir = process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR || join(tmpdir(), 'homehq-layout-screenshots');
+const uiTask = index => ({
+  id: `layout-task-${index}`,
+  title: index === 0 ? 'Call the dentist about the annual appointment' : `Household task ${index + 1}`,
+  date: '2026-12-30', createdDate: '2026-12-30', createdAt: NOW,
+  completedDate: null, completedAt: null,
+});
+const uiItem = index => ({
+  id: `layout-item-${index}`,
+  name: index === 0 ? 'Paper towels for the kitchen and bathrooms' : `Shopping item ${index + 1}`,
+  category: ['Produce', 'Pantry', 'Household'][index % 3],
+  quantity: index + 1, storeId: index % 2 === 0 ? 'store-whole-foods' : 'store-grocer',
+});
+
+test('Today and list controls hold their layout at sparse and dense counts', async () => {
+  await mkdir(uiShotDir, { recursive: true });
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    const cases = [
+      ['one-one', 1, 1], ['many-one', 6, 1], ['one-many', 1, 10],
+      ['many-many', 8, 14], ['zero-mixed', 0, 1], ['mixed-zero', 2, 0], ['zero-zero', 0, 0],
+    ];
+    for (const [name, taskCount, itemCount] of cases) {
+      fixture.setListState({
+        tasks: Array.from({ length: taskCount }, (_, index) => uiTask(index)),
+        items: Array.from({ length: itemCount }, (_, index) => uiItem(index)),
+        stores: [{ id: 'store-whole-foods', name: 'Whole Foods' }, { id: 'store-grocer', name: 'FreshCo' }],
+        catalog: [], usuals: [],
+      });
+      await browser.clickText('To-do', 'nav');
+      await browser.clickText('Today', 'nav');
+      await browser.waitFor(`document.querySelectorAll('#view-home [class*=shoppingRow]').length === ${Math.min(itemCount, 8)}`);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await browser.screenshot(join(uiShotDir, `today-${name}.png`));
+      const metrics = await browser.evaluate(`(() => {
+        const register = document.querySelector('#view-home [class*=register]');
+        const groups = [...register.children];
+        return {
+          register: { height: register.clientHeight, scrollHeight: register.scrollHeight },
+          groups: groups.map(group => ({ height: group.offsetHeight, scrollHeight: group.scrollHeight })),
+        };
+      })()`);
+      assert.ok(metrics.register.scrollHeight <= metrics.register.height + 1, `${name}: Today previews must not clip`);
+      assert.ok(metrics.groups.every(group => group.scrollHeight <= group.height + 1), `${name}: each preview group must fit`);
+    }
+
+    fixture.setListState({
+      tasks: Array.from({ length: 6 }, (_, index) => uiTask(index)),
+      items: Array.from({ length: 10 }, (_, index) => uiItem(index)),
+      stores: [{ id: 'store-whole-foods', name: 'Whole Foods' }, { id: 'store-grocer', name: 'FreshCo' }],
+      catalog: [{ id: 'catalog-bread', name: 'Bread', category: 'Bakery' }],
+      usuals: [{ id: 'usual-milk', name: 'Milk', category: 'Dairy & Eggs', preferredStoreId: 'store-grocer' }],
+    });
+    await browser.clickText('To-do', 'nav');
+    await browser.waitFor("document.querySelector('#view-tasks [class*=addForm]')");
+    await browser.screenshot(join(uiShotDir, 'tasks-form.png'));
+    const tasks = await browser.evaluate(`(() => {
+      const page = document.querySelector('#view-tasks');
+      const form = document.querySelector('#view-tasks [class*=addForm]');
+      const input = form.querySelector('input');
+      const button = form.querySelector('button');
+      return {
+        page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth, scrollHeight: page.scrollHeight },
+        input: { height: input.offsetHeight }, button: { height: button.offsetHeight },
+      };
+    })()`);
+    assert.ok(tasks.page.scrollWidth <= tasks.page.width + 1 && tasks.page.scrollHeight <= tasks.page.height + 1, 'To-do must not overflow');
+    assert.ok(tasks.input.height >= 44 && tasks.button.height >= 44, 'To-do controls must have usable touch targets');
+
+    await browser.clickText('Shopping', 'nav');
+    await browser.waitFor("document.querySelector('#view-shopping [class*=addPanel]')");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await browser.screenshot(join(uiShotDir, 'shopping-form.png'));
+    const shopping = await browser.evaluate(`(() => {
+      const page = document.querySelector('#view-shopping');
+      const side = document.querySelector('#view-shopping [class*=side]');
+      const controls = [...document.querySelectorAll('#view-shopping button, #view-shopping input, #view-shopping select')];
+      return {
+        page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth },
+        side: { height: side.clientHeight, scrollHeight: side.scrollHeight },
+        controls: controls.map(control => ({ width: control.offsetWidth, height: control.offsetHeight })),
+      };
+    })()`);
+    assert.ok(shopping.page.scrollWidth <= shopping.page.width + 1, 'Shopping must not overflow horizontally');
+    assert.ok(shopping.side.scrollHeight <= shopping.side.height + 1, 'Shopping side panel must fit without clipping');
+    assert.ok(shopping.controls.every(control => control.width >= 44 && control.height >= 44), 'Shopping controls must have usable touch targets');
+
+    for (const [name, label] of [['stores', 'Manage Stores'], ['usuals', 'Manage Usuals']]) {
+      await browser.clickText(label, '#view-shopping');
+      await browser.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [class*=panel]')");
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await browser.screenshot(join(uiShotDir, `shopping-${name}.png`));
+      const panel = await browser.evaluate(`(() => {
+        const dialog = document.querySelector('#floating-dialog');
+        const node = dialog.querySelector('[class*=panel]');
+        const controls = [...node.querySelectorAll('button, input, select')];
+        return {
+          dialog: { width: dialog.clientWidth, scrollWidth: dialog.scrollWidth },
+          width: node.clientWidth, scrollWidth: node.scrollWidth,
+          controls: controls.map(control => ({ width: control.offsetWidth, height: control.offsetHeight })),
+        };
+      })()`);
+      assert.ok(panel.dialog.scrollWidth <= panel.dialog.width + 1, `${name}: outer dialog must not clip its panel`);
+      assert.ok(panel.scrollWidth <= panel.width + 1, `${name}: panel must not overflow horizontally`);
+      assert.ok(panel.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must have usable touch targets`);
+      await browser.clickText('Done', '#floating-dialog');
+      await browser.waitFor("!document.querySelector('#floating-dialog')?.open");
+    }
+  });
 });
 
 test('Weather Details retains all 12 hourly entries after the Noticeboard preview', async () => {
