@@ -68,6 +68,30 @@ def wait_for_dashboard_text(serial, expected):
     raise AssertionError(f"Expected dashboard text {expected!r} after returning from Android settings")
 
 
+def assert_active_destination(serial, expected, page_text):
+    # Arrange
+    deadline = time.monotonic() + 5
+    remote_dump = f"/data/local/tmp/homehq-page-{getpid()}.xml"
+
+    # Act
+    try:
+        while time.monotonic() < deadline:
+            adb_shell(serial, "uiautomator", "dump", remote_dump)
+            content = adb_shell(serial, "cat", remote_dump)
+            ET.fromstring(content)
+            if page_text in content and expected in {"home", "settings"}:
+                # Assert
+                if expected == "home":
+                    if "Today at a glance" in content and "Manage Frameo" not in content:
+                        return
+                elif "Manage Frameo" in content and "Today at a glance" not in content:
+                    return
+            time.sleep(0.25)
+    finally:
+        adb_shell(serial, "rm", "-f", remote_dump)
+    raise AssertionError(f"Expected active destination {expected!r} with page content {page_text!r}")
+
+
 def tap_node(serial, label):
     remote_dump = f"/data/local/tmp/homehq-navigation-{getpid()}.xml"
     try:
@@ -141,7 +165,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        wait_for_dashboard_text(self.serial, "Today")
+        assert_active_destination(self.serial, "home", "Today at a glance")
 
     def test_android_settings_returns_to_existing_dashboard(self):
         # Arrange
@@ -152,7 +176,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        wait_for_dashboard_text(self.serial, "Today")
+        assert_active_destination(self.serial, "home", "Today at a glance")
 
     def test_system_submenu_returns_to_existing_dashboard(self):
         # Arrange
@@ -164,6 +188,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
+        assert_active_destination(self.serial, "home", "Today at a glance")
 
     def test_dashboard_reload_keeps_existing_activity_and_restores_settings_page(self):
         # Arrange
@@ -173,4 +198,4 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(wait_for_activity(self.serial, HOMEHQ), self.dashboard_task)
-        wait_for_dashboard_text(self.serial, "Settings")
+        assert_active_destination(self.serial, "settings", "Manage Frameo")

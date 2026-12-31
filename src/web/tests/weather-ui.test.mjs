@@ -224,12 +224,16 @@ async function waitForFixtureCall(fixture, predicate, timeout = 8000) {
   throw new Error('Timed out waiting for the expected fixture request.');
 }
 
-function bootScript() {
+function bootScript({ autoSession = true } = {}) {
   return `
-    window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
-    window.addEventListener('load', () => {
-      window.dispatchEvent(new Event('homehq-calendar-ready'));
-    });
+    window.homeHQFixtureAutoSession = ${JSON.stringify(autoSession)};
+    if (window.homeHQFixtureAutoSession) {
+      window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
+      window.addEventListener('load', () => {
+        window.dispatchEvent(new Event('homehq-calendar-ready'));
+      });
+    }
+    window.homeHQDocumentStarted = (window.homeHQDocumentStarted || 0) + 1;
   `;
 }
 
@@ -274,7 +278,7 @@ class Browser {
     this.loaded = null;
   }
 
-  async open(url = ORIGIN + '/') {
+  async open(url = ORIGIN + '/', options = {}) {
     const target = await (await fetch(`${this.endpoint}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' })).json();
     this.socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
@@ -284,7 +288,8 @@ class Browser {
     this.socket.onmessage = message => this.receive(JSON.parse(message.data));
     await this.send('Runtime.enable');
     await this.send('Page.enable');
-    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript() });
+    const script = await this.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript(options) });
+    this.bootScriptId = script.result?.identifier;
     await this.send('Emulation.setDeviceMetricsOverride', {
       width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
     });
@@ -489,7 +494,11 @@ test('production dashboard does not display legacy development fixtures', async 
 
 test('native navigation routes through the typed interface and survives reload', async () => {
   const fixture = await startFixture();
-  await withFixtureDashboard(fixture, async browser => {
+  const browser = await Browser.launch();
+  try {
+    await browser.open(ORIGIN + '/', { autoSession: true });
+    const initialCalendar = await waitForFixtureCall(fixture, call => call.path === '/api/calendar');
+    assert.equal(initialCalendar.session, SESSION);
     const settings = await browser.evaluate("window.homeHQNavigation.navigate('settings')");
     assert.deepEqual(settings, { ok: true });
     assert.equal(await browser.evaluate('location.hash'), '#settings');
@@ -497,13 +506,35 @@ test('native navigation routes through the typed interface and survives reload',
     const today = await browser.evaluate("window.homeHQNavigation.navigate('home')");
     assert.deepEqual(today, { ok: true });
     assert.equal(await browser.evaluate('location.hash'), '#home');
+    const calendarBeforeReload = fixture.calls.filter(call => call.path === '/api/calendar').length;
+    await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: browser.bootScriptId });
+    await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ autoSession: false }) });
 
     await browser.send('Page.reload');
-    await browser.waitFor("Boolean(window.homeHQNavigation) && Boolean(window.homeHQCalendarSession)");
+    await browser.waitFor("window.homeHQDocumentStarted === 1 && document.readyState === 'complete' && Boolean(window.homeHQNavigation)");
+    assert.equal(await browser.evaluate("window.homeHQCalendarSession"), undefined);
+    assert.equal(fixture.calls.filter(call => call.path === '/api/calendar').length, calendarBeforeReload);
+    await browser.evaluate(`(() => {
+      window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
+      window.dispatchEvent(new Event('homehq-calendar-ready'));
+    })()`);
+    const reloadedCalendar = await waitForFixtureCall(fixture, (call, index) =>
+      call.path === '/api/calendar' && index >= calendarBeforeReload);
+    assert.equal(reloadedCalendar.session, SESSION);
+
+    const calendarBeforeSourceChange = fixture.calls.filter(call => call.path === '/api/calendar').length;
+    await browser.evaluate("window.dispatchEvent(new Event('homehq-calendar-source-changed'))");
+    const sourceChangedCalendar = await waitForFixtureCall(fixture, (call, index) =>
+      call.path === '/api/calendar' && index >= calendarBeforeSourceChange);
+    assert.equal(sourceChangedCalendar.session, SESSION);
+
     const afterReload = await browser.evaluate("window.homeHQNavigation.navigate('settings')");
     assert.deepEqual(afterReload, { ok: true });
     assert.equal(await browser.evaluate('location.hash'), '#settings');
-  });
+  } finally {
+    try { await browser.close(); }
+    finally { await fixture.stop(); }
+  }
 });
 
 test('brightness applies without saving the display schedule', async () => {
