@@ -24,6 +24,19 @@ API_OPERATIONS = (
     ("POST", "/api/todo"),
     ("POST", "/api/todo/complete"),
     ("POST", "/api/todo/delete"),
+    ("GET", "/api/shopping"),
+    ("POST", "/api/shopping/items"),
+    ("POST", "/api/shopping/items/catalog"),
+    ("POST", "/api/shopping/items/quantity"),
+    ("POST", "/api/shopping/items/check"),
+    ("POST", "/api/shopping/clear"),
+    ("POST", "/api/shopping/stores"),
+    ("POST", "/api/shopping/stores/rename"),
+    ("POST", "/api/shopping/stores/remove"),
+    ("POST", "/api/shopping/usuals"),
+    ("POST", "/api/shopping/usuals/update"),
+    ("POST", "/api/shopping/usuals/remove"),
+    ("POST", "/api/shopping/usuals/add"),
 )
 
 
@@ -174,6 +187,90 @@ class DashboardHttpContractTests(unittest.TestCase):
                     self.assertEqual(json.loads(body), expected_body)
                 else:
                     self.assertEqual(body, b"")
+                self.server.validate_response(method, path, status, headers, body)
+
+    def test_shopping_store_usual_quantity_clear_and_recycle_contract(self):
+        status, headers, body = self.server.request(
+            "POST", "/api/shopping/stores?name=Whole%20Foods", self.server.api_headers())
+        self.assertEqual(status, 200)
+        store = json.loads(body)["stores"][0]
+        self.server.validate_response("POST", "/api/shopping/stores", status, headers, body)
+
+        status, headers, body = self.server.request(
+            "POST", f"/api/shopping/items?name=Croissants&category=Bakery&quantity=2&storeId={store['id']}",
+            self.server.api_headers())
+        item = json.loads(body)["items"][0]
+        self.assertEqual((item["name"], item["quantity"], item["storeId"]),
+                         ("Croissants", 2, store["id"]))
+        self.server.validate_response("POST", "/api/shopping/items", status, headers, body)
+
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/items/quantity?id={item['id']}&quantity=3", self.server.api_headers())
+        self.assertEqual(json.loads(body)["items"][0]["quantity"], 3)
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/stores/rename?id={store['id']}&name=Whole%20Foods%20Market",
+            self.server.api_headers())
+        self.assertEqual(json.loads(body)["stores"][0]["name"], "Whole Foods Market")
+
+        status, headers, body = self.server.request(
+            "POST", "/api/shopping/usuals?name=Croissants&category=Bakery&preferredStoreId=" + store["id"],
+            self.server.api_headers())
+        usual = json.loads(body)["usuals"][0]
+        self.server.validate_response("POST", "/api/shopping/usuals", status, headers, body)
+        status, headers, body = self.server.request(
+            "POST", f"/api/shopping/usuals/update?id={usual['id']}&name=Pastries&category=Bakery"
+            f"&preferredStoreId={store['id']}", self.server.api_headers())
+        self.assertEqual(json.loads(body)["usuals"][0]["name"], "Pastries")
+        self.server.validate_response("POST", "/api/shopping/usuals/update", status, headers, body)
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/usuals/update?id={usual['id']}&name=Croissants&category=Bakery"
+            f"&preferredStoreId={store['id']}", self.server.api_headers())
+        self.assertEqual(json.loads(body)["usuals"][0]["name"], "Croissants")
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/usuals/add?id={usual['id']}", self.server.api_headers())
+        self.assertEqual(json.loads(body)["items"][0]["quantity"], 4)
+        self.assertEqual(json.loads(body)["items"][0]["storeId"], store["id"])
+        status, headers, body = self.server.request(
+            "POST", f"/api/shopping/usuals?name=croissants&category=bakery&preferredStoreId={store['id']}",
+            self.server.api_headers())
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body), {"error": "usual_exists"})
+        self.server.validate_response("POST", "/api/shopping/usuals", status, headers, body)
+
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/stores/remove?id={store['id']}", self.server.api_headers())
+        snapshot = json.loads(body)
+        self.assertIsNone(snapshot["items"][0]["storeId"])
+        self.assertIsNone(snapshot["usuals"][0]["preferredStoreId"])
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/usuals/remove?id={usual['id']}", self.server.api_headers())
+        self.assertEqual(json.loads(body)["usuals"], [])
+
+        status, _, body = self.server.request("POST", "/api/shopping/clear", self.server.api_headers())
+        snapshot = json.loads(body)
+        self.assertEqual(snapshot["items"], [])
+        self.assertEqual(snapshot["recyclable"][0]["name"], "Croissants")
+        catalog_id = snapshot["recyclable"][0]["id"]
+        status, headers, body = self.server.request(
+            "POST", f"/api/shopping/items/catalog?id={catalog_id}&quantity=1", self.server.api_headers())
+        self.assertEqual(json.loads(body)["items"][0]["name"], "Croissants")
+        self.server.validate_response("POST", "/api/shopping/items/catalog", status, headers, body)
+        status, _, body = self.server.request(
+            "POST", f"/api/shopping/items/check?id={catalog_id}", self.server.api_headers())
+        self.assertEqual(json.loads(body)["items"], [])
+        self.assertEqual(len(json.loads(body)["recyclable"]), 1)
+
+    def test_shopping_rejects_invalid_quantity_and_unknown_records(self):
+        cases = (
+            ("POST", "/api/shopping/items?name=Milk&category=Dairy&quantity=0", 400, "invalid_quantity"),
+            ("POST", "/api/shopping/items?name=Milk&category=Dairy&storeId=missing", 404, "store_not_found"),
+            ("POST", "/api/shopping/items/check?id=missing", 404, "not_found"),
+        )
+        for method, path, expected_status, expected_error in cases:
+            with self.subTest(path=path):
+                status, headers, body = self.server.request(method, path, self.server.api_headers())
+                self.assertEqual(status, expected_status)
+                self.assertEqual(json.loads(body), {"error": expected_error})
                 self.server.validate_response(method, path, status, headers, body)
 
     def test_openapi_parameters_security_and_error_bodies_match_http_contract(self):

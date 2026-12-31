@@ -3,6 +3,7 @@ package com.amoah.homehq.http;
 import com.amoah.homehq.core.QueryValueDecoder;
 import com.amoah.homehq.core.Result;
 import com.amoah.homehq.todo.TodoFailure;
+import com.amoah.homehq.shopping.ShoppingFailure;
 
 import android.util.Log;
 
@@ -45,6 +46,21 @@ public final class DashboardServer implements AutoCloseable {
     String complete(String id, String completedDate, String completedAt) throws org.json.JSONException;
     String delete(String id) throws org.json.JSONException;
   }
+  public interface ShoppingActions {
+    String read() throws org.json.JSONException;
+    String addItem(String name, String category, String quantity, String storeId) throws org.json.JSONException;
+    String addCatalogItem(String id, String quantity, String storeId) throws org.json.JSONException;
+    String setQuantity(String id, String quantity) throws org.json.JSONException;
+    String checkOff(String id) throws org.json.JSONException;
+    String clear() throws org.json.JSONException;
+    String addStore(String name) throws org.json.JSONException;
+    String renameStore(String id, String name) throws org.json.JSONException;
+    String removeStore(String id) throws org.json.JSONException;
+    String addUsual(String name, String category, String preferredStoreId) throws org.json.JSONException;
+    String updateUsual(String id, String name, String category, String preferredStoreId) throws org.json.JSONException;
+    String removeUsual(String id) throws org.json.JSONException;
+    String addUsualToList(String id) throws org.json.JSONException;
+  }
   public interface PhotoActions { String read(String imageToken) throws org.json.JSONException, IOException; void favourite(String id, boolean value) throws IOException; void delete(String id) throws IOException; File image(String id, String filename); }
   private final Assets assets;
   private final PhotoActions photos;
@@ -71,13 +87,14 @@ public final class DashboardServer implements AutoCloseable {
   private final AtomicBoolean started = new AtomicBoolean(false);
   private volatile boolean closed;
 
-  public DashboardServer(Assets assets, CalendarActions calendar, TodoActions todo, PhotoActions photos, SettingsActions settingsActions,
+  public DashboardServer(Assets assets, CalendarActions calendar, TodoActions todo, ShoppingActions shopping,
+      PhotoActions photos, SettingsActions settingsActions,
       WeatherActions weatherActions, int port, String sessionToken, String imageToken) {
     this.assets = Objects.requireNonNull(assets, "assets");
     this.photos = Objects.requireNonNull(photos, "photos");
     this.sessionToken = Objects.requireNonNull(sessionToken, "sessionToken");
     this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
-    this.dispatcher = new DashboardApiDispatcher(calendar, todo, photos, settingsActions, weatherActions, imageToken);
+    this.dispatcher = new DashboardApiDispatcher(calendar, todo, shopping, photos, settingsActions, weatherActions, imageToken);
     this.requestedPort = port;
   }
 
@@ -211,6 +228,9 @@ public final class DashboardServer implements AutoCloseable {
       status(output, "400 Bad Request");
       return;
     } catch (TodoFailure failure) {
+      jsonError(output, failure.statusCode, failure.code);
+      return;
+    } catch (ShoppingFailure failure) {
       jsonError(output, failure.statusCode, failure.code);
       return;
     } catch (android.database.SQLException failure) {

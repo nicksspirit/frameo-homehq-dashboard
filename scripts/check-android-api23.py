@@ -73,7 +73,8 @@ def main():
     dex_members = set()
     for dex in args.dex:
         output = subprocess.run(
-            [str(args.dexdump), "-d", str(dex)], check=True, capture_output=True, text=True,
+            [str(args.dexdump), "-d", str(dex)], check=True, capture_output=True,
+            encoding="utf-8", errors="replace",
         ).stdout
         for line in output.splitlines():
             dex_references.update(owner.split("<", 1)[0]

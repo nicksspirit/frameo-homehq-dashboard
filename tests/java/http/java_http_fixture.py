@@ -30,6 +30,8 @@ class JavaHttpFixture:
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoFailure.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoTask.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoPolicy.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/shopping/ShoppingFailure.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/shopping/ShoppingPolicy.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/Result.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java"),
              str(ROOT / "tools/openapi/OpenApiResponseValidator.java"),

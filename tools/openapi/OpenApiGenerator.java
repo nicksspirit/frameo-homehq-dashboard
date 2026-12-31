@@ -25,6 +25,7 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 
 import java.util.Arrays;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.nio.file.Files;
@@ -116,7 +117,10 @@ public final class OpenApiGenerator {
     for (String status : route.errors()) {
       boolean todoOutcome = path.startsWith("/api/todo")
           && ("400".equals(status) || "404".equals(status) || "409".equals(status));
-      responses.addApiResponse(status, todoOutcome ? todoErrorResponse() : response("EmptyError"));
+      boolean shoppingOutcome = path.startsWith("/api/shopping")
+          && ("400".equals(status) || "404".equals(status) || "409".equals(status));
+      responses.addApiResponse(status, todoOutcome ? todoErrorResponse()
+          : shoppingOutcome ? shoppingErrorResponse() : response("EmptyError"));
     }
 
     operation.responses(responses);
@@ -149,6 +153,13 @@ public final class OpenApiGenerator {
     content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref("TodoError")));
     content.addMediaType("text/plain; charset=utf-8", new MediaType().schema(ref("EmptyError")));
     return new ApiResponse().description("Invalid, missing, or conflicting To-do operation").content(content);
+  }
+
+  private static ApiResponse shoppingErrorResponse() {
+    Content content = new Content();
+    content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref("ShoppingError")));
+    content.addMediaType("text/plain; charset=utf-8", new MediaType().schema(ref("EmptyError")));
+    return new ApiResponse().description("Invalid, missing, or conflicting Shopping operation").content(content);
   }
 
   private static Schema<?> parameterSchema(String schema) {
@@ -236,6 +247,22 @@ public final class OpenApiGenerator {
         closed(object(property("error", string()._enum(Arrays.asList(
             "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed"))))),
         "error"));
+    components.addSchemas("ShoppingCatalogItem", required(closed(object(property("id", string()),
+        property("name", string()), property("category", string()))), "id", "name", "category"));
+    components.addSchemas("ShoppingItem", required(closed(object(property("id", string()), property("name", string()),
+        property("category", string()), property("quantity", integer().minimum(BigDecimal.ONE).maximum(BigDecimal.valueOf(999))),
+        property("storeId", nullableString()))), "id", "name", "category", "quantity", "storeId"));
+    components.addSchemas("ShoppingStore", required(closed(object(property("id", string()), property("name", string()))),
+        "id", "name"));
+    components.addSchemas("ShoppingUsual", required(closed(object(property("id", string()), property("name", string()),
+        property("category", string()), property("preferredStoreId", nullableString()))),
+        "id", "name", "category", "preferredStoreId"));
+    components.addSchemas("ShoppingSnapshot", required(closed(object(property("items", array(ref("ShoppingItem"))),
+        property("recyclable", array(ref("ShoppingCatalogItem"))), property("stores", array(ref("ShoppingStore"))),
+        property("usuals", array(ref("ShoppingUsual"))))), "items", "recyclable", "stores", "usuals"));
+    components.addSchemas("ShoppingError", required(closed(object(property("error", string()._enum(Arrays.asList(
+        "invalid_name", "invalid_category", "invalid_quantity", "invalid_store", "invalid_id", "not_found",
+        "store_not_found", "store_exists", "usual_exists"))))), "error"));
   }
 
   private static ObjectSchema weatherState() {

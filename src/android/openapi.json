@@ -1335,6 +1335,1335 @@
         } ]
       }
     },
+    "/api/shopping" : {
+      "get" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Read the Shopping list and reusable entries",
+        "operationId" : "getShopping",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/items" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Add an item to the active Shopping list",
+        "operationId" : "addShoppingItem",
+        "parameters" : [ {
+          "name" : "name",
+          "in" : "query",
+          "description" : "Shopping item, Store, or Usual name.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "category",
+          "in" : "query",
+          "description" : "Shopping item category.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "quantity",
+          "in" : "query",
+          "description" : "Positive item quantity, from 1 through 999.",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "storeId",
+          "in" : "query",
+          "description" : "Store identifier, or empty for No store.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/items/catalog" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Add a recyclable item to Shopping",
+        "operationId" : "addShoppingCatalogItem",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "quantity",
+          "in" : "query",
+          "description" : "Positive item quantity, from 1 through 999.",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "storeId",
+          "in" : "query",
+          "description" : "Store identifier, or empty for No store.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/items/quantity" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Set an active item quantity",
+        "operationId" : "setShoppingQuantity",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "quantity",
+          "in" : "query",
+          "description" : "Positive item quantity.",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/items/check" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Check off and recycle an item",
+        "operationId" : "checkOffShoppingItem",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/clear" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Clear active items into the recyclable catalog",
+        "operationId" : "clearShoppingList",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/stores" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Add a Store",
+        "operationId" : "addShoppingStore",
+        "parameters" : [ {
+          "name" : "name",
+          "in" : "query",
+          "description" : "Shopping item, Store, or Usual name.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/stores/rename" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Rename a Store",
+        "operationId" : "renameShoppingStore",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "name",
+          "in" : "query",
+          "description" : "Shopping item, Store, or Usual name.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/stores/remove" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Remove a Store and move its items to No store",
+        "operationId" : "removeShoppingStore",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/usuals" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Add a reusable Shopping Usual",
+        "operationId" : "addShoppingUsual",
+        "parameters" : [ {
+          "name" : "name",
+          "in" : "query",
+          "description" : "Shopping item, Store, or Usual name.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "category",
+          "in" : "query",
+          "description" : "Shopping item category.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "preferredStoreId",
+          "in" : "query",
+          "description" : "Preferred Store identifier, or empty for No store.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/usuals/update" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Update a reusable Shopping Usual",
+        "operationId" : "updateShoppingUsual",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "name",
+          "in" : "query",
+          "description" : "Shopping item, Store, or Usual name.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "category",
+          "in" : "query",
+          "description" : "Shopping item category.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "preferredStoreId",
+          "in" : "query",
+          "description" : "Preferred Store identifier, or empty for No store.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/usuals/remove" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Remove a reusable Shopping Usual",
+        "operationId" : "removeShoppingUsual",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/shopping/usuals/add" : {
+      "post" : {
+        "tags" : [ "shopping" ],
+        "summary" : "Add a Usual to the active Shopping list",
+        "operationId" : "addShoppingUsualToList",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable Shopping item, Store, or Usual identifier.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingSnapshot"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Invalid, missing, or conflicting Shopping operation",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ShoppingError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
     "/openapi.json" : {
       "get" : {
         "tags" : [ "Documentation" ],
@@ -2366,6 +3695,129 @@
           "error" : {
             "type" : "string",
             "enum" : [ "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed" ]
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ShoppingCatalogItem" : {
+        "required" : [ "category", "id", "name" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ShoppingItem" : {
+        "required" : [ "category", "id", "name", "quantity", "storeId" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "quantity" : {
+            "maximum" : 999,
+            "minimum" : 1,
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "storeId" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ShoppingStore" : {
+        "required" : [ "id", "name" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ShoppingUsual" : {
+        "required" : [ "category", "id", "name", "preferredStoreId" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "preferredStoreId" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ShoppingSnapshot" : {
+        "required" : [ "items", "recyclable", "stores", "usuals" ],
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShoppingItem"
+            }
+          },
+          "recyclable" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShoppingCatalogItem"
+            }
+          },
+          "stores" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShoppingStore"
+            }
+          },
+          "usuals" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ShoppingUsual"
+            }
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ShoppingError" : {
+        "required" : [ "error" ],
+        "type" : "object",
+        "properties" : {
+          "error" : {
+            "type" : "string",
+            "enum" : [ "invalid_name", "invalid_category", "invalid_quantity", "invalid_store", "invalid_id", "not_found", "store_not_found", "store_exists", "usual_exists" ]
           }
         },
         "additionalProperties" : false

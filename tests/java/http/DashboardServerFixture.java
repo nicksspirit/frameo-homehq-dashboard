@@ -15,6 +15,8 @@ import java.util.List;
 import com.amoah.homehq.todo.TodoFailure;
 import com.amoah.homehq.todo.TodoPolicy;
 import com.amoah.homehq.todo.TodoTask;
+import com.amoah.homehq.shopping.ShoppingFailure;
+import com.amoah.homehq.shopping.ShoppingPolicy;
 
 public final class DashboardServerFixture {
   private static final String SESSION = "host-session-token";
@@ -111,6 +113,7 @@ public final class DashboardServerFixture {
             throw new TodoFailure(404, "not_found");
           }
         },
+        new FixtureShoppingActions(),
         new DashboardServer.PhotoActions() {
           @Override public String read(String key) throws org.json.JSONException {
             if (failPhotoSerialization[0]) {
@@ -260,6 +263,182 @@ public final class DashboardServerFixture {
     } catch (org.json.JSONException failure) {
       return "{\"actionError\":\"Fixture weather action failed.\"}";
     }
+  }
+
+  private static final class FixtureShoppingActions implements DashboardServer.ShoppingActions {
+    private final List<ShoppingPolicy.Item> catalog = new ArrayList<>();
+    private final List<ShoppingPolicy.Item> active = new ArrayList<>();
+    private final List<ShoppingPolicy.Store> stores = new ArrayList<>();
+    private final List<ShoppingPolicy.Usual> usuals = new ArrayList<>();
+    private int nextId = 1;
+
+    @Override public String read() throws org.json.JSONException { return snapshot(); }
+
+    @Override public String addItem(String name, String category, String quantity, String storeId)
+        throws org.json.JSONException {
+      int amount = quantity(quantity);
+      add(name(name), category(category), amount, optional(storeId));
+      return snapshot();
+    }
+
+    @Override public String addCatalogItem(String id, String quantity, String storeId)
+        throws org.json.JSONException {
+      ShoppingPolicy.Item entry = catalogItem(id);
+      add(entry.name(), entry.category(), quantity(quantity), optional(storeId));
+      return snapshot();
+    }
+
+    @Override public String setQuantity(String id, String quantity) throws org.json.JSONException {
+      int index = activeIndex(id);
+      ShoppingPolicy.Item item = active.get(index);
+      active.set(index, new ShoppingPolicy.Item(item.id(), item.name(), item.category(), quantity(quantity), item.storeId()));
+      return snapshot();
+    }
+
+    @Override public String checkOff(String id) throws org.json.JSONException {
+      active.remove(activeIndex(id));
+      return snapshot();
+    }
+
+    @Override public String clear() throws org.json.JSONException { active.clear(); return snapshot(); }
+
+    @Override public String addStore(String value) throws org.json.JSONException {
+      String clean = name(value);
+      if (stores.stream().anyMatch(store -> store.name().equalsIgnoreCase(clean))) {
+        throw new ShoppingFailure(409, "store_exists");
+      }
+      stores.add(new ShoppingPolicy.Store(id(), clean));
+      return snapshot();
+    }
+
+    @Override public String renameStore(String id, String value) throws org.json.JSONException {
+      int index = storeIndex(id);
+      ShoppingPolicy.Store before = stores.get(index);
+      stores.set(index, new ShoppingPolicy.Store(id, name(value)));
+      return snapshot();
+    }
+
+    @Override public String removeStore(String id) throws org.json.JSONException {
+      stores.remove(storeIndex(id));
+      for (int i = 0; i < active.size(); i++) {
+        ShoppingPolicy.Item item = active.get(i);
+        if (id.equals(item.storeId())) active.set(i, new ShoppingPolicy.Item(item.id(), item.name(),
+            item.category(), item.quantity(), null));
+      }
+      for (int i = 0; i < usuals.size(); i++) {
+        ShoppingPolicy.Usual usual = usuals.get(i);
+        if (id.equals(usual.preferredStoreId())) usuals.set(i,
+            new ShoppingPolicy.Usual(usual.id(), usual.name(), usual.category(), null));
+      }
+      return snapshot();
+    }
+
+    @Override public String addUsual(String value, String group, String preferredStoreId) throws org.json.JSONException {
+      String clean = name(value);
+      String cleanGroup = category(group);
+      if (usuals.stream().anyMatch(usual -> usual.name().equalsIgnoreCase(clean)
+          && usual.category().equalsIgnoreCase(cleanGroup))) throw new ShoppingFailure(409, "usual_exists");
+      if (preferredStoreId != null && !preferredStoreId.isEmpty()) storeIndex(preferredStoreId);
+      usuals.add(new ShoppingPolicy.Usual(id(), clean, cleanGroup, optional(preferredStoreId)));
+      return snapshot();
+    }
+
+    @Override public String updateUsual(String id, String value, String group, String preferredStoreId)
+        throws org.json.JSONException {
+      int index = usualIndex(id);
+      if (preferredStoreId != null && !preferredStoreId.isEmpty()) storeIndex(preferredStoreId);
+      usuals.set(index, new ShoppingPolicy.Usual(id, name(value), category(group), optional(preferredStoreId)));
+      return snapshot();
+    }
+
+    @Override public String removeUsual(String id) throws org.json.JSONException {
+      usuals.remove(usualIndex(id));
+      return snapshot();
+    }
+
+    @Override public String addUsualToList(String id) throws org.json.JSONException {
+      ShoppingPolicy.Usual usual = usuals.get(usualIndex(id));
+      add(usual.name(), usual.category(), 1, usual.preferredStoreId());
+      return snapshot();
+    }
+
+    private void add(String value, String group, int amount, String storeId) {
+      if (storeId != null) storeIndex(storeId);
+      ShoppingPolicy.Item match = catalog.stream().filter(item -> item.name().equalsIgnoreCase(value)
+          && item.category().equalsIgnoreCase(group)).findFirst().orElse(null);
+      if (match == null) {
+        match = new ShoppingPolicy.Item(id(), value, group, 1, null);
+        catalog.add(match);
+      }
+      for (int index = 0; index < active.size(); index++) {
+        ShoppingPolicy.Item current = active.get(index);
+        if (!current.id().equals(match.id())) continue;
+        active.set(index, new ShoppingPolicy.Item(current.id(), current.name(), current.category(),
+            current.quantity() + amount, current.storeId()));
+        return;
+      }
+      active.add(new ShoppingPolicy.Item(match.id(), match.name(), match.category(), amount, storeId));
+    }
+
+    private String snapshot() throws org.json.JSONException {
+      org.json.JSONArray activeJson = new org.json.JSONArray();
+      org.json.JSONArray recyclableJson = new org.json.JSONArray();
+      for (ShoppingPolicy.Item item : active) activeJson.put(new org.json.JSONObject().put("id", item.id())
+          .put("name", item.name()).put("category", item.category()).put("quantity", item.quantity())
+          .put("storeId", item.storeId() == null ? org.json.JSONObject.NULL : item.storeId()));
+      for (ShoppingPolicy.Item item : catalog) {
+        if (active.stream().anyMatch(current -> current.id().equals(item.id()))) continue;
+        recyclableJson.put(new org.json.JSONObject().put("id", item.id()).put("name", item.name())
+            .put("category", item.category()));
+      }
+      org.json.JSONArray storesJson = new org.json.JSONArray();
+      for (ShoppingPolicy.Store store : stores) storesJson.put(new org.json.JSONObject().put("id", store.id())
+          .put("name", store.name()));
+      org.json.JSONArray usualsJson = new org.json.JSONArray();
+      for (ShoppingPolicy.Usual usual : usuals) usualsJson.put(new org.json.JSONObject().put("id", usual.id())
+          .put("name", usual.name()).put("category", usual.category())
+          .put("preferredStoreId", usual.preferredStoreId() == null ? org.json.JSONObject.NULL : usual.preferredStoreId()));
+      return new org.json.JSONObject().put("items", activeJson).put("recyclable", recyclableJson)
+          .put("stores", storesJson).put("usuals", usualsJson).toString();
+    }
+
+    private ShoppingPolicy.Item catalogItem(String id) {
+      return catalog.stream().filter(item -> item.id().equals(id)).findFirst().orElseThrow(this::missing);
+    }
+    private int activeIndex(String id) {
+      for (int i = 0; i < active.size(); i++) if (active.get(i).id().equals(id)) return i;
+      throw missing();
+    }
+    private int storeIndex(String id) {
+      for (int i = 0; i < stores.size(); i++) if (stores.get(i).id().equals(id)) return i;
+      throw new ShoppingFailure(404, "store_not_found");
+    }
+    private int usualIndex(String id) {
+      for (int i = 0; i < usuals.size(); i++) if (usuals.get(i).id().equals(id)) return i;
+      throw missing();
+    }
+    private ShoppingFailure missing() { return new ShoppingFailure(404, "not_found"); }
+    private String id() { return "shopping-" + nextId++; }
+    private int quantity(String value) {
+      try {
+        int parsed = Integer.parseInt(value);
+        if (parsed < 1 || parsed > 999) throw new NumberFormatException();
+        return parsed;
+      } catch (RuntimeException invalid) { throw new ShoppingFailure(400, "invalid_quantity"); }
+    }
+    private String name(String value) {
+      if (value == null || value.trim().isEmpty() || value.trim().length() > 100) {
+        throw new ShoppingFailure(400, "invalid_name");
+      }
+      return value.trim();
+    }
+    private String category(String value) {
+      if (value == null || value.trim().isEmpty() || value.trim().length() > 60) {
+        throw new ShoppingFailure(400, "invalid_category");
+      }
+      return value.trim();
+    }
+    private String optional(String value) { return value == null || value.isEmpty() ? null : value; }
   }
 
   private static File photoFile(String name, byte[] contents) throws IOException {

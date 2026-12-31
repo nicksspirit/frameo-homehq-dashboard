@@ -11,16 +11,19 @@ final class DashboardApiDispatcher {
 
   private final DashboardServer.CalendarActions calendar;
   private final DashboardServer.TodoActions todo;
+  private final DashboardServer.ShoppingActions shopping;
   private final DashboardServer.PhotoActions photos;
   private final DashboardServer.SettingsActions settings;
   private final DashboardServer.WeatherActions weather;
   private final String imageToken;
 
   DashboardApiDispatcher(DashboardServer.CalendarActions calendar, DashboardServer.TodoActions todo,
+      DashboardServer.ShoppingActions shopping,
       DashboardServer.PhotoActions photos,
       DashboardServer.SettingsActions settings, DashboardServer.WeatherActions weather, String imageToken) {
     this.calendar = Objects.requireNonNull(calendar, "calendar");
     this.todo = Objects.requireNonNull(todo, "todo");
+    this.shopping = Objects.requireNonNull(shopping, "shopping");
     this.photos = Objects.requireNonNull(photos, "photos");
     this.settings = Objects.requireNonNull(settings, "settings");
     this.weather = Objects.requireNonNull(weather, "weather");
@@ -59,6 +62,26 @@ final class DashboardApiDispatcher {
         return ok(todo.complete(query.get("id"), query.get("completedDate"), query.get("completedAt")));
       case TODO_DELETE:
         return ok(todo.delete(query.get("id")));
+      case SHOPPING_LIST: return ok(shopping.read());
+      case SHOPPING_ADD_ITEM:
+        return ok(shopping.addItem(query.get("name"), query.get("category"),
+            defaultValue(query.get("quantity"), "1"), query.get("storeId")));
+      case SHOPPING_ADD_CATALOG:
+        return ok(shopping.addCatalogItem(query.get("id"), defaultValue(query.get("quantity"), "1"),
+            query.get("storeId")));
+      case SHOPPING_QUANTITY: return ok(shopping.setQuantity(query.get("id"), query.get("quantity")));
+      case SHOPPING_CHECK: return ok(shopping.checkOff(query.get("id")));
+      case SHOPPING_CLEAR: return ok(shopping.clear());
+      case SHOPPING_ADD_STORE: return ok(shopping.addStore(query.get("name")));
+      case SHOPPING_RENAME_STORE: return ok(shopping.renameStore(query.get("id"), query.get("name")));
+      case SHOPPING_REMOVE_STORE: return ok(shopping.removeStore(query.get("id")));
+      case SHOPPING_ADD_USUAL:
+        return ok(shopping.addUsual(query.get("name"), query.get("category"), query.get("preferredStoreId")));
+      case SHOPPING_UPDATE_USUAL:
+        return ok(shopping.updateUsual(query.get("id"), query.get("name"), query.get("category"),
+            query.get("preferredStoreId")));
+      case SHOPPING_REMOVE_USUAL: return ok(shopping.removeUsual(query.get("id")));
+      case SHOPPING_ADD_USUAL_TO_LIST: return ok(shopping.addUsualToList(query.get("id")));
       default: return new Response("404 Not Found", null);
     }
   }
@@ -85,5 +108,9 @@ final class DashboardApiDispatcher {
 
   private static Response ok(String body) {
     return new Response("200 OK", body);
+  }
+
+  private static String defaultValue(String value, String fallback) {
+    return value == null ? fallback : value;
   }
 }

@@ -29,6 +29,19 @@ final class DashboardRouteCatalog {
     TODO_ADD,
     TODO_COMPLETE,
     TODO_DELETE,
+    SHOPPING_LIST,
+    SHOPPING_ADD_ITEM,
+    SHOPPING_ADD_CATALOG,
+    SHOPPING_QUANTITY,
+    SHOPPING_CHECK,
+    SHOPPING_CLEAR,
+    SHOPPING_ADD_STORE,
+    SHOPPING_RENAME_STORE,
+    SHOPPING_REMOVE_STORE,
+    SHOPPING_ADD_USUAL,
+    SHOPPING_UPDATE_USUAL,
+    SHOPPING_REMOVE_USUAL,
+    SHOPPING_ADD_USUAL_TO_LIST,
     OPENAPI
   }
 
@@ -82,6 +95,12 @@ final class DashboardRouteCatalog {
   static final Parameter TODO_CREATED_AT = new Parameter("createdAt", "Creation time as Unix epoch milliseconds.", true, "LongString");
   static final Parameter TODO_COMPLETED_DATE = new Parameter("completedDate", "Local completion date.", true, "DateString");
   static final Parameter TODO_COMPLETED_AT = new Parameter("completedAt", "Completion time as Unix epoch milliseconds.", true, "LongString");
+  static final Parameter SHOPPING_ID = new Parameter("id", "Stable Shopping item, Store, or Usual identifier.", true, "String");
+  static final Parameter SHOPPING_NAME = new Parameter("name", "Shopping item, Store, or Usual name.", true, "String");
+  static final Parameter SHOPPING_CATEGORY = new Parameter("category", "Shopping item category.", true, "String");
+  static final Parameter SHOPPING_QUANTITY = new Parameter("quantity", "Positive item quantity, from 1 through 999.", false, "IntegerString");
+  static final Parameter SHOPPING_STORE = new Parameter("storeId", "Store identifier, or empty for No store.", false, "String");
+  static final Parameter SHOPPING_PREFERRED_STORE = new Parameter("preferredStoreId", "Preferred Store identifier, or empty for No store.", false, "String");
 
   static final List<Route> ROUTES = Collections.unmodifiableList(Arrays.asList(
       route(new RouteDefinition("GET", "/api/weather", "getWeather", "Read dashboard weather state",
@@ -131,6 +150,32 @@ final class DashboardRouteCatalog {
       route(new RouteDefinition("POST", "/api/todo/delete", "deleteTodoTask",
           "Permanently delete an active or completed To-do task", "TodoDeleteResult", Arrays.asList(TODO_ID),
           "HomeHQSession")),
+      route(new RouteDefinition("GET", "/api/shopping", "getShopping", "Read the Shopping list and reusable entries",
+          "ShoppingSnapshot", Collections.emptyList(), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/items", "addShoppingItem", "Add an item to the active Shopping list",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_NAME, SHOPPING_CATEGORY, SHOPPING_QUANTITY, SHOPPING_STORE), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/items/catalog", "addShoppingCatalogItem", "Add a recyclable item to Shopping",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID, SHOPPING_QUANTITY, SHOPPING_STORE), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/items/quantity", "setShoppingQuantity", "Set an active item quantity",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID, new Parameter("quantity", "Positive item quantity.", true, "IntegerString")), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/items/check", "checkOffShoppingItem", "Check off and recycle an item",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/clear", "clearShoppingList", "Clear active items into the recyclable catalog",
+          "ShoppingSnapshot", Collections.emptyList(), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/stores", "addShoppingStore", "Add a Store",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_NAME), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/stores/rename", "renameShoppingStore", "Rename a Store",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID, SHOPPING_NAME), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/stores/remove", "removeShoppingStore", "Remove a Store and move its items to No store",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/usuals", "addShoppingUsual", "Add a reusable Shopping Usual",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_NAME, SHOPPING_CATEGORY, SHOPPING_PREFERRED_STORE), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/usuals/update", "updateShoppingUsual", "Update a reusable Shopping Usual",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID, SHOPPING_NAME, SHOPPING_CATEGORY, SHOPPING_PREFERRED_STORE), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/usuals/remove", "removeShoppingUsual", "Remove a reusable Shopping Usual",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/shopping/usuals/add", "addShoppingUsualToList", "Add a Usual to the active Shopping list",
+          "ShoppingSnapshot", Arrays.asList(SHOPPING_ID), "HomeHQSession")),
       route(new RouteDefinition("GET", "/openapi.json", "getOpenApiDocument",
           "Read the generated OpenAPI document", "OpenApiDocument", Collections.emptyList(), "HomeHQSession"))
   ));
@@ -179,6 +224,7 @@ final class DashboardRouteCatalog {
   private static List<String> errorsFor(String path) {
     int[] statuses = path.startsWith("/photo/") ? new int[] {400, 403, 404, 405}
         : "/api/todo/complete".equals(path) ? new int[] {400, 403, 404, 409, 500}
+        : path.startsWith("/api/shopping") ? new int[] {400, 403, 404, 409, 500}
         : new int[] {400, 403, 404, 500};
     List<String> result = new ArrayList<>(statuses.length);
 
@@ -206,6 +252,19 @@ final class DashboardRouteCatalog {
       case "addTodoTask": return Handler.TODO_ADD;
       case "completeTodoTask": return Handler.TODO_COMPLETE;
       case "deleteTodoTask": return Handler.TODO_DELETE;
+      case "getShopping": return Handler.SHOPPING_LIST;
+      case "addShoppingItem": return Handler.SHOPPING_ADD_ITEM;
+      case "addShoppingCatalogItem": return Handler.SHOPPING_ADD_CATALOG;
+      case "setShoppingQuantity": return Handler.SHOPPING_QUANTITY;
+      case "checkOffShoppingItem": return Handler.SHOPPING_CHECK;
+      case "clearShoppingList": return Handler.SHOPPING_CLEAR;
+      case "addShoppingStore": return Handler.SHOPPING_ADD_STORE;
+      case "renameShoppingStore": return Handler.SHOPPING_RENAME_STORE;
+      case "removeShoppingStore": return Handler.SHOPPING_REMOVE_STORE;
+      case "addShoppingUsual": return Handler.SHOPPING_ADD_USUAL;
+      case "updateShoppingUsual": return Handler.SHOPPING_UPDATE_USUAL;
+      case "removeShoppingUsual": return Handler.SHOPPING_REMOVE_USUAL;
+      case "addShoppingUsualToList": return Handler.SHOPPING_ADD_USUAL_TO_LIST;
       case "getOpenApiDocument": return Handler.OPENAPI;
       case "getPhotoDisplay":
       case "getPhotoThumbnail": return Handler.PHOTO_IMAGE;

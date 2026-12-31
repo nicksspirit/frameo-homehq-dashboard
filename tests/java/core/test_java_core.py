@@ -47,6 +47,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/settings/SettingsPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/todo/TodoTask.java",
                 ROOT / "src/android/src/com/amoah/homehq/todo/TodoPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/shopping/ShoppingPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/http/DashboardRouteCatalog.java",
                 pathlib.Path(__file__).with_name("DashboardRouteCatalogTest.java"),
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
@@ -60,6 +61,7 @@ class JavaCoreTests(unittest.TestCase):
                 pathlib.Path(__file__).with_name("WeatherLifecyclePolicyTest.java"),
                 pathlib.Path(__file__).with_name("LocationRepositoryIterationTest.java"),
                 pathlib.Path(__file__).with_name("TodoPolicyTest.java"),
+                pathlib.Path(__file__).with_name("ShoppingPolicyTest.java"),
             ]
 
             # Act
@@ -151,6 +153,13 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            shopping_policy = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.shopping.ShoppingPolicyTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
             route_catalog = subprocess.run(
                 ["java", "-classpath", build_dir, "com.amoah.homehq.http.DashboardRouteCatalogTest"],
                 check=True,
@@ -171,6 +180,7 @@ class JavaCoreTests(unittest.TestCase):
             self.assertEqual(weather_lifecycle.returncode, 0)
             self.assertEqual(location_iteration.returncode, 0)
             self.assertEqual(todo_policy.returncode, 0)
+            self.assertEqual(shopping_policy.returncode, 0)
             self.assertEqual(route_catalog.returncode, 0)
 
 

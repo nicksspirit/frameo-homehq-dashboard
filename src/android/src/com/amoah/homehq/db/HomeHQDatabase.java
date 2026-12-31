@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class HomeHQDatabase extends SQLiteOpenHelper {
-  public static final int VERSION = 4;
+  public static final int VERSION = 5;
   public static final String FAHRENHEIT = "fahrenheit";
   public static final String CELSIUS = "celsius";
   private static final String DELETED_KEY = "deleted_photo_ids";
@@ -28,6 +28,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     createWeather(db);
     createDeletedPhotos(db);
     createTodoTasks(db);
+    createShopping(db);
     migrateDeletedPhotoPreferences(db);
   }
 
@@ -39,6 +40,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
       migrateDeletedPhotoPreferences(db);
     }
     if (oldVersion < 4) createTodoTasks(db);
+    if (oldVersion < 5) createShopping(db);
     if (newVersion > VERSION) throw new IllegalStateException("Unsupported database migration");
   }
 
@@ -83,6 +85,23 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
         + "completed_at INTEGER, CHECK ((completed_date IS NULL) = (completed_at IS NULL)))");
     db.execSQL("CREATE INDEX IF NOT EXISTS todo_tasks_assigned_date ON todo_tasks(assigned_date)");
     db.execSQL("CREATE INDEX IF NOT EXISTS todo_tasks_completed_date ON todo_tasks(completed_date)");
+  }
+
+  private static void createShopping(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS shopping_stores ("
+        + "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS shopping_catalog ("
+        + "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL COLLATE NOCASE, "
+        + "category TEXT NOT NULL COLLATE NOCASE, UNIQUE(name, category))");
+    db.execSQL("CREATE TABLE IF NOT EXISTS shopping_items ("
+        + "catalog_id TEXT PRIMARY KEY NOT NULL REFERENCES shopping_catalog(id) ON DELETE CASCADE, "
+        + "quantity INTEGER NOT NULL CHECK (quantity > 0), "
+        + "store_id TEXT REFERENCES shopping_stores(id) ON DELETE SET NULL)");
+    db.execSQL("CREATE TABLE IF NOT EXISTS shopping_usuals ("
+        + "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL COLLATE NOCASE, "
+        + "category TEXT NOT NULL COLLATE NOCASE, "
+        + "preferred_store_id TEXT REFERENCES shopping_stores(id) ON DELETE SET NULL, "
+        + "UNIQUE(name, category))");
   }
 
   private void migrateDeletedPhotoPreferences(SQLiteDatabase db) {

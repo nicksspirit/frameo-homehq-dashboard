@@ -30,6 +30,11 @@ public final class DashboardRouteCatalogTest {
         "POST", "/api/todo/complete").value;
     equal(DashboardRouteCatalog.Handler.TODO_COMPLETE, todoCompletion.handler());
     equal(List.of("400", "403", "404", "409", "500"), todoCompletion.errors());
+    DashboardRouteCatalog.Route shopping = DashboardRouteCatalog.find("GET", "/api/shopping").value;
+    equal(DashboardRouteCatalog.Handler.SHOPPING_LIST, shopping.handler());
+    equal(List.of("400", "403", "404", "409", "500"), shopping.errors());
+    equal(DashboardRouteCatalog.Handler.SHOPPING_ADD_USUAL_TO_LIST,
+        DashboardRouteCatalog.find("POST", "/api/shopping/usuals/add").value.handler());
   }
 
   private static void defaultsParameterLocationToQuery() {

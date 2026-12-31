@@ -5,6 +5,7 @@ import com.amoah.homehq.calendar.CalendarRequestParser;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.todo.TodoRepository;
+import com.amoah.homehq.shopping.ShoppingRepository;
 import com.amoah.homehq.settings.SettingsPolicy;
 import com.amoah.homehq.clock.ClockRepository;
 import com.amoah.homehq.clock.ClockDetailPolicy;
@@ -116,6 +117,7 @@ public class MainActivity extends Activity {
   private PhotoRepository photos;
   private WeatherRepository weather;
   private TodoRepository todos;
+  private ShoppingRepository shopping;
   private volatile ClockRepository.ClockStatus clockStatus;
   private ClockStatusWorker clockWorker;
   private boolean wifiWasConnected;
@@ -244,6 +246,7 @@ public class MainActivity extends Activity {
     weather = new WeatherRepository(this);
     weather.start();
     todos = new TodoRepository(this, System::currentTimeMillis);
+    shopping = new ShoppingRepository(this);
     ClockRepository clockRepository = AndroidClockAdapters.create(this, () -> {
       boolean allowed = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
           == PackageManager.PERMISSION_GRANTED && wifiConnected()
@@ -668,6 +671,30 @@ public class MainActivity extends Activity {
           return todos.complete(id, completedDate, parseEpochMillis(completedAt));
         }
         @Override public String delete(String id) throws org.json.JSONException { return todos.delete(id); }
+      }, new DashboardServer.ShoppingActions() {
+        @Override public String read() throws org.json.JSONException { return shopping.read(); }
+        @Override public String addItem(String name, String category, String quantity, String storeId)
+            throws org.json.JSONException { return shopping.addItem(name, category, quantity, storeId); }
+        @Override public String addCatalogItem(String id, String quantity, String storeId)
+            throws org.json.JSONException { return shopping.addCatalogItem(id, quantity, storeId); }
+        @Override public String setQuantity(String id, String quantity) throws org.json.JSONException {
+          return shopping.setQuantity(id, quantity);
+        }
+        @Override public String checkOff(String id) throws org.json.JSONException { return shopping.checkOff(id); }
+        @Override public String clear() throws org.json.JSONException { return shopping.clear(); }
+        @Override public String addStore(String name) throws org.json.JSONException { return shopping.addStore(name); }
+        @Override public String renameStore(String id, String name) throws org.json.JSONException {
+          return shopping.renameStore(id, name);
+        }
+        @Override public String removeStore(String id) throws org.json.JSONException { return shopping.removeStore(id); }
+        @Override public String addUsual(String name, String category, String preferredStoreId)
+            throws org.json.JSONException { return shopping.addUsual(name, category, preferredStoreId); }
+        @Override public String updateUsual(String id, String name, String category, String preferredStoreId)
+            throws org.json.JSONException { return shopping.updateUsual(id, name, category, preferredStoreId); }
+        @Override public String removeUsual(String id) throws org.json.JSONException { return shopping.removeUsual(id); }
+        @Override public String addUsualToList(String id) throws org.json.JSONException {
+          return shopping.addUsualToList(id);
+        }
       }, new DashboardServer.PhotoActions() {
         @Override public String read(String imageToken) throws org.json.JSONException { return photos.read(imageToken).toString(); }
         @Override public void favourite(String id, boolean value) throws java.io.IOException { photos.favourite(id, value); }
@@ -1242,6 +1269,7 @@ public class MainActivity extends Activity {
     if (photos != null) photos.close();
     if (weather != null) weather.close();
     if (todos != null) todos.close();
+    if (shopping != null) shopping.close();
     if (clockWorker != null) clockWorker.close();
     if (web != null) web.destroy();
     super.onDestroy();

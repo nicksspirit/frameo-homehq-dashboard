@@ -13,6 +13,7 @@ import com.amoah.homehq.photos.PhotoPolicy;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.todo.TodoRepository;
+import com.amoah.homehq.shopping.ShoppingRepository;
 import com.amoah.homehq.todo.TodoFailure;
 
 import org.json.JSONArray;
@@ -234,6 +235,57 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
           scalarLong(db, "SELECT COUNT(*) FROM todo_tasks WHERE id='" + completedId + "'"));
     } finally {
       db.close();
+    }
+  }
+
+  public void testShoppingItemsStoresUsualsAndRecyclableCatalogPersistAcrossRestart() throws Exception {
+    ShoppingRepository repository = new ShoppingRepository(fresh);
+    String storeId;
+    String itemId;
+    String usualId;
+    try {
+      JSONObject withStore = new JSONObject(repository.addStore("Whole Foods"));
+      storeId = withStore.getJSONArray("stores").getJSONObject(0).getString("id");
+      JSONObject withItem = new JSONObject(repository.addItem("Croissants", "Bakery", "2", storeId));
+      itemId = withItem.getJSONArray("items").getJSONObject(0).getString("id");
+      usualId = new JSONObject(repository.addUsual("Croissants", "Bakery", storeId))
+          .getJSONArray("usuals").getJSONObject(0).getString("id");
+      JSONObject incremented = new JSONObject(repository.addUsualToList(usualId));
+      assertEquals("adding an active usual increments quantity", 3,
+          incremented.getJSONArray("items").getJSONObject(0).getInt("quantity"));
+      assertEquals("duplicate usual keeps current store", storeId,
+          incremented.getJSONArray("items").getJSONObject(0).getString("storeId"));
+
+      repository.renameStore(storeId, "Whole Foods Market");
+      JSONObject movedToNoStore = new JSONObject(repository.removeStore(storeId));
+      assertTrue("removing a Store preserves item without assignment",
+          movedToNoStore.getJSONArray("items").getJSONObject(0).isNull("storeId"));
+      assertTrue("removing a Store clears Usual preference without deleting Usual",
+          movedToNoStore.getJSONArray("usuals").getJSONObject(0).isNull("preferredStoreId"));
+      repository.setQuantity(itemId, "4");
+      JSONObject cleared = new JSONObject(repository.clear());
+      assertEquals("clear removes active rows", 0, cleared.getJSONArray("items").length());
+      assertEquals("clear retains name and category in recyclable catalog", "Croissants",
+          cleared.getJSONArray("recyclable").getJSONObject(0).getString("name"));
+      assertEquals("clear preserves category", "Bakery",
+          cleared.getJSONArray("recyclable").getJSONObject(0).getString("category"));
+    } finally {
+      repository.close();
+    }
+
+    ShoppingRepository restarted = new ShoppingRepository(fresh);
+    try {
+      JSONObject afterRestart = new JSONObject(restarted.read());
+      assertEquals("recyclable catalog survives restart", "Croissants",
+          afterRestart.getJSONArray("recyclable").getJSONObject(0).getString("name"));
+      assertEquals("Usual survives restart", usualId,
+          afterRestart.getJSONArray("usuals").getJSONObject(0).getString("id"));
+      String catalogId = afterRestart.getJSONArray("recyclable").getJSONObject(0).getString("id");
+      JSONObject reactivated = new JSONObject(restarted.addCatalogItem(catalogId, "1", null));
+      assertEquals("dropdown selection restores the item", itemId,
+          reactivated.getJSONArray("items").getJSONObject(0).getString("id"));
+    } finally {
+      restarted.close();
     }
   }
 
