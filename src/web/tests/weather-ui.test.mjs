@@ -144,6 +144,15 @@ async function startFixture() {
         }
         return;
       }
+      if (url.pathname === '/api/photos/favourite' && request.method === 'POST') {
+        const photo = photoRecords.find(record => record.id === url.searchParams.get('id'));
+        if (!photo) json(response, 200, { actionError: 'Photo not found.' });
+        else {
+          photo.fav = url.searchParams.get('value') === '1';
+          json(response, 200, photoPayload(photoRecords));
+        }
+        return;
+      }
       if (url.pathname === '/api/settings/brightness' && request.method === 'GET') {
         json(response, 200, { brightness });
         return;
@@ -830,6 +839,67 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
   });
 });
 
+test('Gallery favourite actions work and Ambient keeps an independent Auto deck', async () => {
+  const fixture = await startFixture();
+  const records = photoSet('independent', 4).map((photo, index) => ({
+    ...photo,
+    date: `2024-12-${String(26 + index).padStart(2, '0')}`,
+  }));
+  fixture.setPhotos(records);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout] img[data-primary-image=true]')");
+    await browser.clickText('Polaroid', '#view-photos [aria-label="Photo layout"]');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=polaroid]')");
+    const photosSource = await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').getAttribute('src')");
+
+    await browser.clickText('Gallery', '#view-photos');
+    await browser.waitFor("document.querySelector('#floating-dialog')?.open");
+    const gallery = await browser.evaluate(`(() => ({
+      photoCount: document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length,
+    }))()`);
+    assert.equal(gallery.photoCount, records.length);
+    assert.equal(await browser.evaluate("document.querySelector('#floating-dialog').textContent.includes('Upload photo')"), false);
+    await browser.evaluate(`document.querySelector('#floating-dialog [data-testid=photo-thumbnail]').click()`);
+    await browser.clickText('Add favourite', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Remove favourite')");
+    await browser.evaluate("document.querySelector('#floating-dialog [data-testid=gallery-close]').click()");
+
+    await browser.clickText('Today', 'nav');
+    const point = await browser.evaluate(`(() => {
+      const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 2 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 2 });
+    await browser.waitFor("document.querySelector('#ambient [data-testid=slideshow-slide][data-layout] img[data-primary-image=true]')");
+    const ambient = await browser.evaluate(`(() => ({
+      layout: document.querySelector('#ambient [data-testid=slideshow-slide]').dataset.layout,
+      source: document.querySelector('#ambient [data-primary-image=true]').getAttribute('src'),
+    }))()`);
+    assert.ok(['cover', 'pair', 'collage', 'polaroid'].includes(ambient.layout));
+
+    await browser.evaluate("document.querySelector('#ambient').click()");
+    await browser.clickText('Photos', 'nav');
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide]').dataset.layout"), 'polaroid');
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').getAttribute('src')"), photosSource);
+
+    await browser.clickText('Today', 'nav');
+    const secondPoint = await browser.evaluate(`(() => {
+      const rect = document.querySelector('#view-home .p-nb-clock-time').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...secondPoint, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...secondPoint, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...secondPoint, button: 'left', clickCount: 2 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...secondPoint, button: 'left', clickCount: 2 });
+    await browser.waitFor("document.querySelector('#ambient [data-testid=slideshow-slide][data-layout] img[data-primary-image=true]')");
+    assert.equal(await browser.evaluate("document.querySelector('#ambient [data-primary-image=true]').getAttribute('src')"), ambient.source);
+  });
+});
+
 test('Photos remove deleted photos from current, queue, and history before resume', async () => {
   const fixture = await startFixture();
   const records = ['removed', 'kept-one', 'kept-two'].map((id, index) => {
@@ -849,11 +919,7 @@ test('Photos remove deleted photos from current, queue, and history before resum
 
     await browser.clickText('Gallery', '#view-photos');
     await browser.waitFor("document.querySelector('#floating-dialog')?.open");
-    await browser.evaluate(`(() => {
-      const thumbnail = [...document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]')]
-        .find(button => button.querySelector('img')?.getAttribute('src') === ${JSON.stringify(removed.thumbnailUrl)});
-      thumbnail?.click();
-    })()`);
+    await browser.evaluate(`document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]')[${records.indexOf(removed)}].click()`);
     await browser.clickText('Delete photo', '#floating-dialog');
     await browser.clickText('Delete photo', '#floating-dialog');
     await browser.waitFor("document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length === 2");
