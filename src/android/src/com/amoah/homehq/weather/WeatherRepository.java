@@ -136,8 +136,15 @@ public final class WeatherRepository implements AutoCloseable {
 
   public synchronized void refresh(boolean manual) {
     long now = System.currentTimeMillis();
-    WeatherPolicy.RefreshPlan plan = WeatherPolicy.planRefresh(active && !closed, loading, manual,
-        nextRefreshAt, now, requesting, updatingLocation);
+    WeatherPolicy.RefreshInput input = new WeatherPolicy.RefreshInput(
+        active && !closed,
+        loading,
+        manual,
+        nextRefreshAt,
+        now,
+        requesting,
+        updatingLocation);
+    WeatherPolicy.RefreshPlan plan = WeatherPolicy.planRefresh(input);
     if (plan.action() == WeatherPolicy.Action.SKIP) return;
     requesting = true;
     snapshot = null;

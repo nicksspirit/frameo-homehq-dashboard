@@ -27,16 +27,26 @@ public final class FeaturePolicyTest {
   }
 
   private static void schedulesWeatherRefreshFromExplicitInputs() {
-    WeatherPolicy.RefreshPlan due = WeatherPolicy.planRefresh(true, false, false,
+    WeatherPolicy.RefreshInput dueInput = refreshInput(true, false, false,
         1000, 1000, false, false);
-    WeatherPolicy.RefreshPlan deferred = WeatherPolicy.planRefresh(true, false, false,
+    WeatherPolicy.RefreshInput deferredInput = refreshInput(true, false, false,
         1001, 1000, false, false);
-    WeatherPolicy.RefreshPlan manual = WeatherPolicy.planRefresh(true, false, true,
+    WeatherPolicy.RefreshInput manualInput = refreshInput(true, false, true,
         1001, 1000, false, false);
+
+    WeatherPolicy.RefreshPlan due = WeatherPolicy.planRefresh(dueInput);
+    WeatherPolicy.RefreshPlan deferred = WeatherPolicy.planRefresh(deferredInput);
+    WeatherPolicy.RefreshPlan manual = WeatherPolicy.planRefresh(manualInput);
 
     equal(WeatherPolicy.Action.FETCH, due.action());
     equal(WeatherPolicy.Reason.NOT_DUE, deferred.reason());
     equal(WeatherPolicy.Action.FETCH, manual.action());
+  }
+
+  private static WeatherPolicy.RefreshInput refreshInput(boolean active, boolean loading,
+      boolean manual, long nextRefreshAt, long now, boolean requesting, boolean updatingLocation) {
+    return new WeatherPolicy.RefreshInput(active, loading, manual, nextRefreshAt, now,
+        requesting, updatingLocation);
   }
 
   private static void equal(Object expected, Object actual) {
