@@ -179,7 +179,7 @@ async function openPage(browser) {
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: ORIGIN + '/' });
   await waitFor("document.readyState === 'complete' && Boolean(document.querySelector('#stage'))");
-  return { evaluate, waitFor, screenshot, close: () => socket.close() };
+  return { send, evaluate, waitFor, screenshot, close: () => socket.close() };
 }
 
 async function close(browser, tab) {
@@ -336,6 +336,71 @@ test('To-do and Shopping forms and management dialogs fit at 1280x800', async ()
       await tab.waitFor("!document.querySelector('#floating-dialog')?.open");
     }
   }, scenario(6, 10));
+});
+
+test('Shopping forms and management dialogs stay usable in a reduced visual viewport', async () => {
+  await mkdir(screenshotDir, { recursive: true });
+  await withPage(async tab => {
+    await tab.waitFor("document.querySelector('#view-home:not([hidden]) [data-testid=today-clock]')");
+    await tab.evaluate(`[...document.querySelectorAll('#rail button')].find(button => button.textContent.includes('Shopping')).click()`);
+    await tab.waitFor("document.querySelector('#view-shopping:not([hidden]) [class*=addPanel]')");
+    await tab.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 430, deviceScaleFactor: 1, mobile: false });
+    await tab.evaluate("document.querySelector('#shopping-entry').focus()");
+    await tab.waitFor("document.activeElement?.id === 'shopping-entry'");
+    await new Promise(resolve => setTimeout(resolve, 120));
+    await tab.screenshot(join(screenshotDir, 'shopping-form-reduced-viewport.png'));
+    const addForm = await tab.evaluate(`(() => {
+      const input = document.querySelector('#shopping-entry');
+      const button = document.querySelector('#view-shopping [class*=addButton]');
+      const inputBox = input.getBoundingClientRect();
+      const buttonBox = button.getBoundingClientRect();
+      return {
+        input: { top: inputBox.top, bottom: inputBox.bottom, width: input.offsetWidth, height: input.offsetHeight },
+        button: { top: buttonBox.top, bottom: buttonBox.bottom, width: button.offsetWidth, height: button.offsetHeight },
+        viewportHeight: window.innerHeight,
+      };
+    })()`);
+    assert.ok(addForm.input.top >= 0 && addForm.input.bottom <= addForm.viewportHeight, 'Add an Item field must stay inside the reduced viewport');
+    assert.ok(addForm.button.top >= 0 && addForm.button.bottom <= addForm.viewportHeight, 'Add an Item action must stay inside the reduced viewport');
+    assert.ok(addForm.input.height >= 44 && addForm.button.height >= 44, 'Shopping form controls must retain touch targets');
+
+    for (const [name, label] of [['stores', 'Manage Stores'], ['usuals', 'Manage Usuals']]) {
+      await tab.evaluate(`[...document.querySelectorAll('#view-shopping button')].find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
+      await tab.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [class*=body]')");
+      await tab.evaluate("document.querySelector('#floating-dialog input').focus()");
+      await new Promise(resolve => setTimeout(resolve, 120));
+      await tab.screenshot(join(screenshotDir, `shopping-${name}-reduced-viewport.png`));
+      const dialog = await tab.evaluate(`(() => {
+        const panel = document.querySelector('#floating-dialog [class*=panel]');
+        const body = panel.querySelector('[class*=body]');
+        const input = panel.querySelector('input');
+        const footer = panel.querySelector('[class*=footer]');
+        const done = footer.querySelector('button');
+        const submit = panel.querySelector('form button[type=submit]');
+        const inputBox = input.getBoundingClientRect();
+        const footerBox = footer.getBoundingClientRect();
+        const doneBox = done.getBoundingClientRect();
+        const submitBox = submit.getBoundingClientRect();
+        const controls = [...panel.querySelectorAll('button, input, select')];
+        return {
+          input: { top: inputBox.top, bottom: inputBox.bottom },
+          footer: { top: footerBox.top, bottom: footerBox.bottom },
+          done: { top: doneBox.top, bottom: doneBox.bottom, width: done.offsetWidth, height: done.offsetHeight },
+          submit: { top: submitBox.top, bottom: submitBox.bottom, width: submit.offsetWidth, height: submit.offsetHeight },
+          body: { clientHeight: body.clientHeight, scrollHeight: body.scrollHeight },
+          controls: controls.map(control => ({ width: control.offsetWidth, height: control.offsetHeight })),
+          viewportHeight: window.innerHeight,
+        };
+      })()`);
+      assert.ok(dialog.input.top >= 0 && dialog.input.bottom <= dialog.viewportHeight, `${name}: focused field must stay inside the reduced viewport`);
+      assert.ok(dialog.footer.top >= 0 && dialog.footer.bottom <= dialog.viewportHeight, `${name}: footer must stay inside the reduced viewport`);
+      assert.ok(dialog.done.top >= 0 && dialog.done.bottom <= dialog.viewportHeight, `${name}: Done action must stay inside the reduced viewport`);
+      assert.ok(dialog.submit.top >= 0 && dialog.submit.bottom <= dialog.viewportHeight, `${name}: form submit action must stay inside the reduced viewport`);
+      assert.ok(dialog.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must retain touch targets`);
+      await tab.evaluate("document.querySelector('#floating-dialog [class*=close]').click()");
+      await tab.waitFor("!document.querySelector('#floating-dialog')?.open");
+    }
+  }, scenario(2, 2));
 });
 
 test('dashboard fills remaining viewport without sidebar overlap', async () => {
