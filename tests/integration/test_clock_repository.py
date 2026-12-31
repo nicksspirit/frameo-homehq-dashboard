@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLOCK_REPOSITORY = ROOT / "src/android/src/com/amoah/homehq/clock/ClockRepository.java"
 CLOCK_DETAIL_POLICY = ROOT / "src/android/src/com/amoah/homehq/clock/ClockDetailPolicy.java"
 CLOCK_STATUS_WORKER = ROOT / "src/android/src/com/amoah/homehq/clock/ClockStatusWorker.java"
+CLOCK_REFRESH_TICKET = ROOT / "src/android/src/com/amoah/homehq/clock/ClockRefreshTicket.java"
 CONTRACT = ROOT / "tests/fixtures/ClockRepositoryContract.java"
 
 
@@ -18,10 +19,10 @@ class ClockRepositoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="homehq-clock-") as output:
             subprocess.run(
                 [
-                    "javac", "-source", "8", "-target", "8", "-Xlint:-options",
+                    "javac", "--release", "17",
                     "-d", output,
                     str(CLOCK_REPOSITORY), str(CLOCK_DETAIL_POLICY), str(CLOCK_STATUS_WORKER),
-                    str(CONTRACT),
+                    str(CLOCK_REFRESH_TICKET), str(CONTRACT),
                 ],
                 cwd=ROOT,
                 check=True,
