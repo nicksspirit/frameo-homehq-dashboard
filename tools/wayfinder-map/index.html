@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Wayfinder field map</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23111917'/%3E%3Cpath d='M5 6h6v6H5zM21 4h6v6h-6zM11 21h10v6H11z' fill='%23e2b85c'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="paper-grain" aria-hidden="true"></div>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Wayfinder field map home">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M4 6h6v6H4zM22 4h6v6h-6zM11 21h10v6H11z" />
+          <path class="route" d="M10 9h9v6h-6v6h8" />
+        </svg>
+        <span>Wayfinder</span>
+      </a>
+      <div class="sync" aria-live="polite">
+        <span class="sync-mark" aria-hidden="true"></span>
+        <span id="sync-label">Reading the tracker</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="map-header" aria-labelledby="map-title">
+        <div class="map-title-block">
+          <p class="eyebrow">Field map · <span id="map-path">.scratch</span></p>
+          <h1 id="map-title">HomeHQ</h1>
+          <p class="destination" id="destination">Loading the destination.</p>
+        </div>
+        <nav class="map-switcher" id="map-switcher" aria-label="Maps"></nav>
+      </section>
+
+      <section class="counts" aria-label="Ticket counts">
+        <div><span class="count-value" id="count-ready">0</span><span>Ready</span></div>
+        <div><span class="count-value" id="count-claimed">0</span><span>Claimed</span></div>
+        <div><span class="count-value" id="count-blocked">0</span><span>Blocked</span></div>
+        <div><span class="count-value" id="count-resolved">0</span><span>Resolved</span></div>
+      </section>
+
+      <section class="atlas" aria-labelledby="atlas-title">
+        <div class="atlas-heading">
+          <div>
+            <p class="eyebrow">Route atlas</p>
+            <h2 id="atlas-title">Open the path</h2>
+          </div>
+          <div class="atlas-controls">
+            <div class="view-switcher" role="group" aria-label="Map view">
+              <button type="button" data-view="trail" aria-pressed="false">Ticket trail</button>
+              <button type="button" data-view="dependencies" aria-pressed="true">Dependencies</button>
+            </div>
+            <fieldset class="filters">
+              <legend class="sr-only">Filter tickets</legend>
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="ready" aria-pressed="false">Ready</button>
+              <button type="button" data-filter="blocked" aria-pressed="false">Blocked</button>
+              <button type="button" data-filter="resolved" aria-pressed="false">Resolved</button>
+            </fieldset>
+          </div>
+        </div>
+        <div class="map-board" id="map-board" data-view="dependencies">
+          <div class="trail-view" id="trail-view" hidden>
+            <div class="route-line route-line--one" aria-hidden="true"></div>
+            <div class="route-line route-line--two" aria-hidden="true"></div>
+            <ol class="ticket-trail" id="ticket-trail"></ol>
+            <div class="empty-board" id="empty-board" hidden>
+              <span class="empty-sign" aria-hidden="true">?</span>
+              <p>No tickets in this view.</p>
+            </div>
+          </div>
+          <div class="dependency-view" id="dependency-view">
+            <p class="dependency-help" id="dependency-help">Paths run from a blocker to the ticket it unlocks. Select a ticket to read it.</p>
+            <div class="dependency-scroll" id="dependency-scroll" tabindex="0" aria-label="Scrollable dependency graph">
+              <div class="dependency-canvas" id="dependency-canvas">
+                <svg class="dependency-edges" id="dependency-edges" aria-hidden="true">
+                  <defs>
+                    <marker id="arrow-ready" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" /></marker>
+                    <marker id="arrow-claimed" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" /></marker>
+                    <marker id="arrow-blocked" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" /></marker>
+                    <marker id="arrow-resolved" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" /></marker>
+                  </defs>
+                  <g id="dependency-lines"></g>
+                </svg>
+                <div class="dependency-nodes" id="dependency-nodes"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="legend" aria-label="Ticket legend">
+          <span><i class="legend-mark ready">!</i>Ready to claim</span>
+          <span><i class="legend-mark blocked">×</i>Blocked route</span>
+          <span><i class="legend-mark resolved">✓</i>Resolved</span>
+          <span><i class="legend-mark claimed">•</i>In hand</span>
+          <span class="legend-direction" aria-hidden="true">Blocker <i></i> dependent</span>
+        </div>
+      </section>
+
+      <section class="field-notes" aria-labelledby="notes-title">
+        <div class="field-notes-heading">
+          <p class="eyebrow">Field notes</p>
+          <h2 id="notes-title">What the map knows</h2>
+        </div>
+        <div class="notes-grid">
+          <article class="note-panel note-panel--wide">
+            <p class="section-kicker">Destination</p>
+            <div class="markdown-text" id="map-destination"></div>
+          </article>
+          <article class="note-panel">
+            <p class="section-kicker">Notes</p>
+            <div class="markdown-text" id="map-notes"></div>
+          </article>
+          <article class="note-panel">
+            <p class="section-kicker">Not yet specified</p>
+            <div class="markdown-text" id="not-yet-specified"></div>
+          </article>
+          <article class="note-panel note-panel--wide">
+            <p class="section-kicker">Decisions so far</p>
+            <div class="markdown-text decision-list" id="decisions-so-far"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <dialog class="issue-dialog" id="issue-dialog" aria-labelledby="dialog-title">
+      <div class="dialog-shell">
+        <header class="dialog-header">
+          <div>
+            <p class="dialog-meta" id="dialog-meta"></p>
+            <h2 id="dialog-title">Ticket</h2>
+          </div>
+          <button class="icon-button" id="close-dialog" type="button" aria-label="Close ticket">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+        <div class="dialog-status" id="dialog-status"></div>
+        <article class="dialog-body markdown-text" id="dialog-body"></article>
+        <footer class="dialog-footer">
+          <span id="dialog-path"></span>
+          <button class="text-button" id="copy-path" type="button">Copy path</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <noscript>This map needs JavaScript to read the local Markdown tracker.</noscript>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
