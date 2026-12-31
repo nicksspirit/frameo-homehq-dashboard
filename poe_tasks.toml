@@ -18,6 +18,8 @@ _fetch-java-http-deps = { cmd = "bash scripts/fetch-java-http-deps.sh" }
 _test-java-http = { cmd = "python3 -m unittest discover -s tests/java/http -p test_dashboard_http.py -v" }
 _test-java-http-query-decoding = { cmd = "python3 -m unittest discover -s tests/java/http -p test_query_decoding_expected_failure.py -v" }
 test-android-device = { cmd = "python3 -m unittest discover -s tests/integration/device -v", help = "Run integration tests on the connected Frameo" }
+test-android-migration = { sequence = ["build-dashboard", "_test-android-migration"], help = "Run isolated SQLite migration checks on the connected Frameo" }
+_test-android-migration = { cmd = "bash scripts/test-android-migration.sh" }
 _test-integration = { cmd = "python3 -m unittest discover -s tests/integration -v" }
 _test-browser = { cmd = "npm test", cwd = "src/web" }
 _test-package = { cmd = "python3 -m unittest discover -s tests/smoke -v" }

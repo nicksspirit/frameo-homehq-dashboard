@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.amoah.homehq.migrationtest">
+  <instrumentation
+      android:name="com.amoah.homehq.test.DatabaseMigrationTest"
+      android:targetPackage="com.amoah.homehq.migrationtest"
+      android:label="HomeHQ isolated database migration" />
+  <application android:label="HomeHQ migration tests" />
+</manifest>
