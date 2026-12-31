@@ -694,12 +694,21 @@ test('Who did it renders Preact choices and completes the selected person', asyn
       chore.click();
     })()`);
     await browser.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [data-by]')");
-    const choice = await browser.evaluate("document.querySelector('#floating-dialog [data-by]').dataset.by");
-    await browser.evaluate("document.querySelector('#floating-dialog [data-by]').click()");
+    const choice = await browser.evaluate("document.querySelector('#floating-dialog [data-by=maya]').dataset.by");
+    const starsBefore = await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`);
+    await browser.evaluate("document.querySelector('#floating-dialog [data-by=maya]').click()");
     await browser.waitFor("!document.querySelector('#floating-dialog').open");
     const choreId = await browser.evaluate('window.homeHQWhoChoreId');
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'checking'`);
+    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.doneBy`), '');
     await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'done'`);
     assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.doneBy`), choice);
+    const starsAfter = await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`);
+    assert.ok(starsAfter > starsBefore);
+    assert.match(await browser.evaluate("document.querySelector('#toasts [role=status]')?.textContent"), /done · \+\d+★/);
+    await browser.clickText('Undo', '#toasts');
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'open'`);
+    assert.equal(await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`), starsBefore);
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
@@ -917,6 +926,7 @@ test('Shopping preserves add, quantity, check-off, Undo, revival, and clear acti
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
+    await browser.evaluate("window.homeHQScrollCalls = []; Element.prototype.scrollIntoView = function() { window.homeHQScrollCalls.push(this.dataset.itemId); }");
     await browser.evaluate(`(() => {
       const input = document.querySelector('#view-shopping input');
       input.focus();
@@ -927,8 +937,11 @@ test('Shopping preserves add, quantity, check-off, Undo, revival, and clear acti
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Dragonfruit'))");
     const addedId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Dragonfruit')).dataset.itemId");
+    await browser.waitFor(`window.homeHQScrollCalls.includes("${addedId}")`);
+    const scrollCount = await browser.evaluate('window.homeHQScrollCalls.length');
     await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Increase Dragonfruit quantity\"]').click()");
     assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] .num').textContent`), '2');
+    await browser.waitFor(`window.homeHQScrollCalls.length > ${scrollCount}`);
     await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] [data-check]').click()`);
     await browser.clickText('Undo', '#stage');
     await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${addedId}"]')`);
@@ -1311,7 +1324,7 @@ test('screensaver hides covered controls and restores focus to a visible rail co
     await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').click()");
     await browser.waitFor("document.activeElement?.id === 'ambient'");
     const state = await browser.evaluate(`(() => {
-      const skip = document.querySelector('a[href="#view-home"]');
+      const skip = document.querySelector('a[href="#page-host"]');
       skip.focus();
       return {
       mainInert: document.querySelector('#page-host').inert,
@@ -1332,7 +1345,7 @@ test('screensaver hides covered controls and restores focus to a visible rail co
     assert.ok(state.skipZ < state.saverZ, JSON.stringify(state));
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('href') === '#view-home'"), false);
+    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('href') === '#page-host'"), false);
     await browser.evaluate("document.querySelector('#ambient').click()");
     await browser.waitFor("document.activeElement?.matches('#rail [aria-current=page], #railClock')");
     assert.equal(await browser.evaluate("document.activeElement.closest('#rail') !== null"), true);
@@ -1345,7 +1358,7 @@ test('Night keyboard wake resets idle and returns to Night after a full 20 secon
     const screens = await enterAmbientThenScheduledNight(browser);
     assert.ok(screens.night.length > 0);
     const skip = await browser.evaluate(`(() => {
-      const link = document.querySelector('a[href="#view-home"]');
+      const link = document.querySelector('a[href="#page-host"]');
       link.focus();
       return {
         inert: link.inert,
@@ -1361,7 +1374,7 @@ test('Night keyboard wake resets idle and returns to Night after a full 20 secon
     await browser.evaluate("document.querySelector('#night').focus()");
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('href') === '#view-home'"), false);
+    assert.equal(await browser.evaluate("document.activeElement?.getAttribute('href') === '#page-host'"), false);
     await browser.evaluate("document.querySelector('#night').focus()");
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });

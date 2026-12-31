@@ -10,9 +10,12 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   const [query, setQuery] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pending, setPending] = useState<Set<string>>(() => new Set());
+  const [flashItemId, setFlashItemId] = useState<string | null>(null);
   const pendingIds = useRef(new Set<string>());
   const timers = useRef(new PageTimers());
   const pendingTimers = useRef(new Map<string, () => void>());
+  const flashTimer = useRef<(() => void) | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const state = shoppingStore.value;
   const open = state.items.filter(item => !item.done && (storeId === 'all' || item.storeId === storeId));
   const done = state.items.filter(item => item.done && (storeId === 'all' || item.storeId === storeId));
@@ -30,6 +33,11 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
     if (active) timers.current.resume(); else timers.current.pause();
   }, [active]);
 
+  useEffect(() => {
+    if (!flashItemId) return;
+    list.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(flashItemId)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [flashItemId, state.items, storeId]);
+
   function add(name: string) {
     const cleanName = name.trim();
     if (!cleanName) return;
@@ -41,11 +49,17 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   }
 
   function flash(itemId: string) {
-    const cancel = timers.current.schedule(() => {
-      document.querySelector(`[data-item-id="${CSS.escape(itemId)}"]`)?.classList.remove(styles.itemFlash);
+    flashTimer.current?.();
+    setFlashItemId(itemId);
+    flashTimer.current = timers.current.schedule(() => {
+      setFlashItemId(current => current === itemId ? null : current);
+      flashTimer.current = null;
     }, 1200);
-    requestAnimationFrame(() => document.querySelector(`[data-item-id="${CSS.escape(itemId)}"]`)?.classList.add(styles.itemFlash));
-    return cancel;
+  }
+
+  function changeQuantity(itemId: string, amount: number) {
+    shoppingStore.setQuantity(itemId, amount);
+    flash(itemId);
   }
 
   function check(item: GroceryItem) {
@@ -103,22 +117,22 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
         })}
       </div>
     </header>
-    <div class={styles.list}>
+    <div class={styles.list} ref={list}>
       {open.length ? categoryOrder.map(category => {
         const items = open.filter(item => item.category === category);
         if (!items.length) return null;
         return <section class={styles.category} key={category}>
           <div class={styles.categoryHeading}><span class="label">{category}</span><span class="label">{items.length}</span></div>
-          {items.map(item => <div class={`${styles.row}${pending.has(item.id) ? ` ${styles.rowChecking}` : ''}`} data-item-id={item.id} key={item.id}>
+          {items.map(item => <div class={`${styles.row}${pending.has(item.id) ? ` ${styles.rowChecking}` : ''}${flashItemId === item.id ? ` ${styles.itemFlash}` : ''}`} data-item-id={item.id} key={item.id}>
             <button type="button" class={styles.checkButton} data-check={item.id} aria-label={`Check off ${item.name}`} aria-pressed={pending.has(item.id)} onClick={() => check(item)}>
               <span class={styles.checkBox}><Icon name="check" size={22} /></span>
               <span class={styles.itemName}><b>{item.name}</b>{item.note && <small>{item.note}</small>}</span>
               {storeId === 'all' && item.storeId === 'costco' && <span class={styles.storeTag}>{storeName(item.storeId)}</span>}
             </button>
             <div class={styles.quantity} aria-label={`${item.name} quantity`}>
-              <button type="button" aria-label={`Decrease ${item.name} quantity`} onClick={() => shoppingStore.setQuantity(item.id, -1)}><Icon name="minus" size={22} /></button>
+              <button type="button" aria-label={`Decrease ${item.name} quantity`} onClick={() => changeQuantity(item.id, -1)}><Icon name="minus" size={22} /></button>
               <span class="num" aria-live="polite">{item.quantity}</span>
-              <button type="button" aria-label={`Increase ${item.name} quantity`} onClick={() => shoppingStore.setQuantity(item.id, 1)}><Icon name="plus" size={22} /></button>
+              <button type="button" aria-label={`Increase ${item.name} quantity`} onClick={() => changeQuantity(item.id, 1)}><Icon name="plus" size={22} /></button>
             </div>
           </div>)}
         </section>;

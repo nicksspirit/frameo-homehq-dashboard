@@ -20,6 +20,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
   const viewport = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLParagraphElement>(null);
   const [canReveal, setCanReveal] = useState(false);
+  const [isRevealing, setIsRevealing] = useState(false);
 
   useLayoutEffect(() => {
     const titleViewport = viewport.current;
@@ -33,7 +34,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
     function stop() {
       window.clearTimeout(timeout);
       animation?.cancel();
-      titleViewport?.classList.remove(styles.isRevealing);
+      setIsRevealing(false);
     }
 
     function reveal(distance: number) {
@@ -41,7 +42,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
         timeout = window.setTimeout(() => reveal(distance), 10000);
         return;
       }
-      titleViewport?.classList.add(styles.isRevealing);
+      setIsRevealing(true);
       animation = titleScroll?.animate([
         { transform: 'translateY(0)', offset: 0 },
         { transform: 'translateY(0)', offset: .1 },
@@ -50,7 +51,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
       ], Math.max(6000, distance * 65));
       if (animation) {
         animation.onfinish = () => {
-          titleViewport?.classList.remove('is-revealing');
+          setIsRevealing(false);
           timeout = window.setTimeout(() => reveal(distance), 22000);
         };
       }
@@ -81,7 +82,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
       {canReveal && <button type="button" class={styles.headingLink}
         onClick={() => app.openFloatingView?.({ kind: 'full-event-title', title })}>Full title</button>}
     </div>
-    <div class={styles.titleWindow} ref={viewport}>
+    <div class={`${styles.titleWindow}${isRevealing ? ` ${styles.isRevealing}` : ''}`} ref={viewport}>
       <p class={styles.eventTitle}>{title}</p>
       <p class={styles.titleScroll} ref={scroll} aria-hidden="true">{title}</p>
     </div>

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import { useEffect, useState } from 'preact/hooks';
 import type { Dashboard } from '../calendar-types';
 import { PageTimers } from '../core/page-timers';
 import { tasksStore, type TaskItem } from '../tasks-store';
@@ -6,6 +7,30 @@ import styles from './tasks.module.css';
 
 const lanes = ['alex', 'jordan', 'maya', 'otto', 'any'];
 const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const pendingTasks = signal<ReadonlySet<string>>(new Set());
+const taskTimers = new PageTimers();
+
+function scheduleCompletion(app: Dashboard, itemId: string, doneBy?: string) {
+  const item = tasksStore.value.tasks.find(task => task.id === itemId);
+  if (!item || item.done || pendingTasks.value.has(itemId)) return;
+  pendingTasks.value = new Set([...pendingTasks.value, itemId]);
+  taskTimers.schedule(() => {
+    const nextPending = new Set(pendingTasks.value);
+    nextPending.delete(itemId);
+    pendingTasks.value = nextPending;
+    const result = tasksStore.complete(item.id, doneBy);
+    if (!result) return;
+    const routineTasks = tasksStore.value.tasks.filter(task => task.routineId === item.routineId);
+    if (routineTasks.length > 0 && routineTasks.every(task => task.done)) {
+      const routineName = tasksStore.value.routines.find(value => value.id === item.routineId)?.name ?? 'Routine';
+      app.toast(`${routineName} routine complete! Everyone crushed it.`, { icon: 'star', ms: 5000 });
+      return;
+    }
+    const earnerName = result.earner ? tasksStore.person(result.earner)?.name : undefined;
+    const stars = result.earner && item.stars ? ` · +${item.stars}★ ${earnerName}` : '';
+    app.toast(`${item.title} done${stars}`, { icon: 'check', undo: () => tasksStore.undo(item.id) });
+  }, 350);
+}
 
 function ProgressRing({ done, total }: { done: number; total: number }) {
   const progress = total ? done * 100 / total : 0;
@@ -15,7 +40,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   </svg>;
 }
 
-function TaskLane({ ownerId, activeRoutine, pending, today, onToggle }: { ownerId: string; activeRoutine: string; pending: Set<string>; today: number; onToggle(id: string): void }) {
+function TaskLane({ ownerId, activeRoutine, pending, today, onToggle }: { ownerId: string; activeRoutine: string; pending: ReadonlySet<string>; today: number; onToggle(id: string): void }) {
   const state = tasksStore.value;
   const person = tasksStore.person(ownerId);
   const items = state.tasks.filter(task => task.routineId === activeRoutine && task.ownerId === ownerId)
@@ -67,10 +92,7 @@ function TaskRow({ item, personName, pending, onToggle }: { item: TaskItem; pers
 
 export function TasksView({ app, active }: { app: Dashboard; active: boolean }) {
   const [selectedRoutine, setSelectedRoutine] = useState<string | null>(null);
-  const [pending, setPending] = useState<Set<string>>(() => new Set());
-  const pendingIds = useRef(new Set<string>());
-  const timers = useRef(new PageTimers());
-  const pendingTimers = useRef(new Map<string, () => void>());
+  const pending = pendingTasks.value;
   const state = tasksStore.value;
   const automatic = state.routines.find(routine => app.now().getHours() >= routine.from && app.now().getHours() < routine.to)
     ?? state.routines[state.routines.length - 1];
@@ -80,27 +102,15 @@ export function TasksView({ app, active }: { app: Dashboard; active: boolean }) 
   const today = (app.now().getDay() + 6) % 7;
 
   useEffect(() => {
-    if (active) timers.current.resume(); else timers.current.pause();
+    if (active) taskTimers.resume(); else taskTimers.pause();
   }, [active]);
 
   function toggle(itemId: string) {
     const item = tasksStore.value.tasks.find(task => task.id === itemId);
-    if (!item || pendingIds.current.has(itemId)) return;
+    if (!item || pending.has(itemId)) return;
     if (item.done) { tasksStore.undo(itemId); return; }
     if (item.ownerId === 'any') { app.openFloatingView?.({ kind: 'task-attribution', choreId: item.id }); return; }
-    pendingIds.current.add(item.id);
-    setPending(new Set(pendingIds.current));
-    const cancel = timers.current.schedule(() => {
-      pendingTimers.current.delete(item.id);
-      pendingIds.current.delete(item.id);
-      setPending(new Set(pendingIds.current));
-      const result = tasksStore.complete(item.id);
-      if (!result) return;
-      const allDone = tasksStore.value.tasks.filter(task => task.routineId === item.routineId).every(task => task.done);
-      if (allDone) app.toast(`${routine?.name ?? 'Routine'} routine complete! Everyone crushed it.`, { ms: 5000 });
-      else app.toast(`${item.title} done`, { icon: 'check', undo: () => tasksStore.undo(item.id) });
-    }, 350);
-    pendingTimers.current.set(item.id, cancel);
+    scheduleCompletion(app, item.id);
   }
 
   return <div class={styles.tasks}>
@@ -123,7 +133,7 @@ export function TaskAttribution({ app, choreId }: { app: Dashboard; choreId: str
   return <section class="sheet-pad" aria-labelledby="task-attribution-title">
     <div class="label">{item.emoji} {item.title}</div><h2 class="serif sheet-h" id="task-attribution-title">Who did it?</h2>
     <div class="add-who add-who--big">{tasksStore.value.people.map(person => <button type="button" class="who-btn" data-by={person.id} style={{ '--c': person.color, '--c-rgb': person.rgb, '--c-ink': person.ink }}
-      onClick={() => { tasksStore.complete(item.id, person.id); app.closeSheet(); app.toast(`${item.title} done`, { icon: 'check' }); }}>
+      onClick={() => { app.closeSheet(); scheduleCompletion(app, item.id, person.id); }}>
       <span class="avatar" style={{ width: 88, height: 88, fontSize: 34 }}>{person.name[0]}</span><span>{person.name}</span>
     </button>)}</div>
   </section>;
