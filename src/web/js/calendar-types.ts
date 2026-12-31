@@ -43,11 +43,13 @@ export interface Dashboard {
   addDays(date: Date, days: number): Date;
   sameDay(left: Date, right: Date): boolean;
   isNight(): boolean;
+  scheduledMode(): 'ambient' | 'night';
   go(page: PageView, options?: { preserveIdle?: boolean }): void;
   toast(message: string, options?: { icon?: ToastIcon; ms?: number; tone?: string; undo?: () => void }): void;
   closeSheet(): void;
   resetIdle(): void;
   setMode(mode: DisplayMode): void;
+  wakeAmbient(): void;
   wakeNight(): void;
   openFloatingView(view: FloatingView): void;
   fmt: {

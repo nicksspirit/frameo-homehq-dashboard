@@ -23,6 +23,7 @@ export function createDashboard(): Dashboard {
       return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate();
     },
     isNight() { return scheduledMode(app.now()) === 'night'; },
+    scheduledMode() { return scheduledMode(app.now()); },
     go(page, options) {
       dispatchShell({ type: 'select-page', page, resetIdle: !options?.preserveIdle });
       if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
@@ -41,6 +42,7 @@ export function createDashboard(): Dashboard {
       app.mode = state.displayMode;
       if ((mode === 'ambient' || mode === 'night') && state.pageView !== 'home') app.go('home');
     },
+    wakeAmbient() { dispatchShell({ type: 'wake-ambient' }); app.mode = currentShellState().displayMode; },
     wakeNight() { dispatchShell({ type: 'wake-night' }); app.mode = currentShellState().displayMode; },
     openFloatingView(view) { dispatchShell({ type: 'open-floating', view }); },
     fmt: {

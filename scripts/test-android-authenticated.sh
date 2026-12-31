@@ -267,9 +267,12 @@ if [[ -n "$PACKAGE_PATH" ]]; then
   printf '%s\n' 'The temporary verification package was not removed.' >&2
   exit 1
 fi
-adb -s "$SERIAL" shell am start -W -n "$MAIN_ACTIVITY" >/dev/null
 PAGE_DUMP="/data/local/tmp/homehq-auth-verification.xml"
 PAGE_VISIBLE=false
+if [[ -n "${HOMEHQ_AUTH_TEST_METHOD:-}" ]]; then
+  adb -s "$SERIAL" shell am force-stop com.amoah.homehq >/dev/null 2>&1 || true
+  adb -s "$SERIAL" shell am start -W -n "$MAIN_ACTIVITY" >/dev/null
+fi
 for _ in {1..20}; do
   adb -s "$SERIAL" shell uiautomator dump "$PAGE_DUMP" >/dev/null 2>&1 || true
   if adb -s "$SERIAL" shell cat "$PAGE_DUMP" 2>/dev/null | grep -q 'Today at a glance'; then

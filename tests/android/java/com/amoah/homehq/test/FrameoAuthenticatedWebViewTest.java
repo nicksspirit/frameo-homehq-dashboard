@@ -2,8 +2,11 @@ package com.amoah.homehq.test;
 
 import android.test.ActivityInstrumentationTestCase2;
 import android.test.InstrumentationTestRunner;
+import android.app.UiAutomation;
+import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.view.inputmethod.InputMethodManager;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.webkit.WebView;
@@ -24,6 +27,8 @@ public final class FrameoAuthenticatedWebViewTest
   private static final long PAGE_TIMEOUT_MS = 30000;
   private static final long SCRIPT_TIMEOUT_MS = 30000;
   private static final String MAIN_URL = "http://127.0.0.1:8765/";
+  private static final String DAY_ONLY_SCHEDULE =
+      "{\"delay\":2,\"unit\":\"minutes\",\"ambient\":\"23:59\",\"night\":\"00:00\"}";
 
   public FrameoAuthenticatedWebViewTest() {
     super(MainActivity.class);
@@ -163,6 +168,277 @@ public final class FrameoAuthenticatedWebViewTest
     }
   }
 
+  public void testAmbientWakeWaitsForFullIdleDelay() throws Exception {
+    MainActivity activity = launchFreshActivity();
+    WebView web = awaitBundledWebView(activity);
+    String originalSchedule = readSchedule(web);
+    String stage = "set-short-ambient-schedule";
+    try {
+      setTemporaryAmbientWakeSchedule(web);
+      waitForPage(web, "document.querySelector('#ambient')", "Ambient at the original idle deadline");
+
+      stage = "wake-to-today";
+      tapElementCenter(web, "#ambient");
+      waitForPage(web, "document.querySelector('#stage').dataset.mode === 'day' "
+          + "&& !document.querySelector('#view-home').hidden", "Today after the Ambient wake tap");
+      Thread.sleep(2500);
+      assertEquals("Ambient re-entered before a full idle period elapsed", "day",
+          runScript(web, "document.querySelector('#stage').dataset.mode"));
+
+      stage = "full-idle-period";
+      waitForPage(web, "document.querySelector('#ambient')", "Ambient after a full new idle period");
+      android.util.Log.i("HomeHQAmbientWake", "complete=true;idleReset=true;fullDelay=true");
+    } finally {
+      android.util.Log.i("HomeHQAmbientWake", "stage=" + stage + ";cleanup=start");
+      showTodayAndRestoreSchedule(web, originalSchedule);
+      android.util.Log.i("HomeHQAmbientWake", "stage=" + stage + ";cleanup=complete");
+    }
+  }
+
+  public void testRemainingFrameoScenarios() throws Exception {
+    MainActivity activity = launchFreshActivity();
+    WebView web = awaitBundledWebView(activity);
+    String originalSchedule = readSchedule(web);
+    String stage = "scheduled-night";
+    try {
+      setTemporaryNightSchedule(web);
+      waitForPage(web, "document.querySelector('#night')", "scheduled Night display");
+      tapElementCenter(web, "#night");
+      waitForPage(web, "document.querySelector('#stage').dataset.mode === 'nightdash'",
+          "Night dashboard after a physical wake tap");
+      Thread.sleep(21000);
+      waitForPage(web, "document.querySelector('#night')", "Night display after the 20 second dashboard timeout");
+      stage = "clock-gestures";
+      longPressElement(web, "#railClock", 900);
+      waitForPage(web, "document.querySelector('#stage').dataset.mode === 'nightdash'",
+          "Night dashboard after the rail clock long press");
+      longPressElement(web, "#railClock", 900);
+      waitForPage(web, "document.querySelector('#stage').dataset.mode === 'day'",
+          "Day mode after the second rail clock long press");
+      doubleTapElement(web, "#view-home [data-testid=today-clock]");
+      waitForPage(web, "document.querySelector('#ambient')", "Ambient display after the Today clock double tap");
+      tapElementCenter(web, "#ambient");
+      waitForPage(web, "document.querySelector('#stage').dataset.mode === 'day' "
+          + "&& !document.querySelector('#view-home').hidden", "Today after the Ambient wake tap");
+
+      stage = "extended-navigation";
+      for (int cycle = 0; cycle < 3; cycle++) {
+        for (String page : new String[] {"calendar", "tasks", "shopping", "photos", "settings", "home"}) {
+          runScript(web, "document.querySelector('#rail [data-go=" + page + "]')?.click(); 'selected'");
+          waitForPage(web, "!document.querySelector('#view-" + page + "').hidden",
+              page + " during extended navigation cycle " + (cycle + 1));
+        }
+      }
+
+      stage = "background-resume";
+      MainActivity backgroundActivity = activity;
+      getInstrumentation().runOnMainSync(() -> backgroundActivity.moveTaskToBack(true));
+      Thread.sleep(1500);
+      assertFalse("HomeHQ remained foreground during the background check", backgroundActivity.hasWindowFocus());
+      activity = resumeActivity();
+      web = awaitBundledWebView(activity);
+      waitForPage(web, "!document.querySelector('#view-home').hidden", "Today after background resume");
+
+      stage = "launcher-exit";
+      runScript(web, "document.querySelector('#rail [data-go=settings]')?.click(); 'settings'");
+      waitForPage(web, "!document.querySelector('#view-settings').hidden", "Settings before launcher exit");
+      runScript(web, "[...document.querySelectorAll('#view-settings button')]"
+          + ".find(button => button.textContent.includes('Open frame launcher'))?.click(); 'launcher'");
+      waitForExternalApp(activity, 10000);
+      activity = resumeActivity();
+      web = awaitBundledWebView(activity);
+      waitForPage(web, "!document.querySelector('#view-home').hidden", "Today after launcher return");
+
+      stage = "reload";
+      reloadDashboard(web);
+
+      stage = "physical-layout";
+      assertPhysicalPageLayout(web);
+
+      stage = "keyboard-layout";
+      assertKeyboardSafeShoppingForm(activity, web);
+      runScript(web, "document.querySelector('#rail [data-go=home]')?.click(); 'today'");
+      waitForPage(web, "!document.querySelector('#view-home').hidden", "Today after the scenario suite");
+      assertEquals("Device scenario changed the saved display schedule", originalSchedule, readSchedule(web));
+      android.util.Log.i("HomeHQFinalScenarios", "complete=true;lastStage=complete");
+    } finally {
+      android.util.Log.i("HomeHQFinalScenarios", "stage=" + stage + ";cleanup=start");
+      showTodayAndRestoreSchedule(web, originalSchedule);
+      android.util.Log.i("HomeHQFinalScenarios", "stage=" + stage + ";cleanup=complete");
+    }
+  }
+
+  private String readSchedule(WebView web) throws Exception {
+    return runScript(web, "localStorage.getItem('homehq-display-schedule')||''");
+  }
+
+  private void setTemporaryNightSchedule(WebView web) throws Exception {
+    String oldTimeOrigin = runScript(web, "String(performance.timeOrigin)");
+    runScript(web, "JSON.stringify((()=>{"
+        + "const now=new Date();const current=now.getHours()*60+now.getMinutes();"
+        + "const ambient=(current+20)%1440;const night=(current+10)%1440;"
+        + "const format=value=>String(Math.floor(value/60)).padStart(2,'0')"
+        + "+':'+String(value%60).padStart(2,'0');"
+        + "const schedule={delay:1,unit:'seconds',ambient:format(ambient),night:format(night)};"
+        + "localStorage.setItem('homehq-display-schedule',JSON.stringify(schedule));"
+        + "location.replace('" + MAIN_URL + "');return schedule;})())");
+    waitForDashboardPage(web, oldTimeOrigin);
+  }
+
+  private void setTemporaryAmbientWakeSchedule(WebView web) throws Exception {
+    String oldTimeOrigin = runScript(web, "String(performance.timeOrigin)");
+    runScript(web, "JSON.stringify((()=>{"
+        + "const now=new Date();const current=now.getHours()*60+now.getMinutes();"
+        + "const ambient=(current+1430)%1440;const night=(current+10)%1440;"
+        + "const format=value=>String(Math.floor(value/60)).padStart(2,'0')"
+        + "+':'+String(value%60).padStart(2,'0');"
+        + "const schedule={delay:4,unit:'seconds',ambient:format(ambient),night:format(night)};"
+        + "localStorage.setItem('homehq-display-schedule',JSON.stringify(schedule));"
+        + "location.replace('" + MAIN_URL + "');return schedule;})())");
+    waitForDashboardPage(web, oldTimeOrigin);
+  }
+
+  private void restoreSchedule(WebView web, String originalSchedule) throws Exception {
+    String oldTimeOrigin = runScript(web, "String(performance.timeOrigin)");
+    storeSchedule(web, originalSchedule);
+    runScript(web, "location.replace('" + MAIN_URL + "'); 'restoring'");
+    waitForDashboardPage(web, oldTimeOrigin);
+  }
+
+  private void storeSchedule(WebView web, String schedule) throws Exception {
+    runScript(web, "((" + JSONObject.quote(schedule) + ")===''"
+        + "?localStorage.removeItem('homehq-display-schedule')"
+        + ":localStorage.setItem('homehq-display-schedule'," + JSONObject.quote(schedule) + ")); 'stored'");
+  }
+
+  private void showTodayAndRestoreSchedule(WebView web, String originalSchedule) throws Exception {
+    restoreSchedule(web, DAY_ONLY_SCHEDULE);
+    runScript(web, "document.querySelector('#rail [data-go=home]')?.click(); 'today'");
+    waitForPage(web, "document.querySelector('#stage').dataset.mode === 'day' "
+        + "&& !document.querySelector('#view-home').hidden", "Today after cleanup");
+    assertEquals("Cleanup did not leave HomeHQ in Day mode", "day",
+        runScript(web, "document.querySelector('#stage').dataset.mode"));
+    storeSchedule(web, originalSchedule);
+    assertEquals("Cleanup did not restore the exact display schedule", originalSchedule, readSchedule(web));
+  }
+
+  private void waitForDashboardPage(WebView web, String oldTimeOrigin) throws Exception {
+    waitForPage(web, "performance.timeOrigin > " + oldTimeOrigin + " "
+        + "&& location.origin === 'http://127.0.0.1:8765' "
+        + "&& document.readyState === 'complete' "
+        + "&& typeof window.homeHQCalendarSession === 'string' "
+        + "&& window.homeHQCalendarSession.length > 0 "
+        + "&& document.querySelector('#stage') "
+        + "&& document.querySelector('#view-home') "
+        + "&& !document.querySelector('#view-home').hidden",
+        "authenticated Today dashboard");
+  }
+
+  private void assertPhysicalPageLayout(WebView web) throws Exception {
+    for (String page : new String[] {"home", "calendar", "tasks", "shopping", "photos", "settings"}) {
+      runScript(web, "document.querySelector('#rail [data-go=" + page + "]')?.click(); 'selected'");
+      waitForPage(web, "!document.querySelector('#view-" + page + "').hidden", page + " physical layout");
+      JSONObject metrics = new JSONObject(runScript(web,
+          "JSON.stringify((()=>{const view=document.querySelector('#view-" + page + "');"
+              + "return {innerWidth,innerHeight,clientWidth:view.clientWidth,scrollWidth:view.scrollWidth,"
+              + "bodyScrollWidth:document.documentElement.scrollWidth,railRight:document.querySelector('#rail').getBoundingClientRect().right,"
+              + "contentLeft:view.getBoundingClientRect().left};})())"));
+      assertTrue(page + " must keep the physical viewport width", metrics.getInt("innerWidth") >= 1200);
+      assertTrue(page + " has horizontal page overflow", metrics.getInt("scrollWidth") <= metrics.getInt("clientWidth") + 1);
+      assertTrue(page + " causes horizontal document overflow", metrics.getInt("bodyScrollWidth") <= metrics.getInt("innerWidth") + 1);
+      assertTrue(page + " content overlaps the navigation rail",
+          metrics.getDouble("contentLeft") >= metrics.getDouble("railRight") - 1);
+    }
+  }
+
+  private void assertKeyboardSafeShoppingForm(MainActivity activity, WebView web) throws Exception {
+    runScript(web, "document.querySelector('#rail [data-go=shopping]')?.click(); 'shopping'");
+    waitForPage(web, "!document.querySelector('#view-shopping').hidden", "Shopping before keyboard check");
+    tapElementCenter(web, "#shopping-entry");
+    waitForPage(web, "window.visualViewport && window.visualViewport.height < window.innerHeight - 80",
+        "the Android keyboard reducing the visual viewport");
+    JSONObject metrics = new JSONObject(runScript(web,
+        "JSON.stringify((()=>{const input=document.querySelector('#shopping-entry');"
+            + "const button=document.querySelector('#view-shopping form button[type=submit]');"
+            + "const inputRect=input.getBoundingClientRect();const buttonRect=button.getBoundingClientRect();"
+            + "return {viewportTop:visualViewport.offsetTop,viewportBottom:visualViewport.offsetTop+visualViewport.height,"
+            + "inputTop:inputRect.top,inputBottom:inputRect.bottom,buttonTop:buttonRect.top,buttonBottom:buttonRect.bottom,"
+            + "inputHeight:inputRect.height,buttonHeight:buttonRect.height,focused:document.activeElement===input};})())"));
+    assertTrue("Shopping input did not receive physical focus", metrics.getBoolean("focused"));
+    assertTrue("Shopping input is hidden above the keyboard",
+        metrics.getDouble("inputTop") >= metrics.getDouble("viewportTop")
+            && metrics.getDouble("inputBottom") <= metrics.getDouble("viewportBottom"));
+    assertTrue("Shopping add action is hidden above the keyboard",
+        metrics.getDouble("buttonTop") >= metrics.getDouble("viewportTop")
+            && metrics.getDouble("buttonBottom") <= metrics.getDouble("viewportBottom"));
+    assertTrue("Shopping input lost its touch target", metrics.getDouble("inputHeight") >= 44);
+    assertTrue("Shopping add action lost its touch target", metrics.getDouble("buttonHeight") >= 44);
+    InputMethodManager keyboard = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+    getInstrumentation().runOnMainSync(() -> keyboard.hideSoftInputFromWindow(web.getWindowToken(), 0));
+    waitForPage(web, "visualViewport.height >= innerHeight - 1", "the keyboard to close");
+  }
+
+  private MainActivity resumeActivity() throws Exception {
+    Intent intent = new Intent(getInstrumentation().getTargetContext(), MainActivity.class);
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+    return (MainActivity) getInstrumentation().startActivitySync(intent);
+  }
+
+  private void waitForExternalApp(MainActivity activity, long timeoutMs) throws Exception {
+    UiAutomation automation = getInstrumentation().getUiAutomation();
+    long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+    String packageName = activity.getPackageName();
+    while (SystemClock.elapsedRealtime() < deadline) {
+      android.view.accessibility.AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+      String active = root == null ? "" : root.getPackageName().toString();
+      if (!active.isEmpty() && !packageName.equals(active)) return;
+      Thread.sleep(100);
+    }
+    fail("Frameo launcher did not open from the production Settings action");
+  }
+
+  private void longPressElement(WebView web, String selector, long durationMs) throws Exception {
+    float[] point = elementCenter(web, selector);
+    long downTime = SystemClock.uptimeMillis();
+    sendPointer(downTime, downTime, MotionEvent.ACTION_DOWN, point[0], point[1]);
+    Thread.sleep(durationMs);
+    sendPointer(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point[0], point[1]);
+  }
+
+  private void doubleTapElement(WebView web, String selector) throws Exception {
+    float[] point = elementCenter(web, selector);
+    for (int tap = 0; tap < 2; tap++) {
+      long downTime = SystemClock.uptimeMillis();
+      sendPointer(downTime, downTime, MotionEvent.ACTION_DOWN, point[0], point[1]);
+      sendPointer(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point[0], point[1]);
+      Thread.sleep(90);
+    }
+  }
+
+  private void tapElementCenter(WebView web, String selector) throws Exception {
+    float[] point = elementCenter(web, selector);
+    long downTime = SystemClock.uptimeMillis();
+    sendPointer(downTime, downTime, MotionEvent.ACTION_DOWN, point[0], point[1]);
+    sendPointer(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point[0], point[1]);
+  }
+
+  private float[] elementCenter(WebView web, String selector) throws Exception {
+    JSONObject rect = new JSONObject(runScript(web, "JSON.stringify((()=>{"
+        + "const node=document.querySelector(" + JSONObject.quote(selector) + ");"
+        + "if(!node)return null;const value=node.getBoundingClientRect();"
+        + "return {x:value.x+value.width/2,y:value.y+value.height/2};})())"));
+    int[] location = new int[2];
+    web.getLocationOnScreen(location);
+    JSONObject viewport = new JSONObject(runScript(web,
+        "JSON.stringify({width:innerWidth,height:innerHeight})"));
+    float scaleX = (float) web.getWidth() / viewport.getInt("width");
+    float scaleY = (float) web.getHeight() / viewport.getInt("height");
+    return new float[] {
+        location[0] + (float) rect.getDouble("x") * scaleX,
+        location[1] + (float) rect.getDouble("y") * scaleY,
+    };
+  }
+
   private MainActivity launchFreshActivity() throws Exception {
     MainActivity current = getActivity();
     getInstrumentation().runOnMainSync(current::finish);
@@ -174,8 +450,10 @@ public final class FrameoAuthenticatedWebViewTest
   }
 
   private void reloadDashboard(WebView web) throws Exception {
+    String oldTimeOrigin = runScript(web, "String(performance.timeOrigin)");
     runScript(web, "location.replace('" + MAIN_URL + "'); 'reloading'");
-    waitForPage(web, "location.href.startsWith('" + MAIN_URL + "') "
+    waitForPage(web, "performance.timeOrigin > " + oldTimeOrigin + " "
+        + "&& location.href.startsWith('" + MAIN_URL + "') "
         + "&& document.readyState === 'complete' "
         + "&& typeof window.homeHQCalendarSession === 'string' "
         + "&& window.homeHQCalendarSession.length > 0 "

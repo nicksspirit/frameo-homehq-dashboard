@@ -833,6 +833,37 @@ test('retained shell uses the injected idle scheduler and clock', async () => {
   });
 });
 
+test('Ambient wake stays on Today through the old deadline and restarts the scheduled idle period', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Settings', 'nav');
+    await browser.evaluate(`(() => {
+      for (const [id, value] of [['ambient-start', '20:00'], ['night-start', '21:00']]) {
+        const input = document.querySelector('#' + id);
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`);
+    await browser.clickText('Save display', '#view-settings');
+    await browser.evaluate(`(() => {
+      window.homeHQTestNow = new Date(2026, 11, 30, 20, 59, 0);
+      window.homeHQTestIdleTick = () => window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: window.homeHQTestNow }));
+      for (let second = 0; second < 120; second++) window.homeHQTestIdleTick();
+    })()`);
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
+
+    await browser.evaluate("window.homeHQTestNow = new Date(2026, 11, 30, 21, 1, 0); document.querySelector('#ambient').click()");
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'day' && !document.querySelector('#view-home').hidden");
+    await browser.evaluate('window.homeHQTestIdleTick()');
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
+
+    await browser.evaluate(`for (let second = 0; second < 118; second++) window.homeHQTestIdleTick()`);
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
+    await browser.evaluate('window.homeHQTestIdleTick()');
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'night');
+  });
+});
+
 test('empty household state has no chore-era or seeded shopping content', async () => {
   const fixture = await startFixture({ emptyLists: true });
   await withFixtureDashboard(fixture, async browser => {
@@ -998,7 +1029,7 @@ test('rail navigation retains page state and the FloatingView host uses one dial
   });
 });
 
-test('rail clock long press and keyboard activation toggle Night dashboard once', async () => {
+test('rail clock double tap opens the Screensaver and long press toggles Night dashboard', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     const point = await browser.evaluate(`(() => {
@@ -1006,14 +1037,41 @@ test('rail clock long press and keyboard activation toggle Night dashboard once'
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x + 200, y: point.y + 100, buttons: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x + 200, y: point.y + 100, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await new Promise(resolve => setTimeout(resolve, 450));
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
+
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await new Promise(resolve => setTimeout(resolve, 80));
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 2 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 2 });
+    await browser.waitFor("['ambient','night'].includes(document.querySelector('#stage').dataset.mode)");
+    const scheduled = await browser.evaluate("document.querySelector('#stage').dataset.mode");
+    const scheduledPoint = await browser.evaluate(`(() => {
+      const rect = document.querySelector('#${scheduled}').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...scheduledPoint, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...scheduledPoint, button: 'left', clickCount: 1 });
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'day'");
+
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await new Promise(resolve => setTimeout(resolve, 900));
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
     await browser.waitFor("document.querySelector('#stage').dataset.mode === 'nightdash'");
     await browser.evaluate("document.querySelector('#railClock').focus()");
-    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'day'");
-    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
+    for (let tap = 0; tap < 2; tap++) {
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      if (tap === 0) await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    await browser.waitFor("['ambient','night'].includes(document.querySelector('#stage').dataset.mode)");
   });
 });
 
@@ -1153,6 +1211,7 @@ test('a failed slideshow image becomes visible after returning to its source', a
     fav: false,
   })));
   await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("Math.random = () => 0");
     await browser.clickText('Photos', 'nav');
     await browser.clickText('Cover', '#view-photos [aria-label="Photo layout"]');
     await browser.waitFor("(() => { const image = document.querySelector('#view-photos [data-primary-image=true]'); return image?.complete && image.naturalWidth === 160 && image.currentSrc === image.src; })()");
