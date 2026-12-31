@@ -1,4 +1,4 @@
-package com.amoah.homehq;
+package com.amoah.homehq.calendar;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,8 +10,8 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
 
-final class CalendarSource {
-  static final int MAX_FEED_BYTES = 4 * 1024 * 1024;
+public final class CalendarSource {
+  public static final int MAX_FEED_BYTES = 4 * 1024 * 1024;
 
   static URI subscription(String value) throws IOException {
     try {
@@ -62,7 +62,7 @@ final class CalendarSource {
     throw new IOException("The calendar link redirects too many times.");
   }
 
-  static String readText(InputStream input, int maxBytes) throws IOException {
+  public static String readText(InputStream input, int maxBytes) throws IOException {
     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     byte[] bytes = new byte[8192];
     int count;

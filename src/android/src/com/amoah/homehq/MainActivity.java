@@ -1,5 +1,7 @@
 package com.amoah.homehq;
 
+import com.amoah.homehq.calendar.CalendarRepository;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
@@ -202,6 +204,7 @@ public class MainActivity extends Activity {
         | WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
     calendar = new CalendarRepository(this);
+    calendar.start();
     photos = new PhotoRepository(this);
     weather = new WeatherRepository(this);
     refreshClockStatus(true);

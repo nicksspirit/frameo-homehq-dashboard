@@ -1,4 +1,4 @@
-package com.amoah.homehq;
+package com.amoah.homehq.calendar;
 
 import biweekly.ICalendar;
 import biweekly.io.TimezoneAssignment;

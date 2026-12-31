@@ -1,5 +1,7 @@
 package com.amoah.homehq;
 
+import com.amoah.homehq.calendar.CalendarSource;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;

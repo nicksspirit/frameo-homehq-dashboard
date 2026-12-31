@@ -1,4 +1,4 @@
-package com.amoah.homehq;
+package com.amoah.homehq.calendar;
 
 import android.content.Context;
 import android.content.res.AssetManager;
@@ -27,13 +27,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Objects;
 
-final class CalendarRepository implements AutoCloseable {
+public final class CalendarRepository implements AutoCloseable {
   private static final long CHECK_INTERVAL = 30_000;
   private static final long DAY = 86_400_000L;
   private static final String CHECK_FAILED = "Calendar check failed. Check Wi-Fi and the public link.";
 
-  interface Result {
+  public interface Result {
     void complete(String error);
   }
 
@@ -41,6 +43,7 @@ final class CalendarRepository implements AutoCloseable {
   private final AtomicFile checkStorage;
   private final AssetManager assets;
   private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+  private final AtomicBoolean started = new AtomicBoolean(false);
   private ScheduledFuture<?> scheduled;
   private Feed feed;
   private long revision;
@@ -56,23 +59,28 @@ final class CalendarRepository implements AutoCloseable {
   private boolean closed;
   private String error;
 
-  CalendarRepository(Context context) {
-    assets = context.getAssets();
-    storage = new AtomicFile(new File(context.getFilesDir(), "calendar.json"));
-    checkStorage = new AtomicFile(new File(context.getFilesDir(), "calendar-check.json"));
+  public CalendarRepository(Context context) {
+    Context application = Objects.requireNonNull(context, "context").getApplicationContext();
+    assets = application.getAssets();
+    storage = new AtomicFile(new File(application.getFilesDir(), "calendar.json"));
+    checkStorage = new AtomicFile(new File(application.getFilesDir(), "calendar-check.json"));
+  }
+
+  public void start() {
+    if (!started.compareAndSet(false, true)) throw new IllegalStateException("Calendar already started");
     worker.execute(this::restore);
   }
 
-  synchronized void active(boolean value) {
+  public synchronized void active(boolean value) {
     active = value;
     schedule();
   }
 
-  synchronized boolean configured() {
+  public synchronized boolean configured() {
     return feed != null;
   }
 
-  synchronized void refresh(boolean manual, boolean reconnected) {
+  public synchronized void refresh(boolean manual, boolean reconnected) {
     if (closed || !active || feed == null || loading || checking || replacing) return;
     long now = System.currentTimeMillis();
     if (now < sourceRetryAt || (!manual && !reconnected && now < dueAt)) return;
@@ -83,7 +91,7 @@ final class CalendarRepository implements AutoCloseable {
     worker.execute(() -> check(previous, operation, now));
   }
 
-  synchronized void replace(String link, Result callback) {
+  public synchronized void replace(String link, Result callback) {
     final URI source;
     try {
       source = CalendarSource.subscription(link);
@@ -131,7 +139,7 @@ final class CalendarRepository implements AutoCloseable {
     });
   }
 
-  synchronized void remove(Result callback) {
+  public synchronized void remove(Result callback) {
     if (closed || loading) {
       callback.complete("Calendar is busy. Try again in a moment.");
       return;
@@ -168,7 +176,7 @@ final class CalendarRepository implements AutoCloseable {
     });
   }
 
-  JSONObject read(Map<String, String> query) throws JSONException, IOException {
+  public JSONObject read(Map<String, String> query) throws JSONException, IOException {
     Feed source;
     JSONObject data;
     long capturedRevision;
@@ -199,7 +207,7 @@ final class CalendarRepository implements AutoCloseable {
     }
   }
 
-  synchronized JSONObject state() throws JSONException {
+  public synchronized JSONObject state() throws JSONException {
     boolean hasSnapshot = feed != null && feed.events != null;
     return new JSONObject().put("revision", revision).put("configured", feed != null)
         .put("hasSnapshot", hasSnapshot)
@@ -308,7 +316,7 @@ final class CalendarRepository implements AutoCloseable {
         error = CHECK_FAILED;
         if (failureCount == 1) {
           String reason = upstream == null ? failure.getClass().getSimpleName() : "HTTP " + upstream.status;
-          Log.w(MainActivity.TAG, "Calendar check failed: " + reason);
+          Log.w("HomeHQ", "Calendar check failed: " + reason);
         }
       }
     } finally {
