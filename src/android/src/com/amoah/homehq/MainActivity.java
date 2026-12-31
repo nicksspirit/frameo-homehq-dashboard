@@ -594,6 +594,7 @@ public class MainActivity extends Activity {
         @Override public String places(String query) { return weatherPlaces(query); }
         @Override public String selectPlace(String id) { return weatherAction("select", id); }
       }, DashboardServer.PORT, dashboardToken(), dashboardToken());
+      dashboard.start();
     } catch (IOException failure) {
       Log.w(TAG, "Could not start the dashboard listener");
     }

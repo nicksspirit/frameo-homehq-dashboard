@@ -48,8 +48,10 @@ fi
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml -A build/assets build/res.zip \
   --java build/gen --min-sdk-version 23 --target-sdk-version 28 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 
+JAVA_SOURCES=()
+while IFS= read -r -d '' source; do JAVA_SOURCES+=("$source"); done < <(find src -name '*.java' -print0)
 javac -nowarn -source 8 -target 8 -classpath "$JAR:${DEPS[0]}:${DEPS[1]}" -d build/classes \
-  src/com/amoah/homehq/*.java build/gen/com/amoah/homehq/R.java
+  "${JAVA_SOURCES[@]}" build/gen/com/amoah/homehq/R.java
 
 "$BT/d8" --min-api 23 --lib "$JAR" --output build build/biweekly-text.jar "${DEPS[1]}" $(find build/classes -name '*.class')
 unzip -q "${DEPS[0]}" 'biweekly/*.properties' -d build/java-resources

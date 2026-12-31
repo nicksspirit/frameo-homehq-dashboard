@@ -63,14 +63,14 @@ class DashboardHttpContractTests(unittest.TestCase):
                 self.assertEqual(status, 404)
                 self.assertEqual(body, b"")
 
-    def test_current_raw_query_parser_keeps_its_exact_value_rules(self):
+    def test_query_parser_decodes_once_and_keeps_its_exact_value_rules(self):
         cases = (
-            ("percent", "/api/weather/places?query=North%20Bay", "North%20Bay"),
-            ("unicode", "/api/weather/places?query=M%C3%BCnchen", "M%C3%BCnchen"),
-            ("ampersand", "/api/weather/places?query=One%26Two", "One%26Two"),
-            ("double", "/api/weather/places?query=North%2520Bay", "North%2520Bay"),
-            ("plus-escape", "/api/weather/places?query=one%2Btwo", "one%2Btwo"),
-            ("equals-escape", "/api/weather/places?query=one%3Dtwo", "one%3Dtwo"),
+            ("percent", "/api/weather/places?query=North%20Bay", "North Bay"),
+            ("unicode", "/api/weather/places?query=M%C3%BCnchen", "München"),
+            ("ampersand", "/api/weather/places?query=One%26Two", "One&Two"),
+            ("double", "/api/weather/places?query=North%2520Bay", "North%20Bay"),
+            ("plus-escape", "/api/weather/places?query=one%2Btwo", "one+two"),
+            ("equals-escape", "/api/weather/places?query=one%3Dtwo", "one=two"),
             ("literal-plus", "/api/weather/places?query=one+two", "one+two"),
             ("duplicate", "/api/weather/places?query=first&query=last", "last"),
             ("empty", "/api/weather/places?query=", ""),

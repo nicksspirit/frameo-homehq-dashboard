@@ -100,6 +100,7 @@ public final class DashboardServerFixture {
           }
           @Override public String selectPlace(String id) { return weatherJson("available", id, "celsius"); }
         }, 0, SESSION, IMAGE);
+    server.start();
     Runtime.getRuntime().addShutdownHook(new Thread(() -> {
       server.close();
       display.delete();

@@ -18,6 +18,8 @@ class JavaHttpFixture:
         subprocess.run(
             ["javac", "-source", "8", "-target", "8", "-classpath", classpath,
              "-d", str(output), str(ROOT / "src/android/src/com/amoah/homehq/DashboardServer.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/core/Result.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java"),
              str(pathlib.Path(__file__).parent / "android/database/SQLException.java"),
              str(pathlib.Path(__file__).with_name("DashboardServerFixture.java"))],
             check=True,

@@ -1,5 +1,8 @@
 package com.amoah.homehq;
 
+import com.amoah.homehq.core.QueryValueDecoder;
+import com.amoah.homehq.core.Result;
+
 import android.util.Log;
 
 import java.io.BufferedInputStream;
@@ -18,6 +21,9 @@ import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Collections;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -49,36 +55,56 @@ final class DashboardServer implements AutoCloseable {
     int brightness();
   }
   private final SettingsActions settingsActions;
-  private final ServerSocket listener = new ServerSocket();
+  private volatile ServerSocket listener;
   private final ThreadPoolExecutor requests = new ThreadPoolExecutor(
       4, 4, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16));
   private final String sessionToken;
   private final String imageToken;
+  private final int requestedPort;
+  private final AtomicBoolean started = new AtomicBoolean(false);
+  private volatile boolean closed;
 
   DashboardServer(Assets assets, CalendarActions calendar, PhotoActions photos, SettingsActions settingsActions,
       WeatherActions weatherActions, int port, String sessionToken, String imageToken) throws IOException {
-    this.assets = assets;
-    this.calendar = calendar;
-    this.photos = photos;
-    this.settingsActions = settingsActions;
-    this.weatherActions = weatherActions;
-    this.sessionToken = sessionToken;
-    this.imageToken = imageToken;
+    this.assets = Objects.requireNonNull(assets, "assets");
+    this.calendar = Objects.requireNonNull(calendar, "calendar");
+    this.photos = Objects.requireNonNull(photos, "photos");
+    this.settingsActions = Objects.requireNonNull(settingsActions, "settingsActions");
+    this.weatherActions = Objects.requireNonNull(weatherActions, "weatherActions");
+    this.sessionToken = Objects.requireNonNull(sessionToken, "sessionToken");
+    this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
+    this.requestedPort = port;
+  }
+
+  synchronized void start() throws IOException {
+    if (closed) throw new IllegalStateException("Dashboard server is closed");
+    if (!started.compareAndSet(false, true)) throw new IllegalStateException("Dashboard server already started");
+    ServerSocket bound = new ServerSocket();
     try {
-      listener.setReuseAddress(true);
-      listener.bind(new InetSocketAddress(ADDRESS, port));
+      bound.setReuseAddress(true);
+      bound.bind(new InetSocketAddress(ADDRESS, requestedPort));
+      listener = bound;
+      new Thread(this::accept, "dashboard-listener").start();
     } catch (IOException failure) {
-      close();
+      started.set(false);
+      try {
+        bound.close();
+      } catch (IOException closeFailure) {
+        failure.addSuppressed(closeFailure);
+      }
       throw failure;
     }
-    new Thread(this::accept, "dashboard-listener").start();
   }
 
   String token() {
     return sessionToken;
   }
 
-  int port() { return listener.getLocalPort(); }
+  int port() {
+    ServerSocket bound = listener;
+    if (bound == null) throw new IllegalStateException("Dashboard server has not started");
+    return bound.getLocalPort();
+  }
   String imageKey() { return imageToken; }
 
   private void accept() {
@@ -152,7 +178,12 @@ final class DashboardServer implements AutoCloseable {
       status(output, "403 Forbidden");
       return;
     }
-    Map<String, String> query = query(uri.getRawQuery());
+    Result<Map<String, String>, QueryValueDecoder.Error> parsedQuery = query(uri.getRawQuery());
+    if (!parsedQuery.isOk()) {
+      status(output, "400 Bad Request");
+      return;
+    }
+    Map<String, String> query = parsedQuery.value;
     String json;
     try {
       if (uri.getRawPath().equals("/api/weather") && method.equals("GET")) {
@@ -213,7 +244,12 @@ final class DashboardServer implements AutoCloseable {
   }
 
   private void image(OutputStream output, URI uri, Map<String, String> headers) throws IOException {
-    String key = query(uri.getRawQuery()).get("key");
+    Result<Map<String, String>, QueryValueDecoder.Error> parsedQuery = query(uri.getRawQuery());
+    if (!parsedQuery.isOk()) {
+      status(output, "400 Bad Request");
+      return;
+    }
+    String key = parsedQuery.value.get("key");
     String site = headers.get("sec-fetch-site");
     if (key == null || !MessageDigest.isEqual(imageToken.getBytes(StandardCharsets.US_ASCII),
         key.getBytes(StandardCharsets.US_ASCII)) || (site != null && !"same-origin".equals(site))) {
@@ -269,14 +305,20 @@ final class DashboardServer implements AutoCloseable {
     return "application/octet-stream";
   }
 
-  private static Map<String, String> query(String text) {
+  private static Result<Map<String, String>, QueryValueDecoder.Error> query(String text) {
     Map<String, String> values = new HashMap<>();
-    if (text == null) return values;
+    if (text == null) return Result.ok(Collections.unmodifiableMap(values));
     for (String field : text.split("&")) {
       String[] pair = field.split("=", 2);
-      if (pair.length == 2) values.put(pair[0], pair[1]);
+      if (pair.length == 2) {
+        Result<String, QueryValueDecoder.Error> key = QueryValueDecoder.decodePercentEncoded(pair[0]);
+        Result<String, QueryValueDecoder.Error> value = QueryValueDecoder.decodePercentEncoded(pair[1]);
+        if (!key.isOk()) return Result.err(key.error);
+        if (!value.isOk()) return Result.err(value.error);
+        values.put(key.value, value.value);
+      }
     }
-    return values;
+    return Result.ok(Collections.unmodifiableMap(values));
   }
 
   private static String line(InputStream input) throws IOException {
@@ -310,9 +352,11 @@ final class DashboardServer implements AutoCloseable {
   }
 
   @Override
-  public void close() {
+  public synchronized void close() {
+    closed = true;
+    ServerSocket bound = listener;
     try {
-      listener.close();
+      if (bound != null) bound.close();
     } catch (IOException ignored) {
     }
     requests.shutdown();
