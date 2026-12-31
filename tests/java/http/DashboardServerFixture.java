@@ -89,6 +89,7 @@ public final class DashboardServerFixture {
           }
           @Override public String complete(String id, String completedDate, String completedAt)
               throws org.json.JSONException {
+            requireTodoId(id);
             long timestamp = parseTimestamp(completedAt);
             if (!TodoPolicy.validateCompletion(completedDate, timestamp).isOk()) {
               throw new TodoFailure(400, "invalid_date");
@@ -105,6 +106,7 @@ public final class DashboardServerFixture {
             throw new TodoFailure(404, "not_found");
           }
           @Override public String delete(String id) throws org.json.JSONException {
+            requireTodoId(id);
             for (int index = 0; index < todoTasks.size(); index++) {
               if (!todoTasks.get(index).id().equals(id)) continue;
               todoTasks.remove(index);
@@ -207,6 +209,10 @@ public final class DashboardServerFixture {
     } catch (NumberFormatException invalid) {
       throw new TodoFailure(400, "invalid_time");
     }
+  }
+
+  private static void requireTodoId(String id) {
+    if (id == null || id.trim().isEmpty()) throw new TodoFailure(400, "invalid_input");
   }
 
   private static org.json.JSONArray todoViews(List<TodoPolicy.TaskView> tasks) throws org.json.JSONException {
@@ -373,8 +379,11 @@ public final class DashboardServerFixture {
       for (int index = 0; index < active.size(); index++) {
         ShoppingPolicy.Item current = active.get(index);
         if (!current.id().equals(match.id())) continue;
+        com.amoah.homehq.core.Result<ShoppingPolicy.AddItemPlan, ShoppingPolicy.Error> planned =
+            ShoppingPolicy.planAddItem(current.quantity(), amount, current.storeId(), storeId);
+        if (!planned.isOk()) throw new ShoppingFailure(400, "invalid_quantity");
         active.set(index, new ShoppingPolicy.Item(current.id(), current.name(), current.category(),
-            current.quantity() + amount, current.storeId()));
+            planned.value.quantity(), planned.value.storeId()));
         return;
       }
       active.add(new ShoppingPolicy.Item(match.id(), match.name(), match.category(), amount, storeId));

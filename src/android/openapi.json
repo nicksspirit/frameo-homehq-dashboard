@@ -3694,7 +3694,7 @@
         "properties" : {
           "error" : {
             "type" : "string",
-            "enum" : [ "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed" ]
+            "enum" : [ "invalid_input", "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed" ]
           }
         },
         "additionalProperties" : false

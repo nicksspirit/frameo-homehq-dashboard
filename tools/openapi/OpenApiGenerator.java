@@ -245,7 +245,7 @@ public final class OpenApiGenerator {
         property("id", string()))), "deleted", "id"));
     components.addSchemas("TodoError", required(
         closed(object(property("error", string()._enum(Arrays.asList(
-            "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed"))))),
+            "invalid_input", "invalid_title", "invalid_date", "invalid_time", "not_found", "already_completed"))))),
         "error"));
     components.addSchemas("ShoppingCatalogItem", required(closed(object(property("id", string()),
         property("name", string()), property("category", string()))), "id", "name", "category"));

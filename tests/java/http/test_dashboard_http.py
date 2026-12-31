@@ -176,6 +176,9 @@ class DashboardHttpContractTests(unittest.TestCase):
             ("POST", "/api/todo/complete?id=missing&completedDate=2026-02-02&completedAt=1770000000000", 404,
              {"error": "not_found"}),
             ("POST", "/api/todo/delete?id=missing", 404, {"error": "not_found"}),
+            ("POST", "/api/todo/complete?completedDate=2026-02-02&completedAt=1770000000000", 400,
+             {"error": "invalid_input"}),
+            ("POST", "/api/todo/delete", 400, {"error": "invalid_input"}),
             ("POST", "/api/todo?title=storage-failure&date=2026-02-01&createdDate=2026-02-01&createdAt=1770000000000",
              500, None),
         )
@@ -273,6 +276,24 @@ class DashboardHttpContractTests(unittest.TestCase):
                 self.assertEqual(json.loads(body), {"error": expected_error})
                 self.server.validate_response(method, path, status, headers, body)
 
+    def test_shopping_add_preserves_quantity_when_overflow_is_rejected(self):
+        with JavaHttpFixture() as server:
+            status, headers, body = server.request(
+                "POST", "/api/shopping/items?name=Flour&category=Pantry&quantity=999", server.api_headers())
+            self.assertEqual(status, 200)
+            server.validate_response("POST", "/api/shopping/items", status, headers, body)
+
+            status, headers, body = server.request(
+                "POST", "/api/shopping/items?name=Flour&category=Pantry&quantity=1", server.api_headers())
+            self.assertEqual(status, 400)
+            self.assertEqual(json.loads(body), {"error": "invalid_quantity"})
+            server.validate_response("POST", "/api/shopping/items", status, headers, body)
+
+            status, headers, body = server.request("GET", "/api/shopping", server.api_headers())
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["items"][0]["quantity"], 999)
+            server.validate_response("GET", "/api/shopping", status, headers, body)
+
     def test_openapi_parameters_security_and_error_bodies_match_http_contract(self):
         document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
         paths = document["paths"]
@@ -292,6 +313,8 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertIn("409", todo_complete["responses"])
         self.assertEqual(todo_complete["parameters"][1]["name"], "completedDate")
         self.assertIn("TodoChecklist", document["components"]["schemas"])
+        self.assertIn("invalid_input",
+                      document["components"]["schemas"]["TodoError"]["properties"]["error"]["enum"])
         self.assertEqual(todo_complete["responses"]["409"]["content"]["application/json; charset=utf-8"]
                          ["schema"]["$ref"], "#/components/schemas/TodoError")
         empty = paths["/api/weather"]["get"]["responses"]["403"]["content"]["text/plain; charset=utf-8"]["schema"]
