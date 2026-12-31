@@ -12,6 +12,7 @@ public final class ClockRepositoryContract {
     warnsWhenTrustedTimeDiffersBeyondDateHeaderPrecision();
     staysQuietWhenTrustedTimeIsUnavailable();
     identifiesTimeZoneMismatch();
+    appliesClockStatusPrecedence();
     nudgesAtStartupAndAtMostOncePerMinute();
     requestsRecoveryAtTheOneMinuteBoundary();
     usesMonotonicClockForRetryLimit();
@@ -87,6 +88,23 @@ public final class ClockRepositoryContract {
 
     assertEquals(true, status.hasWarning(), "timezone mismatch warning");
     assertEquals("timezone_mismatch", status.category(), "timezone mismatch category");
+  }
+
+  private static void appliesClockStatusPrecedence() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeState device = state();
+    ClockRepository repository = repository(clock,
+        ClockRepository.TrustedTime.available(NOW + 180000L, "America/Chicago"),
+        device, nudger(true));
+
+    assertEquals("clock_mismatch", repository.refresh(false).category(),
+        "clock mismatch takes precedence over timezone mismatch");
+
+    clock = new FakeClock(0L, 0L);
+    repository = repository(clock,
+        ClockRepository.TrustedTime.available(NOW, "America/Chicago"), device, nudger(true));
+    assertEquals("implausible_date", repository.refresh(false).category(),
+        "implausible date takes precedence over all trusted time mismatches");
   }
 
   private static void nudgesAtStartupAndAtMostOncePerMinute() {
