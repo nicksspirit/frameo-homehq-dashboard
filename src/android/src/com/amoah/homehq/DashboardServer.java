@@ -1,9 +1,5 @@
 package com.amoah.homehq;
 
-import android.content.res.AssetManager;
-import android.util.Log;
-import org.json.JSONException;
-
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -11,14 +7,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -33,9 +27,12 @@ final class DashboardServer implements AutoCloseable {
   static final String HOST = ADDRESS + ":" + PORT;
   static final String ORIGIN = "http://" + HOST;
 
-  private final AssetManager assets;
-  private final CalendarRepository calendar;
-  private final PhotoRepository photos;
+  interface Assets { InputStream open(String name) throws IOException; }
+  interface CalendarActions { String read(Map<String, String> query) throws IOException; void refresh(boolean manual) throws IOException; String state() throws IOException; }
+  interface PhotoActions { String read(String imageToken) throws IOException; void favourite(String id, boolean value) throws IOException; void delete(String id) throws IOException; File image(String id, String filename); }
+  private final Assets assets;
+  private final CalendarActions calendar;
+  private final PhotoActions photos;
   interface WeatherActions {
     String state();
     String refresh();
@@ -56,17 +53,18 @@ final class DashboardServer implements AutoCloseable {
   private final String sessionToken;
   private final String imageToken;
 
-  DashboardServer(AssetManager assets, CalendarRepository calendar, PhotoRepository photos, SettingsActions settingsActions, WeatherActions weatherActions) throws IOException {
+  DashboardServer(Assets assets, CalendarActions calendar, PhotoActions photos, SettingsActions settingsActions,
+      WeatherActions weatherActions, int port, String sessionToken, String imageToken) throws IOException {
     this.assets = assets;
     this.calendar = calendar;
     this.photos = photos;
     this.settingsActions = settingsActions;
     this.weatherActions = weatherActions;
-    sessionToken = randomToken();
-    imageToken = randomToken();
+    this.sessionToken = sessionToken;
+    this.imageToken = imageToken;
     try {
       listener.setReuseAddress(true);
-      listener.bind(new InetSocketAddress(InetAddress.getByName(ADDRESS), PORT));
+      listener.bind(new InetSocketAddress(ADDRESS, port));
     } catch (IOException failure) {
       close();
       throw failure;
@@ -74,16 +72,12 @@ final class DashboardServer implements AutoCloseable {
     new Thread(this::accept, "dashboard-listener").start();
   }
 
-  private static String randomToken() {
-    byte[] random = new byte[32];
-    new SecureRandom().nextBytes(random);
-    return android.util.Base64.encodeToString(random,
-        android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
-  }
-
   String token() {
     return sessionToken;
   }
+
+  int port() { return listener.getLocalPort(); }
+  String imageKey() { return imageToken; }
 
   private void accept() {
     while (!listener.isClosed()) {
@@ -95,7 +89,6 @@ final class DashboardServer implements AutoCloseable {
           socket.close();
         }
       } catch (IOException failure) {
-        if (!listener.isClosed()) Log.w(MainActivity.TAG, "Dashboard listener failed");
         return;
       }
     }
@@ -172,12 +165,12 @@ final class DashboardServer implements AutoCloseable {
       } else if (uri.getRawPath().equals("/api/weather/location/select") && method.equals("POST")) {
         json = weatherActions.selectPlace(query.get("id"));
       } else if (uri.getRawPath().equals("/api/calendar") && method.equals("GET")) {
-        json = calendar.read(query).toString();
+        json = calendar.read(query);
       } else if (uri.getRawPath().equals("/api/calendar/refresh") && method.equals("POST")) {
-        calendar.refresh("1".equals(query.get("manual")), false);
-        json = calendar.state().toString();
+        calendar.refresh("1".equals(query.get("manual")));
+        json = calendar.state();
       } else if (uri.getRawPath().equals("/api/photos") && method.equals("GET")) {
-        json = photos.read(imageToken).toString();
+        json = photos.read(imageToken);
       } else if (uri.getRawPath().equals("/api/photos/favourite") && method.equals("POST")) {
         String value = query.get("value");
         if (!"1".equals(value) && !"0".equals(value)) {
@@ -186,14 +179,14 @@ final class DashboardServer implements AutoCloseable {
         }
         try {
           photos.favourite(query.get("id"), "1".equals(value));
-          json = photos.read(imageToken).toString();
+          json = photos.read(imageToken);
         } catch (IOException failure) {
           json = new org.json.JSONObject().put("actionError", failure.getMessage()).toString();
         }
       } else if (uri.getRawPath().equals("/api/photos/delete") && method.equals("POST")) {
         try {
           photos.delete(query.get("id"));
-          json = photos.read(imageToken).toString();
+          json = photos.read(imageToken);
         } catch (IOException failure) {
           json = new org.json.JSONObject().put("actionError", failure.getMessage()).toString();
         }
@@ -206,7 +199,7 @@ final class DashboardServer implements AutoCloseable {
         status(output, "404 Not Found");
         return;
       }
-    } catch (JSONException | IOException failure) {
+    } catch (org.json.JSONException | IOException failure) {
       status(output, "400 Bad Request");
       return;
     } catch (android.database.SQLException failure) {
@@ -254,7 +247,23 @@ final class DashboardServer implements AutoCloseable {
       status(output, "404 Not Found");
       return;
     }
-    send(output, "200 OK", MainActivity.mimeFor(name), data);
+    send(output, "200 OK", mimeFor(name), data);
+  }
+
+  private static String mimeFor(String name) {
+    String lower = name.toLowerCase(Locale.ROOT);
+    if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+    if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "text/javascript";
+    if (lower.endsWith(".css")) return "text/css";
+    if (lower.endsWith(".json")) return "application/json";
+    if (lower.endsWith(".svg")) return "image/svg+xml";
+    if (lower.endsWith(".png")) return "image/png";
+    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+    if (lower.endsWith(".webp")) return "image/webp";
+    if (lower.endsWith(".gif")) return "image/gif";
+    if (lower.endsWith(".woff2")) return "font/woff2";
+    if (lower.endsWith(".txt")) return "text/plain; charset=utf-8";
+    return "application/octet-stream";
   }
 
   private static Map<String, String> query(String text) {

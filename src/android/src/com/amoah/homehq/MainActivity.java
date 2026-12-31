@@ -570,7 +570,25 @@ public class MainActivity extends Activity {
 
   private void startDashboardServer() {
     try {
-      dashboard = new DashboardServer(getAssets(), calendar, photos, new DashboardServer.SettingsActions() {
+      dashboard = new DashboardServer(name -> getAssets().open(name), new DashboardServer.CalendarActions() {
+        @Override public String read(java.util.Map<String, String> query) throws java.io.IOException {
+          try { return calendar.read(query).toString(); }
+          catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
+        }
+        @Override public void refresh(boolean manual) throws java.io.IOException { calendar.refresh(manual, false); }
+        @Override public String state() throws java.io.IOException {
+          try { return calendar.state().toString(); }
+          catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
+        }
+      }, new DashboardServer.PhotoActions() {
+        @Override public String read(String imageToken) throws java.io.IOException {
+          try { return photos.read(imageToken).toString(); }
+          catch (org.json.JSONException failure) { throw new java.io.IOException(failure); }
+        }
+        @Override public void favourite(String id, boolean value) throws java.io.IOException { photos.favourite(id, value); }
+        @Override public void delete(String id) throws java.io.IOException { photos.delete(id); }
+        @Override public java.io.File image(String id, String filename) { return photos.image(id, filename); }
+      }, new DashboardServer.SettingsActions() {
         @Override public String run(String action, String level) {
           return dispatchSettingsAction(action, level);
         }
@@ -583,10 +601,17 @@ public class MainActivity extends Activity {
         @Override public String automaticLocation() { return weatherAction("automatic", null); }
         @Override public String places(String query) { return weatherPlaces(query); }
         @Override public String selectPlace(String id) { return weatherAction("select", id); }
-      });
+      }, DashboardServer.PORT, dashboardToken(), dashboardToken());
     } catch (IOException failure) {
       Log.w(TAG, "Could not start the dashboard listener");
     }
+  }
+
+  private static String dashboardToken() {
+    byte[] random = new byte[32];
+    new java.security.SecureRandom().nextBytes(random);
+    return android.util.Base64.encodeToString(random,
+        android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
   }
 
   private static boolean bundledUrl(String url) {
@@ -642,22 +667,6 @@ public class MainActivity extends Activity {
     if (isFinishing() || isDestroyed()) return;
     if (error != null) new AlertDialog.Builder(this).setMessage(error).setPositiveButton("OK", null).show();
     else web.evaluateJavascript("window.dispatchEvent(new Event('homehq-calendar-source-changed'))", null);
-  }
-
-  static String mimeFor(String path) {
-    String p = path.toLowerCase(Locale.ROOT);
-    if (p.endsWith(".html") || p.endsWith(".htm")) return "text/html";
-    if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript";
-    if (p.endsWith(".css")) return "text/css";
-    if (p.endsWith(".json")) return "application/json";
-    if (p.endsWith(".svg")) return "image/svg+xml";
-    if (p.endsWith(".png")) return "image/png";
-    if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
-    if (p.endsWith(".webp")) return "image/webp";
-    if (p.endsWith(".gif")) return "image/gif";
-    if (p.endsWith(".woff2")) return "font/woff2";
-    if (p.endsWith(".txt")) return "text/plain";
-    return "application/octet-stream";
   }
 
   private int dp(float v) {
