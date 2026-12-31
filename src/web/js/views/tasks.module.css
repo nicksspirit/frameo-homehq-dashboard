@@ -1,40 +1,76 @@
-.tasks { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.tasks {
+  --todo-paper: #f8f7f3;
+  --todo-ink: #262924;
+  --todo-muted: #5f655f;
+  --todo-line: #dcded8;
+  --todo-accent: #345446;
+  --todo-surface: #e8ede8;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: clamp(22px, 3vw, 42px);
+  display: flex;
+  flex-direction: column;
+  color: var(--todo-ink);
+  background: var(--todo-paper);
+}
+.tasks *, .tasks *::before, .tasks *::after { box-sizing: border-box; }
 .header { min-height: 96px; display: flex; align-items: center; gap: 20px; flex: none; }
-.title { margin-right: auto; }
-.title h1 { font-size: 64px; line-height: .95; }
-.dateControls { display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 999px; background: var(--paper-2); }
-.dateControls button { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 999px; font-size: 25px; font-weight: 700; }
-.dateControls input { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 17px; }
-.dateControls .todayButton { background: var(--ink); color: var(--paper); font-size: 15px; }
-.dateCaption { min-width: 96px; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
-.addForm { display: flex; gap: 10px; flex: none; padding: 12px 0 18px; }
-.addForm input { flex: 1; min-width: 0; min-height: 58px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; font-size: 20px; }
-.addForm button, .completeButton { min-height: 48px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 16px; font-weight: 700; }
-.addForm button:disabled { opacity: .45; }
-.lists { min-height: 0; flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.listSection { min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r); background: var(--card); }
-.sectionHeader { display: flex; align-items: baseline; justify-content: space-between; flex: none; padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
-.sectionHeader h2 { margin: 0; font: 400 32px/1 var(--serif); }
-.sectionHeader span { color: var(--mute); font-size: 18px; font-variant-numeric: tabular-nums; }
+.title { margin-inline-end: auto; }
+.title :global(.label) { color: var(--todo-muted); }
+.title h1 { margin: 4px 0 0; color: var(--todo-ink); font-size: clamp(48px, 5vw, 64px); line-height: .95; letter-spacing: -.025em; }
+.dateControls { display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 999px; background: var(--todo-surface); }
+.dateControls button { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 999px; color: var(--todo-ink); font-size: 25px; font-weight: 700; }
+.dateControls input { min-width: 0; min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--todo-ink); font: inherit; font-size: 16px; }
+.dateControls .todayButton { background: var(--todo-accent); color: #fff; font-size: 15px; }
+.dateCaption { min-width: 96px; color: var(--todo-muted); text-align: end; font-variant-numeric: tabular-nums; }
+.addForm { display: flex; gap: 10px; flex: none; padding: 12px 0 24px; }
+.addForm input { flex: 1; min-width: 0; min-height: 58px; padding: 0 18px; border: 1px solid var(--todo-line); border-radius: 14px; background: #fffefa; color: var(--todo-ink); font: inherit; font-size: 20px; }
+.addForm input::placeholder { color: var(--todo-muted); }
+.addForm button, .completeButton { min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--todo-accent); color: #fff; font-size: 16px; font-weight: 700; }
+.addForm button:disabled, .completeButton:disabled, .deleteButton:disabled { opacity: .45; cursor: default; }
+.lists { min-height: 0; flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.listSection { min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--todo-line); border-radius: var(--r); background: #fffefa; }
+.sectionHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex: none; padding: 18px 20px 12px; border-bottom: 1px solid var(--todo-line); }
+.sectionHeader h2 { margin: 0; color: var(--todo-ink); font: 400 32px/1.1 var(--serif); }
+.sectionHeader span { color: var(--todo-muted); font-size: 18px; font-variant-numeric: tabular-nums; }
 .taskList { min-height: 0; overflow-y: auto; margin: 0; padding: 4px 18px 20px; list-style: none; }
-.taskRow { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.taskRow { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 0; border-bottom: 1px solid var(--todo-line); }
+.taskRow:last-child { border-bottom: 0; }
 .taskCopy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.taskCopy b { font-size: 20px; line-height: 1.15; overflow-wrap: anywhere; }
-.taskMeta { color: var(--mute); font-size: 14px; }
-.taskActions { display: flex; align-items: center; gap: 6px; }
-.deleteButton { min-height: 44px; padding: 0 12px; border-radius: 999px; color: var(--mute); font-size: 14px; }
-.completedList .taskCopy b { color: var(--mute); text-decoration: line-through; }
-.empty { margin: auto 20px; color: var(--mute); font: 400 24px/1.3 var(--serif); }
-.status { margin: auto; color: var(--mute); font-size: 20px; }
-.error { margin: 12px 0; padding: 14px 18px; border-radius: 12px; background: var(--alert); color: white; font-size: 16px; }
-.error button { min-height: 40px; margin-left: 8px; padding: 0 12px; border-radius: 999px; background: white; color: var(--ink); }
+.taskCopy b { color: var(--todo-ink); font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
+.taskMeta { color: var(--todo-muted); font-size: 14px; line-height: 1.4; }
+.taskActions { display: flex; flex: none; align-items: center; gap: 6px; }
+.deleteButton { min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; color: var(--todo-muted); background: transparent; font-size: 14px; font-weight: 600; }
+.deleteButton:hover { border-color: var(--todo-line); color: var(--todo-ink); background: var(--todo-surface); }
+.deleteConfirm { display: flex; flex: none; align-items: center; gap: 12px; padding: 6px 6px 6px 12px; border: 1px solid #d8a49e; border-radius: 12px; background: #fbf1ef; color: #7a2d26; font-size: 14px; }
+.deleteConfirmActions { display: flex; gap: 6px; }
+.deleteConfirm button { min-height: 44px; padding: 0 12px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.cancelDeleteButton { border: 1px solid var(--todo-line); background: #fffefa; color: var(--todo-ink); }
+.confirmDeleteButton { border: 0; background: #9b352c; color: #fff; }
+.completedList .taskCopy b { color: var(--todo-muted); text-decoration: line-through; }
+.empty { margin: auto 20px; color: var(--todo-muted); font: 400 24px/1.35 var(--serif); }
+.status { margin: auto; color: var(--todo-muted); font-size: 20px; }
+.error { margin: 12px 0; padding: 14px 18px; border-radius: 12px; background: #fbf1ef; color: #7a2d26; font-size: 16px; }
+.error button { min-height: 44px; margin-inline-start: 8px; padding: 0 12px; border: 1px solid #d8a49e; border-radius: 999px; background: #fffefa; color: #7a2d26; font-weight: 700; }
 .visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .dateControls button:focus-visible, .dateControls input:focus-visible, .addForm input:focus-visible, .addForm button:focus-visible,
-.completeButton:focus-visible, .deleteButton:focus-visible, .error button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.completeButton:focus-visible, .deleteButton:focus-visible, .deleteConfirm button:focus-visible, .error button:focus-visible { outline: 3px solid var(--todo-accent); outline-offset: 3px; }
 @media (max-width: 900px) {
   .header { flex-wrap: wrap; }
   .dateControls { order: 3; }
   .dateCaption { display: none; }
   .lists { grid-template-columns: 1fr; overflow-y: auto; }
-  .listSection { min-height: 240px; }
+  .listSection { min-height: 240px; overflow: visible; }
+  .taskList { overflow: visible; }
+  .taskRow { align-items: flex-start; flex-wrap: wrap; }
+  .deleteConfirm { width: 100%; justify-content: space-between; }
+}
+@media (max-width: 560px) {
+  .tasks { padding: 16px; }
+  .title h1 { font-size: 48px; }
+  .addForm { flex-wrap: wrap; }
+  .addForm input, .addForm button { flex: 1 1 100%; }
+  .deleteConfirm { align-items: stretch; flex-direction: column; padding: 12px; }
+  .deleteConfirmActions { display: grid; grid-template-columns: 1fr 1fr; }
 }

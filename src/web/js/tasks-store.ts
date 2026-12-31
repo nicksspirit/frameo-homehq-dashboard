@@ -99,13 +99,13 @@ export const tasksStore = {
     state.value = { ...state.value, saving: true, error: null };
     const mutation = await frameApi<unknown>(path, { method });
     if (!mutation.ok) {
-      state.value = { ...state.value, saving: false, error: mutation.error };
+      state.value = { ...state.value, loading: false, saving: false, error: mutation.error };
       return err(mutation.error);
     }
     const result = await requestChecklist(queryPath('/api/todo', { date: selectedDate, today }));
     state.value = result.ok
       ? { checklist: result.value, loading: false, saving: false, error: null }
-      : { ...state.value, saving: false, error: result.error };
+      : { ...state.value, loading: false, saving: false, error: result.error };
     return result;
   },
 };

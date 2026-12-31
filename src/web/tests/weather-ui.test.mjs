@@ -111,6 +111,7 @@ async function startFixture({ emptyLists = false } = {}) {
   const pendingWeatherResponses = [];
   let weatherReadsCompleted = 0;
   let listFailure = false;
+  let deleteFailure = false;
   let nextTodoId = 3;
   let nextCatalogId = 5;
   let nextStoreId = 3;
@@ -221,6 +222,7 @@ async function startFixture({ emptyLists = false } = {}) {
           return;
         }
         if (url.pathname === '/api/todo/delete' && request.method === 'POST') {
+          if (deleteFailure) { listJson(response, 503, { error: 'storage_failure' }); return; }
           const index = todoTasks.findIndex(item => item.id === url.searchParams.get('id'));
           if (index < 0) { listJson(response, 404, { error: 'not_found' }); return; }
           const [task] = todoTasks.splice(index, 1);
@@ -445,6 +447,7 @@ async function startFixture({ emptyLists = false } = {}) {
   return {
     calls,
     setListFailure(value) { listFailure = value; },
+    setDeleteFailure(value) { deleteFailure = value; },
     listState() { return structuredClone({ todoTasks, shopping: shoppingSnapshot() }); },
     setMode(value) { mode = value; },
     setUnitFailure(value) { unitFailure = value; },
@@ -1098,10 +1101,18 @@ test('To-do loads general date tasks and persists add, completion, and hard dele
     await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${taskId}"][data-task-state="done"]')`);
     assert.equal(fixture.calls.some(call => call.path === '/api/todo/complete' && call.search.includes(`id=${taskId}`)), true);
 
-    await browser.evaluate('window.confirm = () => true');
     await browser.clickText('Delete', `#view-tasks [data-task-id="${taskId}"]`);
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${taskId}"] [role=group]')`);
+    assert.equal(fixture.calls.some(call => call.path === '/api/todo/delete'), false);
+    await browser.clickText('Delete task', `#view-tasks [data-task-id="${taskId}"]`);
     await browser.waitFor(`!document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
     assert.equal(fixture.calls.some(call => call.path === '/api/todo/delete' && call.search.includes(`id=${taskId}`)), true);
+
+    await browser.clickText('Delete', '#view-tasks [data-task-id=todo-completed]');
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-completed] [role=group]')");
+    await browser.clickText('Delete task', '#view-tasks [data-task-id=todo-completed]');
+    await browser.waitFor("!document.querySelector('#view-tasks [data-task-id=todo-completed]')");
+    assert.equal(fixture.calls.some(call => call.path === '/api/todo/delete' && call.search.includes('id=todo-completed')), true);
 
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('To-do', 'nav');
@@ -1112,6 +1123,21 @@ test('To-do loads general date tasks and persists add, completion, and hard dele
     await browser.clickText('To-do', 'nav');
     await browser.evaluate(`(() => { const input = document.querySelector('#view-tasks input[type=date]'); input.value = '2026-12-30'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.waitFor(`!document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
+  });
+});
+
+test('To-do keeps the task visible when hard deletion fails', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('To-do', 'nav');
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-today]')");
+    fixture.setDeleteFailure(true);
+    await browser.clickText('Delete', '#view-tasks [data-task-id=todo-today]');
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-today] [role=group]')");
+    await browser.clickText('Delete task', '#view-tasks [data-task-id=todo-today]');
+    await browser.waitFor("document.querySelector('#view-tasks [role=alert]')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-task-id=todo-today]') !== null"), true);
+    assert.match(await browser.evaluate("document.querySelector('#view-tasks [role=alert]').textContent"), /could not be updated/i);
   });
 });
 

@@ -19,11 +19,15 @@ function errorText(error: { kind: string; status?: number } | null): string {
   return 'The To-do list could not be updated. Try again.';
 }
 
-function TaskRow({ task, completed, onComplete, onDelete }: {
+function TaskRow({ task, completed, saving, confirming, onComplete, onDelete, onConfirm, onCancel }: {
   task: TodoTask;
   completed: boolean;
+  saving: boolean;
+  confirming: boolean;
   onComplete(): void;
   onDelete(): void;
+  onConfirm(): void;
+  onCancel(): void;
 }) {
   return <li class={styles.taskRow} data-task-id={task.id} data-task-state={completed ? 'done' : 'open'}>
     <div class={styles.taskCopy}>
@@ -33,16 +37,23 @@ function TaskRow({ task, completed, onComplete, onDelete }: {
         {task.overdue && !completed ? `Overdue ${task.overdueDays} ${task.overdueDays === 1 ? 'day' : 'days'}` : completed ? `Completed ${task.completedDate}` : `For ${task.date}`}
       </span>
     </div>
-    <div class={styles.taskActions}>
-      {!completed && <button type="button" class={styles.completeButton} onClick={onComplete}>Complete</button>}
-      <button type="button" class={styles.deleteButton} aria-label={`Delete ${task.title}`} onClick={onDelete}>Delete</button>
-    </div>
+    {confirming ? <div class={styles.deleteConfirm} role="group" aria-label={`Delete ${task.title}?`}>
+      <span>Delete this task?</span>
+      <div class={styles.deleteConfirmActions}>
+        <button type="button" class={styles.cancelDeleteButton} disabled={saving} onClick={onCancel}>Keep task</button>
+        <button type="button" class={styles.confirmDeleteButton} disabled={saving} onClick={onConfirm}>{saving ? 'Deleting…' : 'Delete task'}</button>
+      </div>
+    </div> : <div class={styles.taskActions}>
+      {!completed && <button type="button" class={styles.completeButton} disabled={saving} onClick={onComplete}>Complete</button>}
+      <button type="button" class={styles.deleteButton} disabled={saving} aria-label={`Delete ${task.title}`} onClick={onDelete}>Delete</button>
+    </div>}
   </li>;
 }
 
 export function TasksView({ app, active }: { app: Dashboard; active: boolean }) {
   const [selectedDate, setSelectedDate] = useState(() => localDate(app.now()));
   const [title, setTitle] = useState('');
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const today = localDate(app.now());
   const state = tasksStore.value;
   const checklist = state.checklist?.selectedDate === selectedDate ? state.checklist : null;
@@ -50,6 +61,12 @@ export function TasksView({ app, active }: { app: Dashboard; active: boolean }) 
   useEffect(() => {
     if (active) void tasksStore.load(selectedDate, today);
   }, [active, selectedDate, today]);
+
+  useEffect(() => {
+    if (confirmingId && !state.checklist?.active.concat(state.checklist.completed).some(task => task.id === confirmingId)) {
+      setConfirmingId(null);
+    }
+  }, [confirmingId, state.checklist]);
 
   async function addTask(event: Event) {
     event.preventDefault();
@@ -65,13 +82,14 @@ export function TasksView({ app, active }: { app: Dashboard; active: boolean }) 
   }
 
   async function complete(task: TodoTask) {
+    setConfirmingId(null);
     const result = await tasksStore.complete(task, today, app.now().getTime());
     app.toast(result.ok ? 'Task completed' : errorText(result.error), { icon: result.ok ? 'check' : undefined, tone: result.ok ? 'default' : 'error' });
   }
 
   async function remove(task: TodoTask) {
-    if (!window.confirm(`Permanently delete “${task.title}”?`)) return;
     const result = await tasksStore.delete(task, today);
+    setConfirmingId(null);
     app.toast(result.ok ? 'Task deleted' : errorText(result.error), { icon: result.ok ? 'check' : undefined, tone: result.ok ? 'default' : 'error' });
   }
 
@@ -98,17 +116,21 @@ export function TasksView({ app, active }: { app: Dashboard; active: boolean }) 
 
     {state.error && <p class={styles.error} role="alert">{errorText(state.error)} <button type="button" onClick={() => void tasksStore.load(selectedDate, today)}>Try again</button></p>}
     {state.loading && !checklist && <p class={styles.status} role="status">Loading tasks…</p>}
-    {!state.loading && !state.error && checklist && <div class={styles.lists}>
+    {(!state.loading || checklist) && checklist && <div class={styles.lists}>
       <section class={styles.listSection} aria-labelledby="active-tasks-title">
         <header class={styles.sectionHeader}><h2 id="active-tasks-title">Active</h2><span>{activeTasks.length}</span></header>
         {activeTasks.length ? <ul class={styles.taskList}>{activeTasks.map(task => <TaskRow key={task.id} task={task} completed={false}
-          onComplete={() => void complete(task)} onDelete={() => void remove(task)} />)}</ul>
+          saving={state.saving} confirming={confirmingId === task.id}
+          onComplete={() => void complete(task)} onDelete={() => setConfirmingId(task.id)}
+          onConfirm={() => void remove(task)} onCancel={() => setConfirmingId(null)} />)}</ul>
           : <p class={styles.empty}>Nothing due on this date.</p>}
       </section>
       <section class={styles.listSection} aria-labelledby="completed-tasks-title">
         <header class={styles.sectionHeader}><h2 id="completed-tasks-title">Completed</h2><span>{completedTasks.length}</span></header>
         {completedTasks.length ? <ul class={`${styles.taskList} ${styles.completedList}`}>{completedTasks.map(task => <TaskRow key={task.id} task={task} completed
-          onComplete={() => undefined} onDelete={() => void remove(task)} />)}</ul>
+          saving={state.saving} confirming={confirmingId === task.id}
+          onComplete={() => undefined} onDelete={() => setConfirmingId(task.id)}
+          onConfirm={() => void remove(task)} onCancel={() => setConfirmingId(null)} />)}</ul>
           : <p class={styles.empty}>Completed tasks stay here until the end of their creation month.</p>}
       </section>
     </div>}
