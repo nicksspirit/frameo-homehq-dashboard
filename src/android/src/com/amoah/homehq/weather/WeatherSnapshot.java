@@ -51,5 +51,5 @@ public final class WeatherSnapshot {
   }
 
   public record Hour(long time, double temperature, int precipitationProbability,
-      int weatherCode, double windSpeed) { }
+      int weatherCode, double windSpeed) {}
 }

@@ -552,8 +552,7 @@ public class MainActivity extends Activity {
           hours.put(new org.json.JSONObject().put("time", valueHour.time())
               .put("temperature", valueHour.temperature())
               .put("precipitationProbability", valueHour.precipitationProbability())
-              .put("weatherCode", valueHour.weatherCode())
-              .put("conditionCode", valueHour.weatherCode())
+              .put("weatherCode", valueHour.weatherCode()).put("conditionCode", valueHour.weatherCode())
               .put("windSpeed", valueHour.windSpeed()));
         }
         result.put("current", current);

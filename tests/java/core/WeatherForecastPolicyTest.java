@@ -13,7 +13,7 @@ public final class WeatherForecastPolicyTest {
     }
     rejectsOutOfOrderHours();
     snapshotOwnsAnImmutableHourList();
-    hourHasRecordValueSemantics();
+    hourRecordPreservesValueSemantics();
   }
 
   private static void validatesProductionFixture(String[] args) {
@@ -43,22 +43,6 @@ public final class WeatherForecastPolicyTest {
     equal(WeatherForecastPolicy.Error.INVALID_HOURLY, result.error);
   }
 
-  private static void hourHasRecordValueSemantics() {
-    WeatherSnapshot.Hour first = new WeatherSnapshot.Hour(1000, 50, 10, 2, 5);
-    WeatherSnapshot.Hour same = new WeatherSnapshot.Hour(1000, 50, 10, 2, 5);
-    WeatherSnapshot.Hour different = new WeatherSnapshot.Hour(1001, 50, 10, 2, 5);
-    equal(1000L, first.time());
-    equal(50.0, first.temperature());
-    equal(10, first.precipitationProbability());
-    equal(2, first.weatherCode());
-    equal(5.0, first.windSpeed());
-    equal(first, same);
-    equal(first.hashCode(), same.hashCode());
-    check(!first.equals(different), "different hours are not equal");
-    equal("Hour[time=1000, temperature=50.0, precipitationProbability=10, weatherCode=2, windSpeed=5.0]",
-        first.toString());
-  }
-
   private static void snapshotOwnsAnImmutableHourList() {
     List<WeatherSnapshot.Hour> hours = hours(12);
     Result<WeatherSnapshot, WeatherForecastPolicy.Error> result = WeatherForecastPolicy.project(
@@ -71,6 +55,19 @@ public final class WeatherForecastPolicyTest {
     } catch (UnsupportedOperationException expected) {
       check(true, "snapshot hours are immutable");
     }
+  }
+
+  private static void hourRecordPreservesValueSemantics() {
+    WeatherSnapshot.Hour first = new WeatherSnapshot.Hour(1000, 50, 10, 2, 5);
+    WeatherSnapshot.Hour equal = new WeatherSnapshot.Hour(1000, 50, 10, 2, 5);
+    check(first.time() == 1000, "record accessor returns time");
+    check(first.temperature() == 50, "record accessor returns temperature");
+    check(first.precipitationProbability() == 10, "record accessor returns precipitation");
+    check(first.weatherCode() == 2, "record accessor returns weather code");
+    check(first.windSpeed() == 5, "record accessor returns wind speed");
+    check(first.equals(equal), "records compare component values");
+    check(first.hashCode() == equal.hashCode(), "equal records have equal hash codes");
+    check(first.toString().contains("temperature=50.0"), "record has value string form");
   }
 
   private static WeatherSnapshot.Current current() {

@@ -22,7 +22,7 @@ Use Functional Core, Imperative Shell for all Android Java source.
 ### Core and shell boundaries
 
 - Pure cores must not depend on Android, the operating system, I/O, the ambient clock, or the ambient timezone.
-- Pure cores use immutable Java 17 records, values, enums, and typed outcomes.
+- Pure cores use immutable Java values, enums, and typed outcomes. Java records may represent immutable values; compile them with Java 17 and rely on D8 record desugaring for API 23.
 - Test each pure core on a plain JVM without mocks or an emulator.
 - Keep JSON, SQL, cursors, HTTP query strings, and provider responses at shell boundaries.
 - Decode each HTTP query value once before feature code receives the value.
@@ -70,4 +70,4 @@ Use Functional Core, Imperative Shell for all Android Java source.
 - Use `poe test-java-core` and `poe test-java-http` for focused host suites.
 - Use `poe test-android-device` for device integration checks.
 - Include the host suites and the existing browser and integration tests in `poe test`.
-- Keep Java 17 and Android API 23 compatibility checks in the build for every slice.
+- Compile Android Java with `--release 17` and keep Android API 23 compatibility checks in the build for every slice. D8 must run with `--min-api 23`; generated DEX must not reference `java.lang.Record` or any Java library API newer than API 23.
