@@ -1,33 +1,48 @@
-package com.amoah.homehq;
+package com.amoah.homehq.db;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.ContentValues;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
-final class HomeHQDatabase extends SQLiteOpenHelper {
-  static final int VERSION = 2;
-  static final String FAHRENHEIT = "fahrenheit";
-  static final String CELSIUS = "celsius";
+import java.util.Collections;
+import java.util.Objects;
+import java.util.Set;
 
-  HomeHQDatabase(Context context) {
-    super(context.getApplicationContext(), "homehq.db", null, VERSION);
+public final class HomeHQDatabase extends SQLiteOpenHelper {
+  public static final int VERSION = 3;
+  public static final String FAHRENHEIT = "fahrenheit";
+  public static final String CELSIUS = "celsius";
+  private static final String DELETED_KEY = "deleted_photo_ids";
+  private final Context context;
+
+  public HomeHQDatabase(Context context) {
+    super(Objects.requireNonNull(context, "context").getApplicationContext(), "homehq.db", null, VERSION);
+    this.context = context.getApplicationContext();
   }
 
   @Override public void onCreate(SQLiteDatabase db) {
     createPhotos(db);
     createWeather(db);
-  }
-
-  @Override public void onOpen(SQLiteDatabase db) {
-    super.onOpen(db);
-    createPhotos(db);
-    createWeather(db);
+    createDeletedPhotos(db);
+    migrateDeletedPhotoPreferences(db);
   }
 
   @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
     if (oldVersion < 1) createPhotos(db);
     if (oldVersion < 2) createWeather(db);
+    if (oldVersion < 3) {
+      createDeletedPhotos(db);
+      migrateDeletedPhotoPreferences(db);
+    }
     if (newVersion > VERSION) throw new IllegalStateException("Unsupported database migration");
+  }
+
+  public void clearMigratedDeletionPreferences() {
+    SharedPreferences preferences = context.getSharedPreferences("photo-library", Context.MODE_PRIVATE);
+    if (preferences.contains(DELETED_KEY)) preferences.edit().remove(DELETED_KEY).commit();
   }
 
   private static void createPhotos(SQLiteDatabase db) {
@@ -53,5 +68,21 @@ final class HomeHQDatabase extends SQLiteOpenHelper {
         + "source TEXT NOT NULL CHECK (source IN ('automatic', 'manual')), "
         + "label TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, "
         + "timezone TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+  }
+
+  private static void createDeletedPhotos(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS photo_deletions (id TEXT PRIMARY KEY NOT NULL)");
+  }
+
+  private void migrateDeletedPhotoPreferences(SQLiteDatabase db) {
+    Set<String> ids = context.getSharedPreferences("photo-library", Context.MODE_PRIVATE)
+        .getStringSet(DELETED_KEY, Collections.<String>emptySet());
+    if (ids == null) return;
+    for (String id : ids) {
+      if (id == null || !id.matches("[a-f0-9]{64}")) continue;
+      ContentValues values = new ContentValues();
+      values.put("id", id);
+      db.insertWithOnConflict("photo_deletions", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+    }
   }
 }

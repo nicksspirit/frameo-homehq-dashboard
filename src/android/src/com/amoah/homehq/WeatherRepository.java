@@ -1,5 +1,7 @@
 package com.amoah.homehq;
 
+import com.amoah.homehq.db.HomeHQDatabase;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;

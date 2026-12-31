@@ -1,15 +1,16 @@
-package com.amoah.homehq;
+package com.amoah.homehq.photos;
+
+import com.amoah.homehq.calendar.CalendarSource;
+import com.amoah.homehq.db.HomeHQDatabase;
 
 import com.amoah.homehq.calendar.CalendarSource;
 
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
@@ -26,35 +27,39 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-final class PhotoRepository implements AutoCloseable {
+public final class PhotoRepository implements AutoCloseable {
   private static final int MAX_PHOTOS = 50;
-  private static final String DELETED_KEY = "deleted_photo_ids";
   private static final int MAX_FAVOURITES = 10;
   private static final long MAX_BYTES = 20L * 1024 * 1024;
-  private final Context context;
   private final AssetManager assets;
   private final File directory;
-  private final SQLiteOpenHelper database;
+  private final HomeHQDatabase database;
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
+  private final AtomicBoolean started = new AtomicBoolean(false);
+  private final AtomicBoolean closed = new AtomicBoolean(false);
   private volatile boolean loading = true;
   private volatile String error;
 
-  PhotoRepository(Context context) {
-    this.context = context.getApplicationContext();
-    assets = context.getAssets();
-    directory = new File(context.getFilesDir(), "photos");
-    database = new HomeHQDatabase(context);
-    worker.execute(this::seed);
+  public PhotoRepository(Context context) {
+    Context application = Objects.requireNonNull(context, "context").getApplicationContext();
+    assets = application.getAssets();
+    directory = new File(application.getFilesDir(), "photos");
+    database = new HomeHQDatabase(application);
   }
 
-  private SharedPreferences preferences() {
-    return context.getSharedPreferences("photo-library", Context.MODE_PRIVATE);
+  public synchronized void start() {
+    if (closed.get()) throw new IllegalStateException("Photo repository is closed");
+    if (!started.compareAndSet(false, true)) throw new IllegalStateException("Photo repository already started");
+    worker.execute(this::seed);
   }
 
   private void seed() {
     try {
       SQLiteDatabase db = database.getWritableDatabase();
+      database.clearMigratedDeletionPreferences();
       if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Photo storage unavailable");
       try (InputStream input = assets.open("photos/manifest.json")) {
         JSONArray manifest = new JSONArray(CalendarSource.readText(input, 64 * 1024));
@@ -64,13 +69,13 @@ final class PhotoRepository implements AutoCloseable {
             importPhoto(db, photo.getString("id"), photo.getString("name"));
           } catch (IOException | RuntimeException failure) {
             error = "Some photos could not be imported.";
-            Log.w(MainActivity.TAG, "Photo import failed");
+            Log.w("HomeHQ", "Photo import failed");
           }
         }
       }
     } catch (IOException | JSONException | RuntimeException failure) {
       error = "Photo library could not be opened.";
-      Log.w(MainActivity.TAG, "Photo library initialization failed");
+      Log.w("HomeHQ", "Photo library initialization failed");
     } finally {
       loading = false;
     }
@@ -78,7 +83,7 @@ final class PhotoRepository implements AutoCloseable {
 
   private void importPhoto(SQLiteDatabase db, String id, String name) throws IOException {
     if (!validId(id)) throw new IOException("Invalid photo ID");
-    if (preferences().getStringSet(DELETED_KEY, java.util.Collections.emptySet()).contains(id)) return;
+    if (isDeleted(db, id)) return;
     File original = file(id, "original");
     File display = file(id, "display.jpg");
     File thumbnail = file(id, "thumb.jpg");
@@ -184,7 +189,7 @@ final class PhotoRepository implements AutoCloseable {
     }
   }
 
-  JSONObject read(String imageToken) throws JSONException {
+  public JSONObject read(String imageToken) throws JSONException {
     JSONArray photos = new JSONArray();
     SQLiteDatabase db = database.getReadableDatabase();
     try (Cursor rows = db.query("photos", null, null, null, null, null, "imported_at DESC, id")) {
@@ -207,7 +212,7 @@ final class PhotoRepository implements AutoCloseable {
         .put("error", error == null ? JSONObject.NULL : error);
   }
 
-  synchronized void favourite(String id, boolean favourite) throws IOException {
+  public synchronized void favourite(String id, boolean favourite) throws IOException {
     SQLiteDatabase db = database.getWritableDatabase();
     if (!validId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
     db.beginTransaction();
@@ -223,26 +228,25 @@ final class PhotoRepository implements AutoCloseable {
     }
   }
 
-  synchronized void delete(String id) throws IOException {
+  public synchronized void delete(String id) throws IOException {
     SQLiteDatabase db = database.getWritableDatabase();
     if (!validId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
     db.beginTransaction();
     try {
       if (db.delete("photos", "id=?", new String[]{id}) != 1) throw new IOException("Could not delete photo.");
+      ContentValues deletion = new ContentValues();
+      deletion.put("id", id);
+      db.insertWithOnConflict("photo_deletions", null, deletion, SQLiteDatabase.CONFLICT_REPLACE);
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
     }
-    java.util.Set<String> deleted = new java.util.HashSet<>(
-        preferences().getStringSet(DELETED_KEY, java.util.Collections.emptySet()));
-    deleted.add(id);
-    preferences().edit().putStringSet(DELETED_KEY, deleted).apply();
     file(id, "original").delete();
     file(id, "display.jpg").delete();
     file(id, "thumb.jpg").delete();
   }
 
-  File image(String id, String variant) {
+  public File image(String id, String variant) {
     if (!validId(id) || !("display.jpg".equals(variant) || "thumb.jpg".equals(variant))
         || !exists(database.getReadableDatabase(), id)) return null;
     File result = file(id, variant);
@@ -261,12 +265,25 @@ final class PhotoRepository implements AutoCloseable {
     return DatabaseUtils.queryNumEntries(db, "photos", "id=?", new String[]{id}) != 0;
   }
 
+  private static boolean isDeleted(SQLiteDatabase db, String id) {
+    try (Cursor row = db.query("photo_deletions", new String[]{"id"}, "id=?", new String[]{id},
+        null, null, null, "1")) {
+      return row.moveToFirst();
+    }
+  }
+
   private static String nullable(Cursor row, String column) {
     return row.getString(row.getColumnIndexOrThrow(column));
   }
 
-  @Override public void close() {
-    worker.execute(database::close);
-    worker.shutdown();
+  @Override public synchronized void close() {
+    if (!closed.compareAndSet(false, true)) return;
+    if (started.get()) {
+      worker.execute(database::close);
+      worker.shutdown();
+    } else {
+      database.close();
+      worker.shutdown();
+    }
   }
 }
