@@ -243,7 +243,7 @@ public class MainActivity extends Activity {
     photos.start();
     weather = new WeatherRepository(this);
     weather.start();
-    todos = new TodoRepository(this);
+    todos = new TodoRepository(this, System::currentTimeMillis);
     ClockRepository clockRepository = AndroidClockAdapters.create(this, () -> {
       boolean allowed = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
           == PackageManager.PERMISSION_GRANTED && wifiConnected()

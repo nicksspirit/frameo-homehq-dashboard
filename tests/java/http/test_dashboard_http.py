@@ -132,11 +132,32 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.server.validate_response("POST", "/api/todo/delete", status, headers, body)
 
+        with JavaHttpFixture(trusted_now_ms=1772323200000) as expired_server:
+            status, _, body = expired_server.request(
+                "POST", "/api/todo?title=Expired&date=2026-02-01&createdDate=2026-02-01&createdAt=1770000000000",
+                expired_server.api_headers())
+            expired_id = json.loads(body)["task"]["id"]
+            status, _, body = expired_server.request(
+                "POST", f"/api/todo/complete?id={expired_id}&completedDate=2026-02-28&completedAt=1772236800000",
+                expired_server.api_headers())
+            self.assertEqual(status, 200)
+            status, _, body = expired_server.request(
+                "GET", "/api/todo?date=2026-02-28&today=2026-02-28", expired_server.api_headers())
+            self.assertEqual(json.loads(body)["completed"], [])
+            status, headers, body = expired_server.request(
+                "POST", f"/api/todo/delete?id={expired_id}", expired_server.api_headers())
+            self.assertEqual(status, 404)
+            self.assertEqual(json.loads(body), {"error": "not_found"})
+            expired_server.validate_response("POST", "/api/todo/delete", status, headers, body)
+
     def test_todo_errors_have_explicit_status_and_json_contracts(self):
         cases = (
             ("POST", "/api/todo?title=%20&date=2026-02-01&createdDate=2026-02-01&createdAt=1770000000000", 400,
              {"error": "invalid_title"}),
             ("GET", "/api/todo?date=2026-02-30&today=2026-03-01", 400, {"error": "invalid_date"}),
+            ("GET", "/api/todo?date=2026-2-02&today=2026-03-01", 400, {"error": "invalid_date"}),
+            ("POST", "/api/todo?title=Valid&date=2026-02-01&createdDate=2026-2-01&createdAt=1770000000000",
+             400, {"error": "invalid_date"}),
             ("POST", "/api/todo?title=Valid&date=2026-02-01&createdDate=2026-02-01&createdAt=bad", 400,
              {"error": "invalid_time"}),
             ("POST", "/api/todo/complete?id=missing&completedDate=2026-02-02&completedAt=1770000000000", 404,

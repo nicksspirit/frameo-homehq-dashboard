@@ -13,6 +13,7 @@ import com.amoah.homehq.photos.PhotoPolicy;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.todo.TodoRepository;
+import com.amoah.homehq.todo.TodoFailure;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -179,7 +180,8 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
   }
 
   public void testTodoRepositoryPersistsCarryOverCompletionExpiryAndHardDeletes() throws Exception {
-    TodoRepository repository = new TodoRepository(fresh);
+    long[] trustedNow = {1772236800000L};
+    TodoRepository repository = new TodoRepository(fresh, () -> trustedNow[0]);
     String completedId;
     String expiringId;
     try {
@@ -204,12 +206,22 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
           historical.getJSONArray("active").length() == 0);
       assertEquals("completed task must remain through completion month", 2,
           historical.getJSONArray("completed").length());
+      JSONObject futureClientDate = new JSONObject(repository.list("2026-03-01", "2026-03-01"));
+      assertEquals("future client date may hide completed tasks", 0,
+          futureClientDate.getJSONArray("completed").length());
       repository.delete(completedId);
       assertEquals("completed task must be permanently deletable", 1,
           new JSONObject(repository.list("2026-01-31", "2026-02-28")).getJSONArray("completed").length());
 
+      trustedNow[0] = 1772323200000L;
       assertTrue("cross-month completion must expire after month end",
-          new JSONObject(repository.list("2026-02-02", "2026-03-01")).getJSONArray("completed").length() == 0);
+          new JSONObject(repository.list("2026-02-02", "2026-02-28")).getJSONArray("completed").length() == 0);
+      try {
+        repository.delete(expiringId);
+        throw new AssertionError("expired task must already be deleted");
+      } catch (TodoFailure expected) {
+        assertEquals("expired task delete must report not found", "not_found", expected.code);
+      }
     } finally {
       repository.close();
     }

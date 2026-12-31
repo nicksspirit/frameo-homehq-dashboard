@@ -10,6 +10,7 @@ public final class TodoPolicyTest {
     carriesActiveTasksForwardAndCalculatesFullOverdueDays();
     showsCurrentCompletionStateOnHistoricalDates();
     expiresCompletedTasksAtTheEndOfTheirCompletionMonth();
+    plansExpiryWithTheTasksThatRemainVisible();
   }
 
   private static void validatesExplicitTaskInputs() {
@@ -21,6 +22,10 @@ public final class TodoPolicyTest {
         "blank task title must be rejected");
     assertFalse(TodoPolicy.validateDateRange("2026-02-30", "2026-03-01").isOk(),
         "impossible calendar date must be rejected");
+    assertFalse(TodoPolicy.validateDateRange("2026-2-02", "2026-03-01").isOk(),
+        "non-padded month must be rejected");
+    assertFalse(TodoPolicy.validateDateRange("2026-02-2", "2026-03-01").isOk(),
+        "non-padded day must be rejected");
     assertFalse(TodoPolicy.validateCompletion("2026-02-02", 0).isOk(),
         "missing completion time must be rejected");
   }
@@ -50,6 +55,17 @@ public final class TodoPolicyTest {
         "cross-month completion must remain visible through the completion month end");
     assertTrue(TodoPolicy.completedExpired(task, "2026-03-01"),
         "cross-month completion must expire after February ends");
+  }
+
+  private static void plansExpiryWithTheTasksThatRemainVisible() {
+    TodoTask expired = task("expired", "2026-01-30", "2026-01-30", "2026-02-02", 1770000000000L);
+    TodoTask retained = task("retained", "2026-01-30", "2026-01-30", "2026-03-01", 1772323200000L);
+    Result<TodoPolicy.ExpiryPlan, TodoPolicy.Error> plan = TodoPolicy.planCompletedExpiry(
+        Arrays.asList(expired, retained), "2026-03-01");
+
+    assertTrue(plan.isOk(), "valid trusted date must produce an expiry plan");
+    assertEquals(Arrays.asList("expired"), plan.value.expiredIds(), "expired ids must be planned for deletion");
+    assertEquals(Arrays.asList(retained), plan.value.retainedTasks(), "projection input must exclude expired tasks");
   }
 
   private static TodoTask task(String id, String assignedDate, String createdDate,

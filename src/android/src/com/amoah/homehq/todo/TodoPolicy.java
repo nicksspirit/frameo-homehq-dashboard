@@ -18,6 +18,13 @@ public final class TodoPolicy {
 
   public record TaskView(TodoTask task, boolean overdue, int overdueDays) { }
 
+  public record ExpiryPlan(List<TodoTask> retainedTasks, List<String> expiredIds) {
+    public ExpiryPlan {
+      retainedTasks = Collections.unmodifiableList(new ArrayList<>(retainedTasks));
+      expiredIds = Collections.unmodifiableList(new ArrayList<>(expiredIds));
+    }
+  }
+
   public record Checklist(String selectedDate, List<TaskView> active, List<TaskView> completed) {
     public Checklist {
       active = Collections.unmodifiableList(new ArrayList<>(active));
@@ -82,14 +89,37 @@ public final class TodoPolicy {
     return task.completed() && month(today).compareTo(month(task.completedDate())) > 0;
   }
 
+  public static Result<ExpiryPlan, Error> planCompletedExpiry(List<TodoTask> tasks, String trustedToday) {
+    if (!validDate(trustedToday)) return Result.err(Error.INVALID_DATE);
+    List<TodoTask> retainedTasks = new ArrayList<>();
+    List<String> expiredIds = new ArrayList<>();
+    for (TodoTask task : tasks) {
+      if (completedExpired(task, trustedToday)) expiredIds.add(task.id());
+      else retainedTasks.add(task);
+    }
+    return Result.ok(new ExpiryPlan(retainedTasks, expiredIds));
+  }
+
   public static boolean validDate(String value) {
-    if (value == null) return false;
+    if (value == null || value.length() != 10 || value.charAt(4) != '-' || value.charAt(7) != '-') return false;
+    for (int index = 0; index < value.length(); index++) {
+      if (index == 4 || index == 7) continue;
+      char character = value.charAt(index);
+      if (character < '0' || character > '9') return false;
+    }
     SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
     format.setLenient(false);
     format.setTimeZone(UTC);
     ParsePosition position = new ParsePosition(0);
     Date parsed = format.parse(value, position);
     return parsed != null && position.getIndex() == value.length();
+  }
+
+  public static String utcDate(long timestamp) {
+    SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+    format.setLenient(false);
+    format.setTimeZone(UTC);
+    return format.format(new Date(timestamp));
   }
 
   private static long epochDay(String value) {

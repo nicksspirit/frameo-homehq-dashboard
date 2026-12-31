@@ -26,6 +26,7 @@ public final class DashboardServerFixture {
     final boolean[] favourite = {false};
     final boolean[] deleted = {false};
     final boolean[] calendarChecking = {false};
+    final long trustedNow = arguments.length == 0 ? 1772236800000L : Long.parseLong(arguments[0]);
     final List<TodoTask> todoTasks = new ArrayList<>();
     final int[] nextTodoId = {1};
     File display = photoFile("display", new byte[]{(byte) 0xff, (byte) 0xd8, 0x11, 0x22, (byte) 0xff, (byte) 0xd9});
@@ -56,7 +57,15 @@ public final class DashboardServerFixture {
             if (!TodoPolicy.validateDateRange(selectedDate, today).isOk()) {
               throw new TodoFailure(400, "invalid_date");
             }
-            TodoPolicy.Checklist checklist = TodoPolicy.deriveChecklist(todoTasks, selectedDate, today);
+            String trustedToday = TodoPolicy.utcDate(trustedNow);
+            com.amoah.homehq.core.Result<TodoPolicy.ExpiryPlan, TodoPolicy.Error> expiry =
+                TodoPolicy.planCompletedExpiry(todoTasks, trustedToday);
+            if (!expiry.isOk()) throw new TodoFailure(400, "invalid_date");
+            for (TodoTask expiredTask : new ArrayList<>(todoTasks)) {
+              if (expiry.value.expiredIds().contains(expiredTask.id())) todoTasks.remove(expiredTask);
+            }
+            TodoPolicy.Checklist checklist = TodoPolicy.deriveChecklist(
+                expiry.value.retainedTasks(), selectedDate, today);
             return new org.json.JSONObject().put("selectedDate", selectedDate)
                 .put("active", todoViews(checklist.active())).put("completed", todoViews(checklist.completed())).toString();
           }

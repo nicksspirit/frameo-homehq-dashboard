@@ -12,6 +12,9 @@ OPENAPI_CLASSPATH = ROOT / "src/android/.deps/openapi/classpath"
 
 
 class JavaHttpFixture:
+    def __init__(self, trusted_now_ms=1772236800000):
+        self.trusted_now_ms = trusted_now_ms
+
     def __enter__(self):
         self.directory = tempfile.TemporaryDirectory(prefix="homehq-http-contract-")
         output = pathlib.Path(self.directory.name)
@@ -40,7 +43,7 @@ class JavaHttpFixture:
         self.log_file = open(pathlib.Path(self.directory.name) / "server.log", "w")
         self.process = subprocess.Popen(
             ["java", "-classpath", self.classpath,
-             "com.amoah.homehq.DashboardServerFixture"],
+             "com.amoah.homehq.DashboardServerFixture", str(self.trusted_now_ms)],
             cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=self.log_file,

@@ -18,11 +18,18 @@ import java.util.Objects;
 import java.util.UUID;
 
 public final class TodoRepository implements AutoCloseable {
+  @FunctionalInterface
+  public interface Clock {
+    long now();
+  }
+
   private final HomeHQDatabase database;
+  private final Clock clock;
   private boolean closed;
 
-  public TodoRepository(Context context) {
+  public TodoRepository(Context context, Clock clock) {
     this.database = new HomeHQDatabase(Objects.requireNonNull(context, "context").getApplicationContext());
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   public synchronized String list(String selectedDate, String today) throws JSONException {
@@ -32,8 +39,11 @@ public final class TodoRepository implements AutoCloseable {
 
     SQLiteDatabase db = database.getWritableDatabase();
     List<TodoTask> tasks = readTasks(db);
-    deleteExpired(db, tasks, today);
-    TodoPolicy.Checklist checklist = TodoPolicy.deriveChecklist(tasks, selectedDate, today);
+    Result<TodoPolicy.ExpiryPlan, TodoPolicy.Error> expiry =
+        TodoPolicy.planCompletedExpiry(tasks, TodoPolicy.utcDate(clock.now()));
+    if (!expiry.isOk()) throw invalid(expiry.error);
+    deleteExpired(db, expiry.value.expiredIds());
+    TodoPolicy.Checklist checklist = TodoPolicy.deriveChecklist(expiry.value.retainedTasks(), selectedDate, today);
     JSONArray active = taskViews(checklist.active());
     JSONArray completed = taskViews(checklist.completed());
     return new JSONObject().put("selectedDate", selectedDate)
@@ -100,25 +110,27 @@ public final class TodoRepository implements AutoCloseable {
     try (Cursor cursor = db.query("todo_tasks", null, null, null, null, null,
         "assigned_date ASC, created_at ASC, id ASC")) {
       while (cursor.moveToNext()) {
-        String completedDate = cursor.isNull(cursor.getColumnIndexOrThrow("completed_date"))
-            ? null : cursor.getString(cursor.getColumnIndexOrThrow("completed_date"));
-        Long completedAt = cursor.isNull(cursor.getColumnIndexOrThrow("completed_at"))
-            ? null : cursor.getLong(cursor.getColumnIndexOrThrow("completed_at"));
-        tasks.add(new TodoTask(cursor.getString(cursor.getColumnIndexOrThrow("id")),
-            cursor.getString(cursor.getColumnIndexOrThrow("title")),
-            cursor.getString(cursor.getColumnIndexOrThrow("assigned_date")),
-            cursor.getString(cursor.getColumnIndexOrThrow("created_date")),
-            cursor.getLong(cursor.getColumnIndexOrThrow("created_at")), completedDate, completedAt));
+        tasks.add(readTask(cursor));
       }
     }
     return tasks;
   }
 
-  private static void deleteExpired(SQLiteDatabase db, List<TodoTask> tasks, String today) {
-    for (TodoTask task : tasks) {
-      if (TodoPolicy.completedExpired(task, today)) {
-        db.delete("todo_tasks", "id=?", new String[] {task.id()});
-      }
+  private static TodoTask readTask(Cursor cursor) {
+    int completedDateIndex = cursor.getColumnIndexOrThrow("completed_date");
+    int completedAtIndex = cursor.getColumnIndexOrThrow("completed_at");
+    String completedDate = cursor.isNull(completedDateIndex) ? null : cursor.getString(completedDateIndex);
+    Long completedAt = cursor.isNull(completedAtIndex) ? null : cursor.getLong(completedAtIndex);
+    return new TodoTask(cursor.getString(cursor.getColumnIndexOrThrow("id")),
+        cursor.getString(cursor.getColumnIndexOrThrow("title")),
+        cursor.getString(cursor.getColumnIndexOrThrow("assigned_date")),
+        cursor.getString(cursor.getColumnIndexOrThrow("created_date")),
+        cursor.getLong(cursor.getColumnIndexOrThrow("created_at")), completedDate, completedAt);
+  }
+
+  private static void deleteExpired(SQLiteDatabase db, List<String> expiredIds) {
+    for (String id : expiredIds) {
+      db.delete("todo_tasks", "id=?", new String[] {id});
     }
   }
 
@@ -144,15 +156,7 @@ public final class TodoRepository implements AutoCloseable {
   private static TodoTask findTask(SQLiteDatabase db, String id) {
     try (Cursor cursor = db.query("todo_tasks", null, "id=?", new String[] {id}, null, null, null)) {
       if (!cursor.moveToFirst()) throw new TodoFailure(404, "not_found");
-      String completedDate = cursor.isNull(cursor.getColumnIndexOrThrow("completed_date"))
-          ? null : cursor.getString(cursor.getColumnIndexOrThrow("completed_date"));
-      Long completedAt = cursor.isNull(cursor.getColumnIndexOrThrow("completed_at"))
-          ? null : cursor.getLong(cursor.getColumnIndexOrThrow("completed_at"));
-      return new TodoTask(cursor.getString(cursor.getColumnIndexOrThrow("id")),
-          cursor.getString(cursor.getColumnIndexOrThrow("title")),
-          cursor.getString(cursor.getColumnIndexOrThrow("assigned_date")),
-          cursor.getString(cursor.getColumnIndexOrThrow("created_date")),
-          cursor.getLong(cursor.getColumnIndexOrThrow("created_at")), completedDate, completedAt);
+      return readTask(cursor);
     }
   }
 
