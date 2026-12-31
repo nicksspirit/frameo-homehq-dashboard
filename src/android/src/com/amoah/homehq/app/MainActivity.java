@@ -509,8 +509,9 @@ public class MainActivity extends Activity {
           ? org.json.JSONObject.NULL : status.lastSuccessAt);
       result.put("failureCategory", status.failureCategory == null
           ? org.json.JSONObject.NULL : status.failureCategory);
-      result.put("diagnostics", status.failureDetail == null
-          ? status.error == null ? org.json.JSONObject.NULL : status.error : status.failureDetail);
+      String diagnostics = com.amoah.homehq.weather.WeatherStatusProjection.diagnostics(
+          status.error, status.failureDetail);
+      result.put("diagnostics", diagnostics == null ? org.json.JSONObject.NULL : diagnostics);
       if (status.snapshot == null) {
         result.put("current", org.json.JSONObject.NULL);
         result.put("hourly", new org.json.JSONArray());

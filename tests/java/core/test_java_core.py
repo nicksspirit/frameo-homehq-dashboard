@@ -27,6 +27,8 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherSnapshot.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherForecastPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/weather/WeatherLocationPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/weather/WeatherStatusProjection.java",
                 ROOT / "src/android/src/com/amoah/homehq/settings/SettingsPolicy.java",
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
                 pathlib.Path(__file__).with_name("SettingsPolicyTest.java"),
@@ -35,6 +37,7 @@ class JavaCoreTests(unittest.TestCase):
                 pathlib.Path(__file__).with_name("FeaturePolicyTest.java"),
                 pathlib.Path(__file__).with_name("TouchHoldPolicyTest.java"),
                 pathlib.Path(__file__).with_name("WeatherForecastPolicyTest.java"),
+                pathlib.Path(__file__).with_name("WeatherLifecyclePolicyTest.java"),
             ]
 
             # Act
@@ -95,6 +98,14 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            weather_lifecycle = subprocess.run(
+                ["java", "-classpath", build_dir,
+                 "com.amoah.homehq.weather.WeatherLifecyclePolicyTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
 
             # Assert
             self.assertEqual(result.returncode, 0)
@@ -104,6 +115,7 @@ class JavaCoreTests(unittest.TestCase):
             self.assertEqual(feature_policies.returncode, 0)
             self.assertEqual(touch_policy.returncode, 0)
             self.assertEqual(weather_policy.returncode, 0)
+            self.assertEqual(weather_lifecycle.returncode, 0)
 
 
 if __name__ == "__main__":
