@@ -498,28 +498,37 @@ public class MainActivity extends Activity {
 
   private String weatherState() {
     try {
-      org.json.JSONObject raw = weather.state();
+      WeatherRepository.Status status = weather.status();
       org.json.JSONObject result = new org.json.JSONObject();
-      org.json.JSONObject snapshot = raw.optJSONObject("snapshot");
-      boolean checking = raw.optBoolean("checking");
-      result.put("status", checking ? "loading" : snapshot == null ? "unavailable" : "available");
-      result.put("location", raw.opt("location"));
-      result.put("temperatureUnit", raw.optString("temperatureUnit", "fahrenheit"));
-      result.put("lastSuccess", raw.optLong("lastSuccessAt") == 0 ? org.json.JSONObject.NULL : raw.optLong("lastSuccessAt"));
-      org.json.JSONObject details = raw.optJSONObject("details");
-      result.put("failureCategory", details == null ? org.json.JSONObject.NULL : details.opt("category"));
-      result.put("diagnostics", details == null ? raw.opt("error") : details.opt("technical"));
-      if (snapshot == null) {
+      result.put("status", status.checking ? "loading"
+          : status.snapshot == null ? "unavailable" : "available");
+      result.put("location", locationJson(status.location));
+      result.put("temperatureUnit", status.temperatureUnit);
+      result.put("lastSuccess", status.lastSuccessAt == 0
+          ? org.json.JSONObject.NULL : status.lastSuccessAt);
+      result.put("failureCategory", status.failureCategory == null
+          ? org.json.JSONObject.NULL : status.failureCategory);
+      result.put("diagnostics", status.failureDetail == null
+          ? status.error == null ? org.json.JSONObject.NULL : status.error : status.failureDetail);
+      if (status.snapshot == null) {
         result.put("current", org.json.JSONObject.NULL);
         result.put("hourly", new org.json.JSONArray());
       } else {
-        org.json.JSONObject current = snapshot.getJSONObject("current");
-        current.put("conditionCode", current.getInt("weatherCode"));
-        if (!current.has("precipitation")) current.put("precipitation", 0);
-        org.json.JSONArray hours = snapshot.getJSONArray("hourly");
-        for (int i = 0; i < hours.length(); i++) {
-          org.json.JSONObject hour = hours.getJSONObject(i);
-          hour.put("conditionCode", hour.getInt("weatherCode"));
+        com.amoah.homehq.weather.WeatherSnapshot snapshot = status.snapshot;
+        com.amoah.homehq.weather.WeatherSnapshot.Current value = snapshot.current;
+        org.json.JSONObject current = new org.json.JSONObject()
+            .put("time", value.time).put("temperature", value.temperature)
+            .put("apparentTemperature", value.apparentTemperature)
+            .put("weatherCode", value.weatherCode).put("conditionCode", value.weatherCode)
+            .put("isDay", value.isDay).put("windSpeed", value.windSpeed)
+            .put("windDirection", value.windDirection).put("precipitation", 0);
+        org.json.JSONArray hours = new org.json.JSONArray();
+        for (com.amoah.homehq.weather.WeatherSnapshot.Hour valueHour : snapshot.hourly) {
+          hours.put(new org.json.JSONObject().put("time", valueHour.time)
+              .put("temperature", valueHour.temperature)
+              .put("precipitationProbability", valueHour.precipitationProbability)
+              .put("weatherCode", valueHour.weatherCode).put("conditionCode", valueHour.weatherCode)
+              .put("windSpeed", valueHour.windSpeed));
         }
         result.put("current", current);
         result.put("hourly", hours);
@@ -532,6 +541,14 @@ public class MainActivity extends Activity {
     } catch (org.json.JSONException failure) {
       return "{\"status\":\"unavailable\",\"temperatureUnit\":\"fahrenheit\",\"hourly\":[],\"failureCategory\":\"weather_unavailable\",\"diagnostics\":\"Weather state could not be read.\"}";
     }
+  }
+
+  private static Object locationJson(WeatherRepository.LocationStatus location)
+      throws org.json.JSONException {
+    if (location == null) return org.json.JSONObject.NULL;
+    return new org.json.JSONObject().put("source", location.source).put("label", location.label)
+        .put("latitude", location.latitude).put("longitude", location.longitude)
+        .put("timezone", location.timezone).put("updatedAt", location.updatedAt);
   }
 
   private String clockDetail(org.json.JSONObject clock) {
