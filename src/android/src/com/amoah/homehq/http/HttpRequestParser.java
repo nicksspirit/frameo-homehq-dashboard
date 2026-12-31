@@ -54,11 +54,9 @@ final class HttpRequestParser {
     for (String field : text.split("&")) {
       String[] pair = field.split("=", 2);
       if (pair.length != 2) continue;
-      Result<String, QueryValueDecoder.Error> key = QueryValueDecoder.decodePercentEncoded(pair[0]);
       Result<String, QueryValueDecoder.Error> value = QueryValueDecoder.decodePercentEncoded(pair[1]);
-      if (!key.isOk()) return Result.err(key.error);
       if (!value.isOk()) return Result.err(value.error);
-      values.put(key.value, value.value);
+      values.put(pair[0], value.value);
     }
     return Result.ok(Collections.unmodifiableMap(values));
   }

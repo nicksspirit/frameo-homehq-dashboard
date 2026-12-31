@@ -75,6 +75,7 @@ class DashboardHttpContractTests(unittest.TestCase):
             ("duplicate", "/api/weather/places?query=first&query=last", "last"),
             ("empty", "/api/weather/places?query=", ""),
             ("bare", "/api/weather/places?query", None),
+            ("encoded-name", "/api/weather/places?%71uery=Oslo", None),
         )
 
         for name, path, expected in cases:
