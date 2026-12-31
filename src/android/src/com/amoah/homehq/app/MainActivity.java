@@ -1343,17 +1343,10 @@ public class MainActivity extends Activity {
         break;
       case MotionEvent.ACTION_POINTER_DOWN:
         {
-          int pointerCount = e.getPointerCount();
-          int firstPointerId = e.getPointerId(0);
-          float firstPointerX = e.getX(0);
-          float firstPointerY = e.getY(0);
-          int secondPointerId = pointerCount > 1 ? e.getPointerId(1) : -1;
-          float secondPointerX = pointerCount > 1 ? e.getX(1) : 0;
-          float secondPointerY = pointerCount > 1 ? e.getY(1) : 0;
+          TouchHoldPolicy.TwoFingerTouch touch = readTwoFingerTouch(e);
           long eventTime = SystemClock.elapsedRealtime();
 
-          if (exitHold.pointerDown(pointerCount, firstPointerId, firstPointerX, firstPointerY,
-              secondPointerId, secondPointerX, secondPointerY, eventTime)) {
+          if (exitHold.pointerDown(touch, eventTime)) {
             handler.removeCallbacks(finishExitHold);
             handler.postDelayed(finishExitHold, EXIT_HOLD_MS);
           } else {
@@ -1384,6 +1377,19 @@ public class MainActivity extends Activity {
         break;
     }
     return super.dispatchTouchEvent(e);
+  }
+
+  private static TouchHoldPolicy.TwoFingerTouch readTwoFingerTouch(MotionEvent event) {
+    int pointerCount = event.getPointerCount();
+    TouchHoldPolicy.TouchPointer first = new TouchHoldPolicy.TouchPointer(
+        event.getPointerId(0), event.getX(0), event.getY(0));
+    if (pointerCount < 2) {
+      return new TouchHoldPolicy.TwoFingerTouch(pointerCount, first,
+          new TouchHoldPolicy.TouchPointer(-1, 0, 0));
+    }
+    TouchHoldPolicy.TouchPointer second = new TouchHoldPolicy.TouchPointer(
+        event.getPointerId(1), event.getX(1), event.getY(1));
+    return new TouchHoldPolicy.TwoFingerTouch(pointerCount, first, second);
   }
 
   private void cancelExit() {

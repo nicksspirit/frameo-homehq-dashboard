@@ -9,7 +9,8 @@ public final class TouchHoldPolicyTest {
 
   private static void twoPointersMustStayStillForHoldDuration() {
     TouchHoldPolicy policy = new TouchHoldPolicy(60, 1500);
-    check(policy.pointerDown(2, 4, 10, 10, 9, 30, 30, 100), "two pointers arm hold");
+    TouchHoldPolicy.TwoFingerTouch twoFingers = twoFingerTouch(4, 10, 10, 9, 30, 30);
+    check(policy.pointerDown(twoFingers, 100), "two pointers arm hold");
     check(!policy.ready(1599), "hold does not fire early");
     check(policy.move(new int[] {9, 4}, new float[] {31, 14}, new float[] {30, 10}),
         "pointer order does not affect tracking");
@@ -21,20 +22,31 @@ public final class TouchHoldPolicyTest {
 
   private static void liftingOrAddingPointerCancelsHold() {
     TouchHoldPolicy lifted = new TouchHoldPolicy(60, 1500);
-    lifted.pointerDown(2, 1, 0, 0, 2, 10, 10, 0);
+    lifted.pointerDown(twoFingerTouch(1, 0, 0, 2, 10, 10), 0);
     check(!lifted.move(new int[] {1}, new float[] {0}, new float[] {0}),
         "lifting a tracked pointer cancels hold");
     TouchHoldPolicy third = new TouchHoldPolicy(60, 1500);
-    third.pointerDown(2, 1, 0, 0, 2, 10, 10, 0);
-    check(!third.pointerDown(3, 1, 0, 0, 2, 10, 10, 100),
+    third.pointerDown(twoFingerTouch(1, 0, 0, 2, 10, 10), 0);
+    TouchHoldPolicy.TwoFingerTouch threeFingers = new TouchHoldPolicy.TwoFingerTouch(3,
+        new TouchHoldPolicy.TouchPointer(1, 0, 0),
+        new TouchHoldPolicy.TouchPointer(2, 10, 10));
+    check(!third.pointerDown(threeFingers, 100),
         "third pointer cancels hold");
   }
 
   private static void moveRejectsAThirdPointer() {
     TouchHoldPolicy policy = new TouchHoldPolicy(60, 1500);
-    check(policy.pointerDown(2, 4, 10, 10, 9, 30, 30, 100), "two pointers arm hold");
+    check(policy.pointerDown(twoFingerTouch(4, 10, 10, 9, 30, 30), 100),
+        "two pointers arm hold");
     check(!policy.move(new int[] {4, 9, 12}, new float[] {10, 30, 40}, new float[] {10, 30, 40}),
         "third pointer cancels hold");
+  }
+
+  private static TouchHoldPolicy.TwoFingerTouch twoFingerTouch(int firstId, float firstX,
+      float firstY, int secondId, float secondX, float secondY) {
+    return new TouchHoldPolicy.TwoFingerTouch(2,
+        new TouchHoldPolicy.TouchPointer(firstId, firstX, firstY),
+        new TouchHoldPolicy.TouchPointer(secondId, secondX, secondY));
   }
 
   private static void check(boolean condition, String message) {

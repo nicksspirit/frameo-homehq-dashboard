@@ -1,6 +1,10 @@
 package com.amoah.homehq.core;
 
 public final class TouchHoldPolicy {
+  public record TouchPointer(int id, float x, float y) { }
+
+  public record TwoFingerTouch(int count, TouchPointer first, TouchPointer second) { }
+
   private final float movementSlop;
   private final long holdMillis;
   private final int[] pointerIds = new int[2];
@@ -15,18 +19,17 @@ public final class TouchHoldPolicy {
     this.holdMillis = holdMillis;
   }
 
-  public boolean pointerDown(int count, int firstId, float firstX, float firstY,
-      int secondId, float secondX, float secondY, long now) {
-    if (count != 2) {
+  public boolean pointerDown(TwoFingerTouch touch, long now) {
+    if (touch.count() != 2) {
       cancel();
       return false;
     }
-    pointerIds[0] = firstId;
-    pointerIds[1] = secondId;
-    startX[0] = firstX;
-    startY[0] = firstY;
-    startX[1] = secondX;
-    startY[1] = secondY;
+    pointerIds[0] = touch.first().id();
+    pointerIds[1] = touch.second().id();
+    startX[0] = touch.first().x();
+    startY[0] = touch.first().y();
+    startX[1] = touch.second().x();
+    startY[1] = touch.second().y();
     startedAt = now;
     armed = true;
     return true;
