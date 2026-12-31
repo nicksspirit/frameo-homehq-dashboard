@@ -182,7 +182,7 @@ final class LocationRepository implements AutoCloseable {
           } else {
             JSONObject response = readJson(connection);
             JSONArray results = response.optJSONArray("results");
-            if (results != null) places.addAll(readPlaces(results, SEARCH_RESULTS));
+            if (results != null) readPlaces(results, SEARCH_RESULTS, places);
           }
         } finally {
           connection.disconnect();
@@ -207,6 +207,12 @@ final class LocationRepository implements AutoCloseable {
   static List<Place> readPlaces(final JSONArray results, final int limit)
       throws org.json.JSONException {
     List<Place> places = new ArrayList<>();
+    readPlaces(results, limit, places);
+    return places;
+  }
+
+  static void readPlaces(final JSONArray results, final int limit, final List<Place> places)
+      throws org.json.JSONException {
     for (JSONObject result : JsonObjects.iterObjects(results, limit)) {
       if (result == null || !result.has("latitude") || !result.has("longitude")) continue;
 
@@ -216,7 +222,6 @@ final class LocationRepository implements AutoCloseable {
       places.add(new Place(id, placeLabel(result), latitude, longitude,
           result.optString("timezone", "")));
     }
-    return places;
   }
 
   private static JSONObject readJson(HttpURLConnection connection) throws IOException {

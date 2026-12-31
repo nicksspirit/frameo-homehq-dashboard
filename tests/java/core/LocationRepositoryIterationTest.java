@@ -18,6 +18,7 @@ public final class LocationRepositoryIterationTest {
     photoManifestTraversalKeepsUnboundedSlotSemantics();
     decoderPreservesSearchSlotLimitOrderAndPlaceDefaults();
     decoderRejectsInvalidCoordinatesInsideTheLimit();
+    decoderRetainsPlacesDecodedBeforeInvalidCoordinate();
   }
 
   private static void iteratorTraversesNullScalarAndObjectSlotsUpToLimit() throws Exception {
@@ -103,6 +104,21 @@ public final class LocationRepositoryIterationTest {
       throw new AssertionError("invalid coordinate should fail decoding");
     } catch (org.json.JSONException expected) {
       equal(true, expected.getMessage().contains("not-a-number"), "invalid coordinate error");
+    }
+  }
+
+  private static void decoderRetainsPlacesDecodedBeforeInvalidCoordinate() throws Exception {
+    JSONArray results = new JSONArray()
+        .put(place("valid", "Valid", 1.0, 2.0, "UTC"))
+        .put(new JSONObject().put("latitude", "not-a-number").put("longitude", 2.0));
+    List<LocationRepository.Place> places = new ArrayList<>();
+
+    try {
+      LocationRepository.readPlaces(results, 8, places);
+      throw new AssertionError("invalid coordinate should fail decoding");
+    } catch (org.json.JSONException expected) {
+      equal(1, places.size(), "partial place count");
+      equal("valid", places.get(0).id, "partial place before invalid coordinate");
     }
   }
 
