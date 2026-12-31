@@ -23,3 +23,15 @@ _Avoid_: Clock error, time health
 **Temperature Unit**:
 The device-level preference for displaying temperatures in Fahrenheit or Celsius.
 _Avoid_: Units, weather units
+
+**PageView**:
+One primary HomeHQ destination available from the navigation rail.
+_Avoid_: Route, screen
+
+**FloatingView**:
+A focused interaction shown above the current **PageView**.
+_Avoid_: Modal, sheet, popup
+
+**Screensaver**:
+The Ambient or Night display shown while HomeHQ is idle.
+_Avoid_: Screensaver mode, sleep page

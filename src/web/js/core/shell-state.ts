@@ -67,7 +67,7 @@ export function transitionShell(state: ShellState, action: ShellAction): ShellSt
     case 'idle-tick': {
       const idleSeconds = state.idleSeconds + 1;
       if (state.displayMode === 'nightdash' && idleSeconds >= 20) {
-        return { ...state, idleSeconds, displayMode: 'night', floatingView: { kind: 'none' } };
+        return { ...state, idleSeconds, pageView: 'home', displayMode: action.scheduledMode, floatingView: { kind: 'none' } };
       }
       if (state.displayMode === 'day' && idleSeconds >= action.saverAfter) {
         return { ...state, idleSeconds, pageView: 'home', displayMode: action.scheduledMode, floatingView: { kind: 'none' } };

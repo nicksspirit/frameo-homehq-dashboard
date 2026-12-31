@@ -234,6 +234,17 @@ test('Night dashboard returns to Night after 20 seconds', () => {
   assert.deepEqual(next.floatingView, { kind: 'none' });
 });
 
+test('Night dashboard enters Ambient at 4:11 PM under the default schedule', () => {
+  const schedule = { delay: 2, unit: 'minutes', ambient: '06:00', night: '22:00' };
+  const state = { ...initialShellState, pageView: 'settings', displayMode: 'nightdash', idleSeconds: 19 };
+  const next = transitionShell(state, {
+    type: 'idle-tick', scheduledMode: scheduledDisplayMode(schedule, new Date(2026, 0, 1, 16, 11)),
+    homeAfter: 60, saverAfter: 120,
+  });
+  assert.equal(next.displayMode, 'ambient');
+  assert.equal(next.pageView, 'home');
+});
+
 test('idle resets on activity and uses the scheduled mode at the saver boundary', () => {
   const state = { ...initialShellState, pageView: 'calendar', idleSeconds: 119 };
   const entered = transitionShell(state, { type: 'idle-tick', scheduledMode: 'night', homeAfter: 60, saverAfter: 120 });

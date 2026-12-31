@@ -1878,6 +1878,25 @@ test('Photos cancel hidden image callbacks and fallback timers, then reveal on r
   });
 });
 
+test('Night dashboard returns to the scheduled screensaver at 4:11 PM', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 16, 11) }))");
+    const point = await browser.evaluate(`(() => {
+      const rect = document.querySelector('#railClock').getBoundingClientRect();
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    })()`);
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+    await new Promise(resolve => setTimeout(resolve, 900));
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'nightdash'");
+    await browser.evaluate(`for (let second = 0; second < 20; second++) {
+      window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 16, 11) }));
+    }`);
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
+  });
+});
+
 test('Today auto-return keeps the full 120 second idle countdown', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {

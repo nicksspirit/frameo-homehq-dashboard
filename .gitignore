@@ -12,3 +12,4 @@ __pycache__/
 src/web/node_modules/
 src/web/dist/
 /src/web.zip
+src/web/prototype/photo-upload
