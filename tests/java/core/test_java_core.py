@@ -20,6 +20,9 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/PortalPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/WebViewPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/TouchHoldPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/clock/ClockRepository.java",
+                ROOT / "src/android/src/com/amoah/homehq/clock/ClockRefreshTicket.java",
+                ROOT / "src/android/src/com/amoah/homehq/clock/ClockStatusWorker.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRangePolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarSyncPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequest.java",
@@ -42,6 +45,7 @@ class JavaCoreTests(unittest.TestCase):
                 pathlib.Path(__file__).with_name("CalendarPolicyTest.java"),
                 pathlib.Path(__file__).with_name("FeaturePolicyTest.java"),
                 pathlib.Path(__file__).with_name("TouchHoldPolicyTest.java"),
+                pathlib.Path(__file__).with_name("ClockStatusWorkerTest.java"),
                 pathlib.Path(__file__).with_name("WeatherForecastPolicyTest.java"),
                 pathlib.Path(__file__).with_name("WeatherLifecyclePolicyTest.java"),
             ]
@@ -97,6 +101,13 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            clock_worker = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.clock.ClockStatusWorkerTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
             weather_policy = subprocess.run(
                 ["java", "-classpath", build_dir, "com.amoah.homehq.weather.WeatherForecastPolicyTest"],
                 check=True,
@@ -120,6 +131,7 @@ class JavaCoreTests(unittest.TestCase):
             self.assertEqual(calendar_policies.returncode, 0)
             self.assertEqual(feature_policies.returncode, 0)
             self.assertEqual(touch_policy.returncode, 0)
+            self.assertEqual(clock_worker.returncode, 0)
             self.assertEqual(weather_policy.returncode, 0)
             self.assertEqual(weather_lifecycle.returncode, 0)
 

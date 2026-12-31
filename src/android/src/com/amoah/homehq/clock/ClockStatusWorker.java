@@ -14,6 +14,7 @@ public final class ClockStatusWorker implements AutoCloseable {
   private final ExecutorService executor;
   private final AtomicBoolean refreshing = new AtomicBoolean(false);
   private final AtomicBoolean closed = new AtomicBoolean(false);
+  private volatile ClockRefreshTicket activeTicket;
 
   public ClockStatusWorker(ClockRepository repository, ExecutorService executor) {
     this.repository = Objects.requireNonNull(repository, "repository");
@@ -23,19 +24,22 @@ public final class ClockStatusWorker implements AutoCloseable {
   public boolean refresh(boolean startup, Callback callback) {
     Objects.requireNonNull(callback, "callback");
     if (closed.get() || !refreshing.compareAndSet(false, true)) return false;
+    ClockRefreshTicket ticket = new ClockRefreshTicket();
+    activeTicket = ticket;
     try {
       executor.execute(() -> {
         ClockRepository.ClockStatus status;
         try {
-          if (closed.get()) return;
+          if (!ticket.isActive() || closed.get()) return;
           status = repository.refresh(startup);
         } finally {
           refreshing.set(false);
         }
-        if (!closed.get()) callback.complete(status);
+        if (ticket.isActive() && !closed.get()) callback.complete(status);
       });
       return true;
     } catch (RejectedExecutionException failure) {
+      ticket.cancel();
       refreshing.set(false);
       if (!closed.get()) throw failure;
       return false;
@@ -44,6 +48,8 @@ public final class ClockStatusWorker implements AutoCloseable {
 
   @Override public void close() {
     if (!closed.compareAndSet(false, true)) return;
+    ClockRefreshTicket ticket = activeTicket;
+    if (ticket != null) ticket.cancel();
     executor.shutdownNow();
   }
 }
