@@ -18,6 +18,9 @@ let connected = false;
 let pendingRead: Promise<Result<void, WeatherClientError>> | null = null;
 let pollTimer: number | undefined;
 let weatherRevision = 0;
+let weatherReadRevision = 0;
+let pendingWeatherOperations = 0;
+let weatherOperationWaiters: Array<() => void> = [];
 
 export const weatherState = signal<WeatherSnapshot>(initialWeatherSnapshot);
 
@@ -59,32 +62,57 @@ async function api(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Result
   return message ? apiError(message) : ok(response.value);
 }
 
-async function readWeatherState(revision: number): Promise<Result<void, WeatherClientError>> {
+async function readWeatherState(revision: number, readRevision: number): Promise<Result<void, WeatherClientError>> {
   const response = await api('/api/weather');
   if (!response.ok) return response;
   const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
   if (!parsed.ok) return apiError(parsed.error.message);
-  if (revision === weatherRevision) applyWeather(parsed.value);
+  if (revision === weatherRevision && readRevision === weatherReadRevision) {
+    applyWeather(parsed.value);
+  }
   return ok(undefined);
 }
 
 export function loadWeather(): Promise<Result<void, WeatherClientError>> {
+  if (pendingWeatherOperations > 0) {
+    return new Promise<void>(resolve => weatherOperationWaiters.push(() => resolve())).then(async () => {
+      if (pendingRead) await pendingRead;
+      return loadWeather();
+    });
+  }
   if (pendingRead) return pendingRead;
-  const revision = ++weatherRevision;
-  pendingRead = readWeatherState(revision).then(result => {
-    if (!result.ok && revision === weatherRevision) unavailable(result.error.category, result.error.message);
+  const revision = weatherRevision;
+  const readRevision = ++weatherReadRevision;
+  pendingRead = readWeatherState(revision, readRevision).then(result => {
+    if (!result.ok && revision === weatherRevision && readRevision === weatherReadRevision) {
+      unavailable(result.error.category, result.error.message);
+    }
     return result;
   }).finally(() => { pendingRead = null; });
   return pendingRead;
 }
 
-async function runWeatherAction(path: string, revision = ++weatherRevision): Promise<Result<void, WeatherClientError>> {
-  const response = await api(path, 'POST');
-  if (!response.ok) return response;
-  const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
-  if (parsed.ok) {
-    if (revision === weatherRevision) applyWeather(parsed.value);
-  } else if (revision === weatherRevision) return readWeatherState(++weatherRevision);
+async function runWeatherAction(path: string, revision: number): Promise<Result<void, WeatherClientError>> {
+  pendingWeatherOperations++;
+  let refreshAfterAction = false;
+  try {
+    const response = await api(path, 'POST');
+    if (!response.ok) return response;
+    const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
+    if (parsed.ok) {
+      if (revision === weatherRevision) applyWeather(parsed.value);
+    } else if (revision === weatherRevision) {
+      refreshAfterAction = true;
+    }
+  } finally {
+    pendingWeatherOperations--;
+    if (pendingWeatherOperations === 0) {
+      const waiters = weatherOperationWaiters;
+      weatherOperationWaiters = [];
+      waiters.forEach(resolve => resolve());
+    }
+  }
+  if (refreshAfterAction) return loadWeather();
   return ok(undefined);
 }
 

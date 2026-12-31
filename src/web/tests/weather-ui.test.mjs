@@ -105,6 +105,8 @@ async function startFixture() {
   let brightness = 65;
   let placesError = null;
   let unitFailure = false;
+  let holdUnitResponse = false;
+  const pendingUnitResponses = [];
   let holdWeatherReads = false;
   const pendingWeatherResponses = [];
   let weatherReadsCompleted = 0;
@@ -190,15 +192,19 @@ async function startFixture() {
           json(response, 503, { error: 'Temperature Unit could not be saved.' });
           return;
         }
-        const unit = url.searchParams.get('value');
-        const convert = value => unit === 'celsius' ? (value - 32) * 5 / 9 : value;
-        weather = {
-          ...weather,
-          temperatureUnit: unit,
-          current: weather.current ? { ...weather.current, temperature: convert(weather.current.temperature) } : null,
-          hourly: weather.hourly.map(hour => ({ ...hour, temperature: convert(hour.temperature) })),
+        const saveUnit = () => {
+          const unit = url.searchParams.get('value');
+          const convert = value => unit === 'celsius' ? (value - 32) * 5 / 9 : value;
+          weather = {
+            ...weather,
+            temperatureUnit: unit,
+            current: weather.current ? { ...weather.current, temperature: convert(weather.current.temperature) } : null,
+            hourly: weather.hourly.map(hour => ({ ...hour, temperature: convert(hour.temperature) })),
+          };
+          json(response, 200, weather);
         };
-        json(response, 200, weather);
+        if (holdUnitResponse) pendingUnitResponses.push(saveUnit);
+        else saveUnit();
         return;
       }
       if (url.pathname === '/api/weather/location/automatic' && request.method === 'POST') {
@@ -253,6 +259,8 @@ async function startFixture() {
     calls,
     setMode(value) { mode = value; },
     setUnitFailure(value) { unitFailure = value; },
+    holdUnitResponse(value) { holdUnitResponse = value; },
+    releaseUnitResponse() { holdUnitResponse = false; while (pendingUnitResponses.length) pendingUnitResponses.shift()(); },
     setPlacesError(value) { placesError = value; },
     setWeather(value) { weather = value; },
     holdWeatherReads(value) { holdWeatherReads = value; },
@@ -1627,6 +1635,39 @@ test('late weather read does not overwrite a successful temperature unit change'
     fixture.releaseWeatherReads();
     await waitForFixtureCondition(() => fixture.weatherReadsCompleted === 1);
     await browser.evaluate('new Promise(resolve => setTimeout(resolve, 40))');
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('20°')");
+    const noticeboard = await browser.evaluate("document.querySelector('#view-home').textContent");
+    assert.match(noticeboard, /20°/);
+    assert.doesNotMatch(noticeboard, /68°F/);
+  });
+});
+
+test('weather poll requested during a unit save runs after the save', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('68°F')");
+    await browser.clickText('Settings', 'nav');
+    fixture.holdWeatherReads(true);
+    const readsBeforeOldPoll = fixture.calls.filter(call => call.method === 'GET' && call.path === '/api/weather').length;
+    await browser.evaluate("window.dispatchEvent(new Event('homehq-weather-changed'))");
+    await waitForFixtureCondition(() => fixture.calls.filter(call => call.method === 'GET' && call.path === '/api/weather').length > readsBeforeOldPoll);
+
+    fixture.holdUnitResponse(true);
+    await browser.clickText('Celsius', '#view-settings');
+    await waitForFixtureCall(fixture, call => call.method === 'POST' && call.path === '/api/weather/unit');
+
+    await browser.evaluate("window.dispatchEvent(new Event('homehq-weather-changed'))");
+    await browser.evaluate('new Promise(resolve => setTimeout(resolve, 50))');
+    const readsDuringSave = fixture.calls.filter(call => call.method === 'GET' && call.path === '/api/weather').length;
+    assert.equal(readsDuringSave, readsBeforeOldPoll + 1);
+
+    fixture.releaseUnitResponse();
+    await browser.waitFor("document.querySelector('#view-settings [role=status]')?.textContent.includes('Celsius selected.')");
+    fixture.releaseWeatherReads();
+    await waitForFixtureCondition(() => fixture.calls.filter(call => call.method === 'GET' && call.path === '/api/weather').length > readsDuringSave);
+    await waitForFixtureCondition(() => fixture.weatherReadsCompleted === 1);
+
     await browser.clickText('Today', 'nav');
     await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('20°')");
     const noticeboard = await browser.evaluate("document.querySelector('#view-home').textContent");
