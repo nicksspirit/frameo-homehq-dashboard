@@ -301,16 +301,17 @@ test('weather place search preserves backend errors when places is empty', () =>
   assert.equal(weatherPlaceSearchError({ places: [], error: 'Place search timed out.' }), 'Place search timed out.');
 });
 
-test('native navigation exposes typed destinations and reports unavailable pages', () => {
+test('native navigation exposes every mounted page through the typed interface', () => {
   let selected = null;
-  const app = { views: { home: {}, settings: {} }, go(page) { selected = page; } };
+  const app = { go(page) { selected = page; } };
   const previousWindow = globalThis.window;
   globalThis.window = {};
   try {
     const dispose = installNativeNavigation(app);
     assert.deepEqual(window.homeHQNavigation.navigate('settings'), { ok: true });
     assert.equal(selected, 'settings');
-    assert.deepEqual(window.homeHQNavigation.navigate('calendar'), { ok: false, error: 'page-not-ready' });
+    assert.deepEqual(window.homeHQNavigation.navigate('calendar'), { ok: true });
+    assert.equal(selected, 'calendar');
     dispose();
     assert.equal(window.homeHQNavigation, undefined);
   } finally {

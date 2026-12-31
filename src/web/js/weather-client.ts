@@ -175,7 +175,6 @@ function connect() {
 export function startWeatherClient(dashboard: Dashboard) {
   if (started) return;
   started = true;
-  dashboard.openWeatherDetails = () => { dashboard.openWeatherDetailsDialog?.(); };
   if (readHostSession().origin !== FRAME_ORIGIN) {
     unavailable(
       'weather-service',

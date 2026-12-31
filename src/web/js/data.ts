@@ -1,5 +1,19 @@
 import { developmentFixture } from './dev-fixtures';
-import type { LegacyData } from './globals';
+
+interface LegacyPerson { id: string; name: string; color: string; rgb: string; ink: string; age?: number; home?: boolean; status?: string; eta?: number }
+interface LegacyData {
+  people: LegacyPerson[]; family: LegacyPerson;
+  routines: Array<{ id: string; name: string; range: string; from: number; to: number }>;
+  chores: Array<{ id: string; r: string; who: string; title: string; emoji: string; stars: number; done: boolean; overdue?: boolean; doneBy?: string }>;
+  stars: Record<string, number>; week: Record<string, Array<number | null>>;
+  stores: Array<{ id: string; name: string }>;
+  catOrder: Record<string, string[]>;
+  groceries: Array<{ id: string; name: string; cat: string; qty: number; store: string | null; done: boolean; note: string }>;
+  catalog: string[][]; usuals: string[];
+  weather: { hi: number; lo: number; feels: number; humidity: number; wind: number; t: number[]; c: string[]; p: number[] };
+  photos: Array<{ id: string; url: string; thumbnailUrl: string; width: number; height: number; fav: boolean; date?: string; place?: string; title?: string; o?: 'p' | 'l'; tag?: string }>;
+  _gid(): string;
+}
 
 const sampleData: LegacyData = (function () {
   var people = [
@@ -134,24 +148,4 @@ const sampleData: LegacyData = (function () {
   };
 })();
 
-let emptyId = 0;
-const emptyData: LegacyData = {
-  people: [],
-  family: { id: 'family', name: 'Household', color: '#111111', rgb: '17 17 17', ink: '#FFFFFF' },
-  routines: [{ id: 'tasks', name: 'Tasks', range: 'Any time', from: 0, to: 24 }],
-  chores: [],
-  stars: {},
-  week: {},
-  stores: [],
-  catOrder: { all: [] },
-  groceries: [],
-  catalog: [],
-  usuals: [],
-  weather: { hi: 0, lo: 0, feels: 0, humidity: 0, wind: 0, t: [], c: [], p: [] },
-  photos: [],
-  _gid: () => `g${++emptyId}`,
-};
-
 export const developmentListData = developmentFixture('legacy', sampleData)?.data ?? null;
-
-window.DATA = developmentListData ?? emptyData;

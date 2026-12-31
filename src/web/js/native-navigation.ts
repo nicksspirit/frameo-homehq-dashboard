@@ -19,7 +19,6 @@ declare global {
 export function installNativeNavigation(app: Dashboard): () => void {
   const navigation: HomeHQNavigation = {
     navigate(page) {
-      if (!app.views[page]) return { ok: false, error: 'page-not-ready' };
       app.go(page);
       return { ok: true };
     },

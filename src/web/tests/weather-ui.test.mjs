@@ -371,7 +371,7 @@ class Browser {
     if (url.endsWith('/tests/primitives-test.html')) {
       await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('[data-testid=selected-view]'))");
     } else {
-      await this.waitFor("document.readyState === 'complete' && Boolean(window.App?.current)");
+      await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('#stage'))");
     }
   }
 
@@ -493,14 +493,7 @@ async function enterAmbientThenScheduledNight(browser, onAmbient) {
   await browser.clickText('Save display', '#view-settings');
   await browser.evaluate(`(() => {
     window.homeHQTestNow = new Date(2026, 11, 30, 20, 59, 0);
-    window.homeHQTestIdleTick = null;
-    App.configureRuntime({
-      now: () => window.homeHQTestNow,
-      idleScheduler: {
-        setInterval(callback) { window.homeHQTestIdleTick = callback; return 1; },
-        clearInterval() { window.homeHQTestIdleTick = null; },
-      },
-    });
+    window.homeHQTestIdleTick = () => window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: window.homeHQTestNow }));
     window.homeHQTestIdleTick();
   })()`);
   await browser.clickText('Today', 'nav');
@@ -569,19 +562,13 @@ test('retained shell uses the injected idle scheduler and clock', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.evaluate(`(() => {
-      window.homeHQTestIdleTick = null;
-      App.configureRuntime({
-        now: () => new Date(${NOW}),
-        idleScheduler: {
-          setInterval(callback) { window.homeHQTestIdleTick = callback; return 1; },
-          clearInterval() { window.homeHQTestIdleTick = null; },
-        },
-      });
+      window.homeHQTestNow = new Date(${NOW});
+      window.homeHQTestIdleTick = () => window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: window.homeHQTestNow }));
     })()`);
     await browser.clickText('Calendar', 'nav');
     await browser.evaluate(`for (let second = 0; second < 60; second++) window.homeHQTestIdleTick()`);
-    assert.equal(await browser.evaluate('App.current'), 'home');
-    assert.equal(await browser.evaluate('App.mode'), 'day');
+    assert.equal(await browser.evaluate("!document.querySelector('#view-home').hidden"), true);
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
   });
 });
 
@@ -683,7 +670,7 @@ test('rail navigation retains page state and the FloatingView host uses one dial
 test('Who did it renders Preact choices and completes the selected person', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('To-do', 'nav');
     await browser.evaluate(`(() => {
       const chore = document.querySelector('#view-tasks [data-owner="any"][data-task-state="open"]');
@@ -722,7 +709,7 @@ test('rail clock long press and keyboard activation toggle Night dashboard once'
 test('task completion pauses while hidden and resumes with its pending state', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('To-do', 'nav');
     await browser.clickText('After school', '#view-tasks');
     await browser.evaluate(`(() => {
@@ -751,7 +738,7 @@ test('calendar fills and scrolls its final all-day rows at 1280 by 800', async (
     allDay: true,
   })));
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('Calendar', 'nav');
     await browser.waitFor("document.querySelector('#view-calendar [data-testid=calendar-all-day] button')?.textContent.includes('All day event')");
     const metrics = await browser.evaluate(`(() => {
@@ -797,7 +784,7 @@ test('Calendar opens event details and selects an event from the overlap Floatin
     await browser.send('Emulation.setDeviceMetricsOverride', {
       width: 900, height: 800, deviceScaleFactor: 1, mobile: false,
     });
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 8, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 8, 0) }))");
     await browser.clickText('Calendar', 'nav');
     await browser.waitFor("document.querySelector('#view-calendar [aria-label^=\"Library visit\"]')");
     await browser.evaluate("document.querySelector('#view-calendar [aria-label^=\"Library visit\"]').click()");
@@ -869,17 +856,17 @@ test('Portrait Cover photos fit within the slideshow without cropping', async ()
 test('Noticeboard and Calendar refresh the injected clock when they resume', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('Calendar', 'nav');
     await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')");
     await browser.clickText('Settings', 'nav');
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 31, 16, 0) }))");
     await browser.clickText('Calendar', 'nav');
     await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('31')");
     assert.equal(await browser.evaluate("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('31')"), true);
 
     await browser.clickText('Settings', 'nav');
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 5) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 31, 16, 5) }))");
     await browser.clickText('Today', 'nav');
     await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')?.textContent.includes('4:05')");
     assert.match(await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').textContent"), /4:05/);
@@ -940,7 +927,7 @@ test('Shopping preserves add, quantity, check-off, Undo, revival, and clear acti
 test('To-do retains routine selection and supports completion Undo', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('To-do', 'nav');
     await browser.clickText('After school', '#view-tasks');
     const task = await browser.evaluate(`(() => {
@@ -1282,27 +1269,17 @@ test('Today auto-return keeps the full 120 second idle countdown', async () => {
     await browser.clickText('Save display', '#view-settings');
     await browser.evaluate(`(() => {
       window.homeHQTestNow = new Date(2026, 11, 30, 8, 0, 0);
-      window.homeHQTestIdleTick = null;
-      App.configureRuntime({
-        now: () => window.homeHQTestNow,
-        idleScheduler: {
-          setInterval(callback) { window.homeHQTestIdleTick = callback; return 1; },
-          clearInterval() { window.homeHQTestIdleTick = null; },
-        },
-      });
+      window.homeHQTestIdleTick = () => window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: window.homeHQTestNow }));
     })()`);
     await browser.clickText('Calendar', 'nav');
-    const result = await browser.evaluate(`(() => {
-      for (let second = 0; second < 60; second++) window.homeHQTestIdleTick();
-      const afterToday = { page: App.current, mode: App.mode };
-      for (let second = 0; second < 59; second++) window.homeHQTestIdleTick();
-      const beforeSaver = { page: App.current, mode: App.mode };
-      window.homeHQTestIdleTick();
-      return { afterToday, beforeSaver, afterSaver: { page: App.current, mode: App.mode } };
-    })()`);
-    assert.equal(result.afterToday.page, 'home');
-    assert.deepEqual(result.beforeSaver, { page: 'home', mode: 'day' });
-    assert.equal(result.afterSaver.mode, 'ambient');
+    await browser.evaluate(`for (let second = 0; second < 60; second++) window.homeHQTestIdleTick()`);
+    await browser.waitFor("!document.querySelector('#view-home').hidden");
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
+    await browser.evaluate(`for (let second = 0; second < 59; second++) window.homeHQTestIdleTick()`);
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
+    await browser.evaluate('window.homeHQTestIdleTick()');
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'ambient'");
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.pageView"), 'home');
   });
 });
 
@@ -1385,7 +1362,7 @@ test('toast markup is displayed as text and cannot create elements', async () =>
   await withFixtureDashboard(fixture, async browser => {
     const result = await browser.evaluate(`(() => {
       const message = '<img src=x onerror=alert(1)> & hello';
-      App.toast(message);
+      window.dispatchEvent(new CustomEvent('homehq-test-toast', { detail: message }));
       return message;
     })()`);
     await browser.waitFor("document.querySelector('#toasts').textContent.includes('<img src=x onerror=alert(1)> & hello')");
@@ -1680,7 +1657,7 @@ test('Settings applies and persists Fahrenheit to Celsius through the API', asyn
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor("window.App?.current === 'home'");
+      await browser.waitFor("document.querySelector('#view-home') && !document.querySelector('#view-home').hidden");
       await browser.clickText('Settings', 'nav');
       await browser.waitFor("document.querySelector('#view-settings')?.textContent.includes('Temperature Unit')");
 

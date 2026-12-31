@@ -1,32 +1,17 @@
 import '../css/tokens.css';
 import '../css/base.css';
 import '../css/views/components.css';
-import './icons';
-import './data';
-import './app';
-import { installPhotosView } from './views/photos';
+import { createDashboard, startDashboard } from './app';
 import { startPhotoClient } from './photo-client';
-import { installScreensavers } from './views/ambient';
 import { startCalendarClient } from './calendar-client';
 import { startWeatherClient } from './weather-client';
-import { installCalendarView } from './views/calendar';
-import { installSettingsView } from './views/settings';
-import { installNoticeboard } from './views/noticeboard';
-import { installWeatherDetailsBridge } from './weather-ui';
 import { installNativeNavigation } from './native-navigation';
-import type { Dashboard } from './calendar-types';
 
 document.addEventListener('DOMContentLoaded', () => {
-  const app: Dashboard = window.App;
-  installWeatherDetailsBridge(app);
+  const app = createDashboard();
   startCalendarClient(app);
   startWeatherClient(app);
   startPhotoClient(app);
-  installPhotosView(app);
-  installCalendarView(app);
-  installNoticeboard(app);
-  installSettingsView(app);
-  installScreensavers(app);
   installNativeNavigation(app);
-  app.start();
+  startDashboard(app);
 });

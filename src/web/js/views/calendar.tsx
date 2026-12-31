@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import type { JSX } from 'preact';
 import { computed, signal } from '@preact/signals';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -222,7 +221,8 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
   </div>;
 }
 
-function CalendarView({ active }: { active: boolean }) {
+function CalendarView({ app: dashboard, active }: { app: Dashboard; active: boolean }) {
+  app = dashboard;
   const clock = now.value || app.now();
   const viewState = calendarViewState.value;
   const focus = viewState.focusDate || app.dayStart(clock);
@@ -272,19 +272,4 @@ function CalendarView({ active }: { active: boolean }) {
   </div>;
 }
 
-export function installCalendarView(dashboard: Dashboard) {
-  app = dashboard;
-  function show(root: HTMLElement) {
-    if (app.current === 'calendar') {
-      now.value = app.now();
-      render(<CalendarView active />, root);
-    }
-  }
-  function hide() { render(<CalendarView active={false} />, app.$('#view-calendar [data-page-content]')); }
-  app.register('calendar', {
-    show,
-    resume: show,
-    hide,
-  });
-  app.on('minute', date => { if (app.current === 'calendar') now.value = date; });
-}
+export { CalendarView };

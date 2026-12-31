@@ -1,14 +1,13 @@
-import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
-import { nextAmbientStart, scheduledMode } from '../display-settings';
+import { nextAmbientStart } from '../display-settings';
 import type { Dashboard } from '../calendar-types';
 import { SlideshowStage } from '../components/slideshow-stage';
 import { ambientDeck } from '../slideshow-store';
 import { AmbientWeather, ClockWarning, NightWeather } from '../weather-ui';
 import styles from './ambient.module.css';
+import { shellClock } from '../shell';
 
-const clock = signal<Date | null>(null);
 
 function usePixelShift() {
   const panel = useRef<HTMLDivElement>(null);
@@ -26,7 +25,7 @@ function usePixelShift() {
 
 function AmbientScreen({ app }: { app: Dashboard }) {
   const panel = usePixelShift();
-  const now = clock.value ?? app.now();
+  const now = shellClock.value;
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
   const color = next?.color && CSS.supports('color', next.color) ? next.color : '#527364';
 
@@ -51,7 +50,7 @@ function AmbientScreen({ app }: { app: Dashboard }) {
 
 function NightScreen({ app }: { app: Dashboard }) {
   const panel = usePixelShift();
-  const now = clock.value ?? app.now();
+  const now = shellClock.value;
   const start = nextAmbientStart(now);
   const next = nextTimedEvent(calendarSnapshot.value.events, start, app.sameDay, true);
   return <div class={styles.nightInner} ref={panel}>
@@ -64,14 +63,4 @@ function NightScreen({ app }: { app: Dashboard }) {
 
 export function Screensaver({ app, screen }: { app: Dashboard; screen: 'ambient' | 'night' }) {
   return screen === 'ambient' ? <AmbientScreen app={app} /> : <NightScreen app={app} />;
-}
-
-export function installScreensavers(app: Dashboard) {
-  let lastScheduled = scheduledMode(app.now());
-  app.on('minute', date => {
-    clock.value = date;
-    const scheduled = scheduledMode(date);
-    if (scheduled !== lastScheduled && (app.mode === 'ambient' || app.mode === 'night')) app.setMode(scheduled);
-    lastScheduled = scheduled;
-  });
 }

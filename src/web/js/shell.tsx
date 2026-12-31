@@ -10,10 +10,14 @@ import { CalendarFloatingView } from './views/calendar';
 import { PhotoGalleryFloatingView } from './views/photos';
 import { TasksView, TaskAttribution } from './views/tasks';
 import { ShoppingView } from './views/shopping';
+import { Noticeboard } from './views/noticeboard';
+import { CalendarView } from './views/calendar';
+import { PhotosView } from './views/photos';
+import { SettingsView } from './views/settings';
 import styles from './shell.module.css';
 
 export const shellState = signal<ShellState>(initialShellState);
-const shellClock = signal(new Date());
+export const shellClock = signal(new Date());
 export const idleSeconds = signal(0);
 
 const pages: Array<{ id: PageView; label: string; icon: 'home' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
@@ -77,7 +81,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
     }
   }, [state.displayMode]);
 
-  return <div class={styles.stage} data-mode={state.displayMode} data-calendar-v1 id="stage">
+  return <div class={styles.stage} data-mode={state.displayMode} data-page-view={state.pageView} data-calendar-v1 id="stage">
     <a class={styles.skipLink} href="#view-home" inert={screensaverActive} aria-hidden={screensaverActive}>Skip to content</a>
     <nav class={styles.rail} id="rail" aria-label="Sections" inert={screensaverActive} aria-hidden={screensaverActive}>
       {pages.filter(page => page.id !== 'settings').map(page => <button
@@ -123,6 +127,10 @@ function DashboardShell({ app }: { app: Dashboard }) {
           <div class={styles.pageContent} data-page-content>
             {page === 'tasks' && <TasksView app={app} active={state.pageView === page} />}
             {page === 'shopping' && <ShoppingView app={app} active={state.pageView === page} />}
+            {page === 'home' && <Noticeboard app={app} active={state.pageView === page} />}
+            {page === 'calendar' && <CalendarView app={app} active={state.pageView === page} />}
+            {page === 'photos' && <PhotosView app={app} active={state.pageView === page} />}
+            {page === 'settings' && <SettingsView app={app} active={state.pageView === page} />}
           </div>
         </section>)}
     </main>
@@ -141,7 +149,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
         {state.floatingView.kind === 'weather-details' && <WeatherDetailsPanel onClose={() => app.closeSheet()} />}
         {(state.floatingView.kind === 'calendar-event' || state.floatingView.kind === 'calendar-overlap') &&
           <CalendarFloatingView view={state.floatingView} close={() => app.closeSheet()} />}
-        {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView close={() => app.closeSheet()} />}
+        {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView app={app} close={() => app.closeSheet()} />}
         {state.floatingView.kind === 'task-attribution' && <TaskAttribution app={app} choreId={state.floatingView.choreId} />}
         {state.floatingView.kind === 'full-event-title' && <section class="sheet-pad">
           <h2 class="serif sheet-h">Full title</h2><p class="sheet-p">{state.floatingView.title}</p>

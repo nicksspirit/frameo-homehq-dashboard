@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { displaySchedule, saveSchedule } from '../display-settings';
 import { setTemperatureUnit, weatherState } from '../weather-client';
@@ -193,12 +192,12 @@ function QuickSettings({ app, active }: { app: Dashboard; active: boolean }) {
       <div class={styles.settingsSectionHeading}><div><h2 id="weather-settings-title">Weather</h2><p>Choose the Frame Location and temperature display.</p></div></div>
       <div class={styles.weatherSettingsBody}><TemperatureUnitField /><WeatherSettingsSection app={app} /></div>
       <footer class={styles.weatherSettingsFooter}><p>Weather Details shows the current location, update status, and recovery controls.</p>
-        <button type="button" class={`${styles.pButton} p-button`} onClick={() => app.openWeatherDetails?.()}>Weather Details</button></footer>
+        <button type="button" class={`${styles.pButton} p-button`} onClick={() => app.openFloatingView({ kind: 'weather-details' })}>Weather Details</button></footer>
     </section>
   </div>;
 }
 
-function SettingsView({ app, active }: { app: Dashboard; active: boolean }) {
+export function SettingsView({ app, active }: { app: Dashboard; active: boolean }) {
   const action = deviceActionState.value;
   const [error, setError] = useState('');
 
@@ -223,16 +222,4 @@ function SettingsView({ app, active }: { app: Dashboard; active: boolean }) {
       </aside>
     </div>
   </section>;
-}
-
-export function installSettingsView(app: Dashboard) {
-  const show = (root: HTMLElement) => {
-    if (app.current === 'settings') render(<SettingsView app={app} active />, root);
-  };
-  app.register('settings', {
-    show, resume: show,
-    hide() {
-      render(<SettingsView app={app} active={false} />, app.$('#view-settings [data-page-content]'));
-    },
-  });
 }

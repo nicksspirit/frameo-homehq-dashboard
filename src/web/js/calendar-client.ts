@@ -149,7 +149,6 @@ export async function refreshCalendar(): Promise<Result<void, CalendarClientErro
 
 export function startCalendarClient(dashboard: Dashboard) {
   app = dashboard;
-  app.calendarEvents = () => calendarSnapshot.peek().events;
   if (readHostSession().origin !== FRAME_ORIGIN) {
     calendarStatus.value = { loading: false, configured: false, browser: true };
     return;

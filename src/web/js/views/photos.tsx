@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { photos, photoStatus, setPhotoFavourite, deletePhoto, type PhotoRecord } from '../photo-client';
 import { Icon } from '../components/primitives';
@@ -10,15 +9,13 @@ import styles from '../../css/views/photos.module.css';
 
 const layouts = [['auto', 'Auto'], ['cover', 'Cover'], ['pair', 'Pair'], ['collage', 'Collage'], ['polaroid', 'Polaroid']] as const;
 
-let app: Dashboard;
-
-function dateLabel(photo: PhotoRecord) {
+function dateLabel(photo: PhotoRecord, app: Dashboard) {
   if (!photo.date) return 'Date not recorded';
   const date = new Date(photo.date + 'T12:00:00');
   return Number.isFinite(date.getTime()) ? app.fmt.month(date) + ' ' + date.getDate() + ', ' + date.getFullYear() : photo.date;
 }
 
-export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
+export function PhotoGalleryFloatingView({ close, app }: { close: () => void; app: Dashboard }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -69,11 +66,11 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
           {library.map(photo => <button key={photo.id} type="button" role="listitem" data-testid="photo-thumbnail"
             class={styles['photo-thumbnail']}
             aria-pressed={selected?.id === photo.id}
-            aria-label={dateLabel(photo) + (photo.fav ? ', favourite' : '')}
+            aria-label={dateLabel(photo, app) + (photo.fav ? ', favourite' : '')}
             onClick={() => { setSelectedId(photo.id); setConfirmDelete(false); setError(''); }}>
             <img src={photo.thumbnailUrl} alt="" />
             {photo.fav && <span class={styles['photo-thumbnail-fav']} aria-hidden="true"><Icon name="heart" size={17} /></span>}
-            <span>{dateLabel(photo)}</span>
+            <span>{dateLabel(photo, app)}</span>
           </button>)}
         </div>
         <aside class={styles['photo-gallery-detail']} aria-live="polite">
@@ -81,7 +78,7 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
             <div class={styles['photo-gallery-preview']}><img src={selected.url} alt="" /></div>
             <div class={styles['photo-gallery-detail-copy']}>
               <p class={styles['photo-gallery-kicker']}>Selected photo</p>
-              <h2>{dateLabel(selected)}</h2>
+              <h2>{dateLabel(selected, app)}</h2>
               {selected.place && <p>{selected.place}</p>}
             </div>
             <div class={styles['photo-gallery-actions']}>
@@ -113,7 +110,7 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
   </section>;
 }
 
-function PhotosStage({ active }: { active: boolean }) {
+function PhotosStage({ active, app }: { active: boolean; app: Dashboard }) {
   const deck = photosDeck.value;
   const current = deck.current?.photoIds[0];
   const photo = photos.value.find(item => item.id === current);
@@ -160,15 +157,8 @@ function PhotosStage({ active }: { active: boolean }) {
   </div>;
 }
 
-function PhotosView({ active }: { active: boolean }) {
+export function PhotosView({ active, app }: { active: boolean; app: Dashboard }) {
   return <section class={styles['p-photos']}>
-    <PhotosStage active={active} />
+    <PhotosStage active={active} app={app} />
   </section>;
-}
-
-export function installPhotosView(dashboard: Dashboard) {
-  app = dashboard;
-  const show = (root: HTMLElement) => { render(<PhotosView active />, root); };
-  const hide = () => { render(<PhotosView active={false} />, app.$('#view-photos [data-page-content]')); };
-  app.register('photos', { show, resume: show, hide });
 }

@@ -8,6 +8,10 @@ export interface HostSession {
   readonly token: string | null;
 }
 
+declare global {
+  interface Window { homeHQCalendarSession?: string; }
+}
+
 export function readHostSession(windowRef: Window = window): HostSession {
   const origin = windowRef.location.origin;
   const token = origin === FRAME_ORIGIN ? windowRef.homeHQCalendarSession ?? null : null;

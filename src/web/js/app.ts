@@ -1,261 +1,108 @@
 import { scheduledMode, screensaverDelay } from './display-settings';
 import { startIdleClock, type IdleScheduler } from './core/idle';
 import { mountDashboardShell, dispatchShell, currentShellState, updateShellClock } from './shell';
-import type { PageView, DisplayMode } from './core/shell-state';
+import type { Dashboard } from './calendar-types';
+import type { DisplayMode, PageView } from './core/shell-state';
 
-// Core shell: router, demo clock, idle/ambient, toasts, sheets, helpers.
-(function () {
-  'use strict';
-  var D = window.DATA;
-  var App: import('./globals').LegacyDashboard = window.App = { state: D, views: {}, current: null, mode: 'day' } as import('./globals').LegacyDashboard;
-  var runtimeNow = function () { return new Date(); };
-  var runtimeScheduler: IdleScheduler | undefined;
-  var stopIdleClock: (() => void) | null = null;
-  var started = false;
-  var $ = App.$ = function <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) {
-    var element = r.querySelector<T>(s);
-    if (!element) throw new Error('Required dashboard element is missing: ' + s);
-    return element;
-  };
-  App.$$ = function (s: string, r: ParentNode = document) { return Array.prototype.slice.call(r.querySelectorAll(s)) as HTMLElement[]; };
+const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+const runtimeSetters = new WeakMap<Dashboard, (now: Date) => void>();
 
-  // ------------------------------------------------------------ events
-  var handlers: Record<string, Array<(value: unknown) => void>> = {};
-  App.on = function <K extends keyof import('./globals').LegacyEventMap>(e: K, fn: (value: import('./globals').LegacyEventMap[K]) => void) {
-    (handlers[e] = handlers[e] || []).push(fn as unknown as (value: unknown) => void);
-  };
-  App.off = function <K extends keyof import('./globals').LegacyEventMap>(e: K, fn: (value: import('./globals').LegacyEventMap[K]) => void) {
-    handlers[e] = (handlers[e] || []).filter(function (handler) { return handler !== fn; });
-  };
-  App.emit = function (e: string, a?: unknown) { (handlers[e] || []).slice().forEach(function (fn) { try { fn(a); } catch (failure) { console.error('HomeHQ event handler failed:', e, failure); } }); };
+export function createDashboard(): Dashboard {
+  let runtimeNow = () => new Date();
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // ------------------------------------------------------------ time (demo clock)
-  App.now = function () { return runtimeNow(); };
-  App.configureRuntime = function (options: { now?: () => Date; idleScheduler?: IdleScheduler } = {}) {
-    if (options.now) runtimeNow = options.now;
-    if (options.idleScheduler) runtimeScheduler = options.idleScheduler;
-    if (stopIdleClock) stopIdleClock();
-    if (started) stopIdleClock = startIdleClock(tick, App.now, runtimeScheduler);
-  };
-  App.dayStart = function (d: Date) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-  App.addDays = function (d: Date, n: number) { var x = new Date(d); x.setDate(x.getDate() + n); return x; };
-  App.sameDay = function (a: Date, b: Date) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
-  App.isNight = function () { return scheduledMode(App.now()) === 'night'; };
-
-  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  var MON_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
-  App.fmt = {
-    time: function (d: Date, ampm?: boolean) {
-      var h = d.getHours(), m = d.getMinutes();
-      var s = (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m;
-      return ampm === false ? s : s + ' ' + (h >= 12 ? 'PM' : 'AM');
+  const app: Dashboard = {
+    mode: 'day',
+    now: () => runtimeNow(),
+    dayStart(date) { const result = new Date(date); result.setHours(0, 0, 0, 0); return result; },
+    addDays(date, count) { const result = new Date(date); result.setDate(result.getDate() + count); return result; },
+    sameDay(left, right) {
+      return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate();
     },
-    // "4 PM", "3:45 PM"
-    hour: function (d: Date) {
-      var h = d.getHours(), m = d.getMinutes();
-      return (h % 12 || 12) + (m ? ':' + (m < 10 ? '0' : '') + m : '') + ' ' + (h >= 12 ? 'PM' : 'AM');
+    isNight() { return scheduledMode(app.now()) === 'night'; },
+    go(page, options) {
+      dispatchShell({ type: 'select-page', page, resetIdle: !options?.preserveIdle });
+      if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
     },
-    ampm: function (d: Date) { return d.getHours() >= 12 ? 'PM' : 'AM'; },
-    range: function (a: Date, b: Date) {
-      var same = App.fmt.ampm(a) === App.fmt.ampm(b);
-      return (same ? App.fmt.time(a, false) : App.fmt.time(a)) + ' – ' + App.fmt.time(b);
+    toast(message, options = {}) {
+      if (toastTimer !== null) clearTimeout(toastTimer);
+      dispatchShell({ type: 'toast', toast: message ? { message, tone: options.tone || '', undo: options.undo } : null });
+      toastTimer = setTimeout(() => dispatchShell({ type: 'toast', toast: null }), options.ms || 5000);
     },
-    day: function (d: Date) { return DAYS[d.getDay()]; },
-    dayShort: function (d: Date) { return DAYS[d.getDay()].slice(0, 3); },
-    month: function (d: Date) { return MONTHS[d.getMonth()]; },
-    monthShort: function (d: Date) { return MON_SHORT[d.getMonth()]; },
-    mins: function (m: number) {
-      m = Math.max(0, Math.round(m));
-      if (m < 60) return m + ' min';
-      var h = Math.floor(m / 60), r = m % 60;
-      return h + ' hr' + (r ? ' ' + r + ' min' : '');
+    closeSheet() { if (currentShellState().floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' }); },
+    resetIdle() { dispatchShell({ type: 'activity' }); },
+    setMode(mode) {
+      if ((mode === 'ambient' || mode === 'night') && currentShellState().floatingView.kind !== 'none') app.closeSheet();
+      dispatchShell({ type: 'set-display', mode });
+      const state = currentShellState();
+      app.mode = state.displayMode;
+      if ((mode === 'ambient' || mode === 'night') && state.pageView !== 'home') app.go('home');
     },
-    rel: function (d: Date) {
-      var t = App.dayStart(App.now()), x = App.dayStart(d), diff = Math.round((x.getTime() - t.getTime()) / 864e5);
-      if (diff === 0) return 'Today';
-      if (diff === 1) return 'Tomorrow';
-      if (diff === -1) return 'Yesterday';
-      return DAYS[d.getDay()];
-    }
+    wakeNight() { dispatchShell({ type: 'wake-night' }); app.mode = currentShellState().displayMode; },
+    openFloatingView(view) { dispatchShell({ type: 'open-floating', view }); },
+    fmt: {
+      time(date, showPeriod = true) {
+        const hour = date.getHours(), minute = date.getMinutes();
+        const value = (hour % 12 || 12) + ':' + String(minute).padStart(2, '0');
+        return showPeriod ? value + ' ' + (hour >= 12 ? 'PM' : 'AM') : value;
+      },
+      hour(date) { const hour = date.getHours(), minute = date.getMinutes(); return (hour % 12 || 12) + (minute ? ':' + String(minute).padStart(2, '0') : '') + ' ' + (hour >= 12 ? 'PM' : 'AM'); },
+      ampm(date) { return date.getHours() >= 12 ? 'PM' : 'AM'; },
+      range(from, until) { return (app.fmt.ampm(from) === app.fmt.ampm(until) ? app.fmt.time(from, false) : app.fmt.time(from)) + ' – ' + app.fmt.time(until); },
+      day(date) { return days[date.getDay()]; },
+      dayShort(date) { return days[date.getDay()].slice(0, 3); },
+      month(date) { return months[date.getMonth()]; },
+      monthShort(date) { return shortMonths[date.getMonth()]; },
+      mins(value) { const minutes = Math.max(0, Math.round(value)); if (minutes < 60) return minutes + ' min'; const hours = Math.floor(minutes / 60), rest = minutes % 60; return hours + ' hr' + (rest ? ' ' + rest + ' min' : ''); },
+      rel(date) { const difference = Math.round((app.dayStart(date).getTime() - app.dayStart(app.now()).getTime()) / 864e5); return difference === 0 ? 'Today' : difference === 1 ? 'Tomorrow' : difference === -1 ? 'Yesterday' : days[date.getDay()]; },
+    },
   };
-  App.esc = function (s: string) { return String(s).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c] || c; }); };
+  runtimeSetters.set(app, now => { runtimeNow = () => new Date(now); });
 
-  // ------------------------------------------------------------ icons + people
-  App.icon = function (name: string, size?: number, cls?: string) {
-    size = size || 24;
-    return '<svg class="i ' + (cls || '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (window.ICONS[name] || '') + '</svg>';
-  };
-  App.person = function (id: string) {
-    if (id === 'family' || id === 'any') return D.family;
-    for (var i = 0; i < D.people.length; i++) if (D.people[i].id === id) return D.people[i];
-    return D.family;
-  };
-  App.pstyle = function (p: string | import('./globals').LegacyPerson) {
-    if (typeof p === 'string') p = App.person(p);
-    return '--c:' + p.color + ';--c-rgb:' + p.rgb + ';--c-ink:' + p.ink;
-  };
-  App.avatar = function (p: string | import('./globals').LegacyPerson, size?: number, cls?: string) {
-    if (typeof p === 'string') p = App.person(p);
-    size = size || 48;
-    return '<span class="avatar ' + (cls || '') + '" style="' + App.pstyle(p) + ';width:' + size + 'px;height:' + size + 'px;font-size:' + Math.round(size * 0.46) + 'px">' + (p.id === 'family' ? '★' : p.name[0]) + '</span>';
-  };
-  App.dots = function (ids: string[], size?: number) {
-    return '<span class="dots">' + ids.map(function (id) { return '<i style="' + App.pstyle(id) + (size ? ';width:' + size + 'px;height:' + size + 'px' : '') + '"></i>'; }).join('') + '</span>';
-  };
+  return app;
+}
 
-  // ------------------------------------------------------------ calendar helpers
-  App.events = function () { return App.calendarEvents ? App.calendarEvents() : []; };
-
-  // ------------------------------------------------------------ chores + weather helpers
-  App.currentRoutine = function () {
-    var h = App.now().getHours();
-    for (var i = 0; i < D.routines.length; i++) if (h >= D.routines[i].from && h < D.routines[i].to) return D.routines[i];
-    return D.routines[D.routines.length - 1] || { id: 'tasks', name: 'Tasks', range: 'Any time', from: 0, to: 24 };
-  };
-  App.weatherNow = function (now?: Date) {
-    now = now || App.now();
-    var W = D.weather, h = now.getHours();
-    var rainAt = -1;
-    for (var i = h; i < 24; i++) if (W.p[i] >= 50) { rainAt = i; break; }
-    var summary, advice;
-    if (rainAt === h) {
-      var stop = h; while (stop < 24 && W.p[stop] >= 50) stop++;
-      summary = 'Rain until ' + App.fmt.hour(new Date(2000, 0, 1, stop));
-      advice = 'Umbrella weather';
-    } else if (rainAt > -1) {
-      summary = 'Rain from ' + App.fmt.hour(new Date(2000, 0, 1, rainAt));
-      advice = 'Grab a rain jacket';
-    } else {
-      summary = W.t[h] < 12 ? 'Clear and cool' : 'Dry all day';
-      advice = W.t[h] < 12 ? 'Jacket weather' : 'Light layers';
-    }
-    var labels: Record<string, string> = { sun: 'Sunny', moon: 'Clear', partly: 'Partly cloudy', cloud: 'Overcast', rain: 'Rain' };
-    return { temp: W.t[h], cond: W.c[h], label: labels[W.c[h]], hi: W.hi, lo: W.lo, summary: summary, advice: advice, hour: h };
-  };
-  App.hourly = function (count: number) {
-    var W = D.weather, h = App.now().getHours(), out = [];
-    for (var i = 0; i < count; i++) {
-      var x = (h + i) % 24;
-      out.push({ h: x, t: W.t[x], c: W.c[x], p: W.p[x], label: i === 0 ? 'Now' : ((x % 12 || 12) + (x >= 12 ? 'p' : 'a')) });
-    }
-    return out;
-  };
-
-  // ------------------------------------------------------------ retained-view adapters
-  App.register = function (name: string, view: import('./globals').LegacyView) { App.views[name] = view; };
-  function minuteKey() { return Math.floor(App.now().getTime() / 60000); }
-  function build(name: string, opts: { rerender?: boolean } = {}) {
-    var view = App.views[name];
-    if (!view) return;
-    view.show($('#view-' + name + ' [data-page-content]'), opts || {});
-    view._built = true; view._dirty = false; view._min = minuteKey();
-  }
-  App.go = function (name: string, opts: { rerender?: boolean; preserveIdle?: boolean } = {}) {
-    if ((!App.views[name] && name !== 'tasks' && name !== 'shopping') || !['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(name)) name = 'home';
-    const page = name as PageView;
-    if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
-    if (App.current && App.current !== page) App.views[App.current]?.hide?.();
-    App.current = name;
-    dispatchShell({ type: 'select-page', page, resetIdle: !opts.preserveIdle });
-    var view = App.views[name];
-    if (view && (!view._built || view._dirty || opts.rerender || (view.minutely && view._min !== minuteKey()))) build(name, opts);
-    else if (view?.resume) view.resume($('#view-' + name + ' [data-page-content]'));
-    if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
-  };
-  App.rerender = function () {
-    if (App.current) App.views[App.current].show($('#view-' + App.current + ' [data-page-content]'), { rerender: true });
-  };
-
-  // ------------------------------------------------------------ toasts (single, with undo)
-  var toastTimer: ReturnType<typeof setTimeout> | null = null;
-  App.toast = function (message: string, opts: { icon?: string; ms?: number; tone?: string; undo?: () => void } = {}) {
-    if (toastTimer !== null) clearTimeout(toastTimer);
-    var ms = opts.ms || 5000;
-    dispatchShell({ type: 'toast', toast: message ? { message, tone: opts.tone || '', undo: opts.undo } : null });
-    toastTimer = setTimeout(kill, ms);
-    function kill() { dispatchShell({ type: 'toast', toast: null }); }
-  };
-
-  App.closeSheet = function () {
-    if (currentShellState().floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' });
-  };
-  App.openFloatingView = function (view: import('./core/shell-state').FloatingView) {
-    if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
-    dispatchShell({ type: 'open-floating', view });
-  };
-
-  // Stage-local coordinates for an element's center (stage may be scaled on desktop)
-  App.centerOf = function (el: HTMLElement) {
-    var stage = $('#stage').getBoundingClientRect(), r = el.getBoundingClientRect(), k = stage.height / 800;
-    return { x: (r.left + r.width / 2 - stage.left) / k, y: (r.top + r.height / 2 - stage.top) / k };
-  };
-
-  // ------------------------------------------------------------ modes: day / ambient / night
-  App.setMode = function (m: DisplayMode) {
-    if ((m === 'ambient' || m === 'night') && currentShellState().floatingView.kind !== 'none') App.closeSheet();
-    dispatchShell({ type: 'set-display', mode: m });
-    if ((m === 'ambient' || m === 'night') && App.current !== 'home') App.go('home');
-    App.mode = currentShellState().displayMode;
-    App.current = currentShellState().pageView;
-  };
-  App.wakeNight = function () {
-    dispatchShell({ type: 'wake-night' });
-    App.current = currentShellState().pageView;
-    App.mode = currentShellState().displayMode;
-  };
-
-  // ------------------------------------------------------------ idle
-  App.idle = { home: 60 };
-  function onIdleTick(now: Date) {
+export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
+  const root = document.querySelector('#app-root');
+  if (!root) throw new Error('Required dashboard element is missing: #app-root');
+  mountDashboardShell(app, root);
+  app.go(location.hash.slice(1) as PageView || 'home');
+  let lastMinute = -1;
+  let lastScheduled = scheduledMode(app.now());
+  function tick(now: Date) {
+    if (now.getMinutes() !== lastMinute) lastMinute = now.getMinutes();
+    updateShellClock(now);
     const before = currentShellState();
-    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: App.idle.home,
-      saverAfter: screensaverDelay() });
-    const after = currentShellState();
-    if (after.pageView !== before.pageView) App.go(after.pageView, { preserveIdle: true });
-    if (after.displayMode !== before.displayMode) App.setMode(after.displayMode);
-    if (before.floatingView.kind !== 'none' && after.floatingView.kind === 'none') App.closeSheet();
-    App.current = currentShellState().pageView;
-    App.mode = currentShellState().displayMode;
+    const scheduled = scheduledMode(now);
+    dispatchShell({ type: 'idle-tick', scheduledMode: scheduled, homeAfter: 60, saverAfter: screensaverDelay() });
+    if (currentShellState().pageView !== before.pageView) app.go(currentShellState().pageView, { preserveIdle: true });
+    if (currentShellState().displayMode !== before.displayMode) app.setMode(currentShellState().displayMode);
+    if (scheduled !== lastScheduled && (app.mode === 'ambient' || app.mode === 'night')) app.setMode(scheduled);
+    lastScheduled = scheduled;
+    app.mode = currentShellState().displayMode;
   }
-  App.resetIdle = function () { dispatchShell({ type: 'activity' }); };
-
-  // ------------------------------------------------------------ stage scaling
-  // Designed at 1280×800. Screens wider than 16:10 (e.g. 1920×1080 frames) widen the stage to their
-  // aspect instead of pillarboxing; narrower screens letterbox as before.
-  var STAGE_H = 800, STAGE_MIN_W = 1280;
-  function fit() {
-    var stage = $('#stage');
-    var w = Math.max(STAGE_MIN_W, Math.round(STAGE_H * window.innerWidth / window.innerHeight));
-    stage.style.setProperty('--stage-w', w + 'px');
-    var s = Math.min(window.innerWidth / w, window.innerHeight / STAGE_H);
-    stage.style.transform = Math.abs(s - 1) < 0.01 ? '' : 'scale(' + s + ')';
+  if (import.meta.env.MODE === 'web-test') {
+    window.addEventListener('homehq-test-clock', event => {
+      const now = (event as CustomEvent<Date>).detail;
+      runtimeSetters.get(app)?.(now);
+      tick(now);
+    });
+    window.addEventListener('homehq-test-toast', event => app.toast((event as CustomEvent<string>).detail));
   }
-
-  // ------------------------------------------------------------ clock tick
-  var lastMin = -1;
-  function tick(n: Date) {
-    if (n.getMinutes() !== lastMin) {
-      lastMin = n.getMinutes();
-      updateShellClock(n);
-      App.emit('minute', n);
-    }
-    updateShellClock(n);
-    onIdleTick(n);
-  }
-
-  // ------------------------------------------------------------ boot
-  App.start = function () {
-    if (started) return;
-    started = true;
-    const root = $('#app-root');
-    mountDashboardShell(App, root);
-    fit();
-    window.addEventListener('resize', fit);
-    document.addEventListener('pointerdown', App.resetIdle, true);
-    window.addEventListener('hashchange', function () { App.go(location.hash.slice(1)); });
-    App.go(location.hash.slice(1) || 'home');
-    tick(App.now());
-    stopIdleClock = startIdleClock(tick, App.now, runtimeScheduler);
+  const fit = () => {
+    const stage = document.querySelector<HTMLElement>('#stage');
+    if (!stage) return;
+    const height = 800, width = Math.max(1280, Math.round(height * window.innerWidth / window.innerHeight));
+    stage.style.setProperty('--stage-w', width + 'px');
+    const scale = Math.min(window.innerWidth / width, window.innerHeight / height);
+    stage.style.transform = Math.abs(scale - 1) < .01 ? '' : 'scale(' + scale + ')';
   };
-})();
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', () => app.go(location.hash.slice(1) as PageView));
+  document.addEventListener('pointerdown', app.resetIdle, true);
+  tick(app.now());
+  startIdleClock(tick, app.now, idleScheduler);
+}

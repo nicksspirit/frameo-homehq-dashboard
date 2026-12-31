@@ -1,14 +1,12 @@
-import { render } from 'preact';
-import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ClockWarning, NoticeboardWeather } from '../weather-ui';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
 import { tasksStore } from '../tasks-store';
 import { shoppingStore } from '../shopping-store';
+import { shellClock, shellState } from '../shell';
 import styles from './noticeboard.module.css';
 
-const clock = signal<Date | null>(null);
 
 const ordinals = ['th', 'st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th'];
 function ordinate(day: number) {
@@ -37,7 +35,7 @@ function EventTitle({ title, app, active }: { title: string; app: Dashboard; act
     }
 
     function reveal(distance: number) {
-      if (document.hidden || app.current !== 'home' || app.mode === 'ambient' || app.mode === 'night') {
+      if (document.hidden || shellState.value.pageView !== 'home' || app.mode === 'ambient' || app.mode === 'night') {
         timeout = window.setTimeout(() => reveal(distance), 10000);
         return;
       }
@@ -130,8 +128,8 @@ function ListPreviews({ app }: { app: Dashboard }) {
   </section>;
 }
 
-function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
-  const now = clock.value ?? app.now();
+export function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
+  const now = shellClock.value;
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
 
   return <>
@@ -146,26 +144,10 @@ function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
           </button>
         </header>
         <div class={styles.featureMain}><NextEvent app={app} event={next} today={now} active={active} /></div>
-        <ClockWarning onOpen={() => app.openWeatherDetails?.()} />
-        <NoticeboardWeather onOpen={() => app.openWeatherDetails?.()} />
+        <ClockWarning onOpen={() => app.openFloatingView({ kind: 'weather-details' })} />
+        <NoticeboardWeather onOpen={() => app.openFloatingView({ kind: 'weather-details' })} />
       </section>
       <ListPreviews app={app} />
     </div>
   </>;
-}
-
-export function installNoticeboard(app: Dashboard) {
-  function show(root: HTMLElement) {
-    if (app.current === 'home') {
-      clock.value = app.now();
-      render(<Noticeboard app={app} active />, root);
-    }
-  }
-
-  app.register('home', {
-    show,
-    resume: show,
-    hide() { render(<Noticeboard app={app} active={false} />, app.$('#view-home [data-page-content]')); },
-  });
-  app.on('minute', date => { if (app.current === 'home') clock.value = date; });
 }

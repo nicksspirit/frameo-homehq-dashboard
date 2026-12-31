@@ -328,14 +328,7 @@ export function WeatherDetails({ open, onClose }: { open: boolean; onClose: () =
   return open ? <WeatherDetailsPanel onClose={onClose} /> : null;
 }
 
-export function installWeatherDetailsBridge(app: Dashboard) {
-  app.openWeatherDetailsDialog = () => {
-    app.openFloatingView?.({ kind: 'weather-details' });
-    return () => app.closeSheet();
-  };
-}
-
-export function WeatherDetailsDialog({ onClose }: { app: Dashboard; onClose: () => void }) {
+export function WeatherDetailsDialog({ onClose }: { onClose: () => void }) {
   return <WeatherDetailsPanel onClose={onClose} />;
 }
 
@@ -363,7 +356,7 @@ export function WeatherSettingsSection({ app }: { app: Dashboard }) {
     <div class={styles.weatherSettingsRow}><div><strong>Last successful update</strong><p>{formatTimestamp(state.lastSuccess)}</p></div>
       <button type="button" class={styles.weatherAction} disabled={working || state.status.kind === 'loading'} onClick={() => void retry()}>{working || state.status.kind === 'loading' ? 'Checking…' : 'Try again'}</button></div>
     <div class={styles.weatherSettingsRow}><div><strong>Location and provider details</strong><p>Correct the location or read the update explanation.</p></div>
-      <button type="button" class={styles.weatherAction} onClick={() => app.openWeatherDetails?.()}>Update location</button></div>
+      <button type="button" class={styles.weatherAction} onClick={() => app.openFloatingView({ kind: 'weather-details' })}>Update location</button></div>
     {error && <p class={styles.weatherError} role="alert">{error}</p>}
   </section>;
 }

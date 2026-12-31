@@ -34,10 +34,32 @@ export interface CalendarStatus {
   lastChecked?: number;
 }
 
-export interface DashboardView {
-  show(root: HTMLElement): void;
-  resume?(root: HTMLElement): void;
-  hide?(): void;
-}
+import type { DisplayMode, FloatingView, PageView } from './core/shell-state';
 
-export type Dashboard = import('./globals').LegacyDashboard;
+export interface Dashboard {
+  mode: DisplayMode;
+  now(): Date;
+  dayStart(date: Date): Date;
+  addDays(date: Date, days: number): Date;
+  sameDay(left: Date, right: Date): boolean;
+  isNight(): boolean;
+  go(page: PageView, options?: { preserveIdle?: boolean }): void;
+  toast(message: string, options?: { icon?: string; ms?: number; tone?: string; undo?: () => void }): void;
+  closeSheet(): void;
+  resetIdle(): void;
+  setMode(mode: DisplayMode): void;
+  wakeNight(): void;
+  openFloatingView(view: FloatingView): void;
+  fmt: {
+    time(date: Date, showPeriod?: boolean): string;
+    hour(date: Date): string;
+    ampm(date: Date): string;
+    range(from: Date, until: Date): string;
+    day(date: Date): string;
+    dayShort(date: Date): string;
+    month(date: Date): string;
+    monthShort(date: Date): string;
+    mins(minutes: number): string;
+    rel(date: Date): string;
+  };
+}
