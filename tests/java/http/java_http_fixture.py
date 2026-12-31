@@ -1,0 +1,73 @@
+import os
+import pathlib
+import subprocess
+import tempfile
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+ANDROID_HOME = pathlib.Path(os.environ.get("ANDROID_HOME", "/opt/homebrew/share/android-commandlinetools"))
+JSON_JAR = ROOT / "src/android/.deps/json-20240303.jar"
+ANDROID_JAR = ANDROID_HOME / "platforms/android-34/android.jar"
+
+
+class JavaHttpFixture:
+    def __enter__(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="homehq-http-contract-")
+        output = pathlib.Path(self.directory.name)
+        classpath = os.pathsep.join((str(JSON_JAR), str(ANDROID_JAR)))
+        subprocess.run(
+            ["javac", "-source", "8", "-target", "8", "-classpath", classpath,
+             "-d", str(output), str(ROOT / "src/android/src/com/amoah/homehq/DashboardServer.java"),
+             str(pathlib.Path(__file__).with_name("DashboardServerFixture.java"))],
+            check=True,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.log_file = open(pathlib.Path(self.directory.name) / "server.log", "w")
+        self.process = subprocess.Popen(
+            ["java", "-classpath", os.pathsep.join((str(output), classpath)),
+             "com.amoah.homehq.DashboardServerFixture"],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=self.log_file,
+            text=True,
+        )
+        line = self.process.stdout.readline().strip()
+        if not line.startswith("READY "):
+            log = (pathlib.Path(self.directory.name) / "server.log").read_text()
+            raise RuntimeError(f"HTTP fixture did not start: {line} {log}")
+        _, port, self.session, self.image_key = line.split()
+        self.port = int(port)
+        return self
+
+    def __exit__(self, *_):
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=3)
+        self.log_file.close()
+        self.directory.cleanup()
+
+    def request(self, method, path, headers=None):
+        import http.client
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        request_headers = {"Host": "127.0.0.1:8765"}
+        request_headers.update(headers or {})
+        connection.request(method, path, headers=request_headers)
+        try:
+            response = connection.getresponse()
+            return response.status, {key.lower(): value for key, value in response.getheaders()}, response.read()
+        except Exception as failure:
+            log = (pathlib.Path(self.directory.name) / "server.log").read_text()
+            raise AssertionError(f"HTTP server closed the connection: {log}") from failure
+        finally:
+            connection.close()
+
+    def api_headers(self, **overrides):
+        headers = {"X-Home-HQ-Session": self.session}
+        headers.update(overrides)
+        return headers
