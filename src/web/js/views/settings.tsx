@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { displaySchedule, saveSchedule } from '../display-settings';
 import { setTemperatureUnit, weatherState } from '../weather-client';
 import { WeatherSettingsSection } from '../weather-ui';
@@ -95,7 +95,7 @@ function ClockStatusSection({ app, checkTime }: { app: Dashboard; checkTime: () 
   </section>;
 }
 
-function BrightnessField() {
+function BrightnessField({ active }: { active: boolean }) {
   const [brightness, setBrightness] = useState(0);
   const [ready, setReady] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -103,10 +103,20 @@ function BrightnessField() {
   const applied = useRef(0);
   const pending = useRef(Promise.resolve());
   const saveTimer = useRef<number | null>(null);
+  const deferredLevel = useRef<number | null>(null);
 
   useEffect(() => () => {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!active) {
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      return;
+    }
+    if (deferredLevel.current !== null) scheduleSave(deferredLevel.current);
+  }, [active]);
 
   useEffect(() => {
     let active = true;
@@ -139,6 +149,7 @@ function BrightnessField() {
   function apply(level: number) {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     saveTimer.current = null;
+    deferredLevel.current = null;
     setBrightness(level);
     setApplying(true);
     setError('');
@@ -161,8 +172,16 @@ function BrightnessField() {
     setBrightness(level);
     setApplying(true);
     setError('');
+    deferredLevel.current = level;
+    if (active) scheduleSave(level);
+  }
+
+  function scheduleSave(level: number) {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => apply(level), 120);
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null;
+      apply(level);
+    }, 120);
   }
 
   return <section class="setting-field brightness-field" aria-busy={applying}>
@@ -183,7 +202,7 @@ function BrightnessField() {
   </section>;
 }
 
-function QuickSettings({ app }: { app: Dashboard }) {
+function QuickSettings({ app, active }: { app: Dashboard; active: boolean }) {
   const [draft, setDraft] = useState(displaySchedule.peek());
   const [status, setStatus] = useState('');
   const [failed, setFailed] = useState(false);
@@ -205,7 +224,7 @@ function QuickSettings({ app }: { app: Dashboard }) {
         <div><h2>Display</h2><p>Choose brightness and when the display changes.</p></div>
       </div>
       <div class="display-fields">
-        <BrightnessField />
+        <BrightnessField active={active} />
         <section class="setting-field">
           <label for="screensaver-delay">Screensaver delay</label>
           <p>Wait time before the photo display starts.</p>
@@ -253,7 +272,7 @@ function QuickSettings({ app }: { app: Dashboard }) {
   </div>;
 }
 
-function SettingsView({ app }: { app: Dashboard }) {
+function SettingsView({ app, active }: { app: Dashboard; active: boolean }) {
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
 
@@ -271,7 +290,7 @@ function SettingsView({ app }: { app: Dashboard }) {
       <button type="button" class="p-button" onClick={() => app.go('home')}>Back to Today</button>
     </header>
     <div class="settings-layout">
-      <QuickSettings app={app} />
+      <QuickSettings app={app} active={active} />
       <aside class="settings-aside">
         <ClockStatusSection app={app} checkTime={() => run('time')} />
         <section class="device-panel">
@@ -292,12 +311,12 @@ function SettingsView({ app }: { app: Dashboard }) {
 
 export function installSettingsView(app: Dashboard) {
   const show = (root: HTMLElement) => {
-    if (app.current === 'settings') render(<SettingsView app={app} />, root);
+    if (app.current === 'settings') render(<SettingsView app={app} active />, root);
   };
   app.register('settings', {
     show, resume: show,
     hide() {
-      return;
+      render(<SettingsView app={app} active={false} />, app.$('#view-settings [data-page-content]'));
     },
   });
 }

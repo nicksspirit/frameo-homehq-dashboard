@@ -752,6 +752,28 @@ test('shopping completion pauses while hidden and resumes with its pending state
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
+test('brightness debounce pauses while Settings is hidden and saves once on resume', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Settings', 'nav');
+    await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
+    await browser.evaluate(`(() => {
+      const slider = document.querySelector('#homehq-brightness');
+      slider.value = '72';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      App.go('calendar');
+      window.homeHQHiddenUntil = Date.now() + 250;
+    })()`);
+    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
+    assert.equal(fixture.calls.filter(call => call.path === '/api/settings/action').length, 0);
+    assert.equal(await browser.evaluate("document.querySelector('#homehq-brightness').value"), '72');
+
+    await browser.evaluate("App.go('settings')");
+    await waitForFixtureCondition(() => fixture.calls.some(call => call.path === '/api/settings/action' && call.search.includes('level=72')));
+    assert.equal(fixture.calls.filter(call => call.path === '/api/settings/action').length, 1);
+  });
+});
+
 test('Photos keep the same deck history when the page is hidden and resumed', async () => {
   const fixture = await startFixture();
   fixture.setPhotos(['one', 'two', 'three'].map((id, index) => ({
