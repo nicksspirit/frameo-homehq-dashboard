@@ -3,6 +3,7 @@ package com.amoah.homehq;
 import com.amoah.homehq.calendar.CalendarRepository;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
+import com.amoah.homehq.settings.SettingsPolicy;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -920,36 +921,39 @@ public class MainActivity extends Activity {
 
   private String runSettingsAction(String action, String level) {
     if (action == null || !resumed || isFinishing()) return "HomeHQ is unavailable.";
+    com.amoah.homehq.core.Result<SettingsPolicy.Plan, SettingsPolicy.Error> planned =
+        SettingsPolicy.plan(action, level);
+    if (!planned.isOk()) {
+      if (planned.error == SettingsPolicy.Error.INVALID_BRIGHTNESS) return "Invalid brightness.";
+      if (planned.error == SettingsPolicy.Error.UNKNOWN_ACTION) return "Unknown settings action.";
+      return "HomeHQ is unavailable.";
+    }
+    SettingsPolicy.Plan plan = planned.value;
     try {
-      switch (action) {
-        case "calendar":
+      switch (plan.action) {
+        case CALENDAR:
           openCalendarSource();
           return null;
-        case "brightness":
-          if (level == null || !level.matches("[0-9]{1,3}")) return "Invalid brightness.";
-          int value = Integer.parseInt(level);
-          if (value > 100) return "Invalid brightness.";
-          getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("brightness", value).apply();
-          applyBrightness(value);
+        case BRIGHTNESS:
+          getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("brightness", plan.brightness).apply();
+          applyBrightness(plan.brightness);
           return null;
-        case "reload":
+        case RELOAD:
           web.reload();
           return null;
-        case "time":
+        case TIME:
           startActivity(new Intent(Settings.ACTION_DATE_SETTINGS));
           return null;
-        case "wifi":
-        case "android":
-        case "launcher":
+        case WIFI:
+        case ANDROID:
+        case LAUNCHER:
           break;
-        default:
-          return "Unknown settings action.";
       }
       if (!NavigationService.isConnected() && !showReturnButton()) {
         return "HomeHQ needs permission to display over other apps so you can return from Android settings.";
       }
-      if ("launcher".equals(action)) openLauncher();
-      else if ("wifi".equals(action)) {
+      if (plan.action == SettingsPolicy.Action.LAUNCHER) openLauncher();
+      else if (plan.action == SettingsPolicy.Action.WIFI) {
         try {
           startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
         } catch (android.content.ActivityNotFoundException missing) {
