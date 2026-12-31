@@ -2,10 +2,23 @@
 
 Status: Accepted
 
+## Context
+
+HomeHQ runs on an Android photo frame. The dashboard must show owner-provided photos after installation and restart. The design must prevent duplicate provisioned photos, preserve photo metadata, and avoid storing large image files in SQLite.
+
+## Decision
+
 - Store photo metadata in the native Android SQLite database `homehq.db`.
-- Use a SHA-256 checksum as the ID for provisioned photos. A repeated installation does not add duplicate records or reset favourites.
-- Keep originals, display images, and thumbnails in app-private files. Keep image bytes out of SQLite.
-- Provision the initial library from the project photo directory through the APK build. No automatic cloud transfer or Frameo library access.
-- Display images through the loopback server with a separate, temporary image access token.
-- Phone upload, shared Pictures storage, and Gallery deletion are separate work. This decision does not change the shared-storage requirement for that feature.
-- Later features that use the database must add a schema migration.
+- Use a SHA-256 checksum as the stable ID for each provisioned photo. A repeated installation must not add duplicate records or reset favourites.
+- Store original images, display images, and thumbnails as files in app-private storage. Store image bytes outside SQLite.
+- Provision the initial photo library from the project photo directory during the APK build. Do not use automatic cloud transfer or direct access to the Frameo photo library.
+- Serve display and thumbnail images through the loopback server. Use a separate, temporary image access token. Do not use the dashboard session token as the image token.
+- Treat phone upload, shared Pictures storage, and Gallery deletion as separate features. This decision does not change the shared-storage requirement for those features.
+- Apply every later database schema change through a schema migration.
+
+## Consequences
+
+- A backup of `homehq.db` does not contain the photo files.
+- Photo provisioning must remain idempotent and must preserve the existing favourite state.
+- Photo display does not expose the private photo directory or the dashboard session token.
+- Image storage and metadata changes require coordinated tests for both the database and the file system.
