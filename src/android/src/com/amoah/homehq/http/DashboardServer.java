@@ -194,12 +194,12 @@ public final class DashboardServer implements AutoCloseable {
     Map<String, String> query = parsedQuery.value;
     try {
       DashboardApiDispatcher.Response response = dispatcher.dispatch(method, uri.getRawPath(), query);
-      if (!"200 OK".equals(response.status)) {
-        status(output, response.status);
+      if (!"200 OK".equals(response.status())) {
+        status(output, response.status());
         return;
       }
-      send(output, response.status, "application/json; charset=utf-8",
-          response.body.getBytes(StandardCharsets.UTF_8));
+      send(output, response.status(), "application/json; charset=utf-8",
+          response.body().getBytes(StandardCharsets.UTF_8));
     } catch (org.json.JSONException | IOException failure) {
       status(output, "400 Bad Request");
       return;

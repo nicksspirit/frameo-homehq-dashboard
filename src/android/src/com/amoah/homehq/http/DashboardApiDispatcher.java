@@ -7,15 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 
 final class DashboardApiDispatcher {
-  static final class Response {
-    final String status;
-    final String body;
-
-    Response(String status, String body) {
-      this.status = status;
-      this.body = body;
-    }
-  }
+  record Response(String status, String body) {}
 
   private final DashboardServer.CalendarActions calendar;
   private final DashboardServer.PhotoActions photos;
