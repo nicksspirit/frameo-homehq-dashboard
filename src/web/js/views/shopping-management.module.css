@@ -1,4 +1,4 @@
-.panel { width: min(760px, calc(100vw - 48px)); max-height: min(82vh, 720px); overflow-y: auto; padding: 30px 34px; }
+.panel { box-sizing: border-box; width: min(720px, calc(100vw - 96px)); max-width: 100%; max-height: min(82vh, 720px); overflow-x: hidden; overflow-y: auto; padding: 30px 34px; }
 .panel h2 { margin: 4px 0 22px; font-size: 42px; line-height: 1; }
 .form, .usualForm { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
 .form > label, .usualForm > label { color: var(--mute); font-size: 14px; font-weight: 700; }

@@ -48,7 +48,7 @@ def main() -> int:
             environment["CHROME_PATH"] = binary
             environment["HOMEHQ_DASHBOARD_DIST"] = str(site)
             return subprocess.run(
-                ["node", "--experimental-strip-types", "--test", "tests/layout.test.mjs"],
+                ["node", "--experimental-strip-types", "--test", "--test-concurrency=1", "tests/layout.test.mjs"],
                 cwd=WEB,
                 env=environment,
                 check=False,

@@ -14,7 +14,7 @@
 .clearConfirmation button { min-height: 44px; }
 .clearConfirmation .confirmClearButton { border-color: var(--alert); background: var(--alert); color: white; }
 .storeFilters { flex: none; display: flex; align-items: center; gap: 8px; min-height: 50px; overflow-x: auto; padding: 2px 2px 5px; }
-.store, .storeActive { display: inline-flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 15px; border: 1px solid transparent; border-radius: 999px; background: var(--paper-2); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.store, .storeActive { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 15px; border: 1px solid transparent; border-radius: 999px; background: var(--paper-2); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .store:hover { border-color: var(--shop-forest); }
 .store span, .storeActive span { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .75; }
 .storeActive { background: var(--shop-forest); color: white; }
@@ -50,8 +50,8 @@
 .addPanel > input { min-height: 54px; width: 100%; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 18px; }
 .fieldRow { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .fieldRow label { display: flex; flex-direction: column; gap: 4px; color: var(--mute); font-size: 12px; font-weight: 700; }
-.fieldRow select { width: 100%; min-height: 42px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
-.addButton { min-height: 46px; border-radius: 999px; background: var(--shop-forest); color: white; font-size: 15px; font-weight: 700; }
+.fieldRow select { width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
+.addButton { min-height: 48px; border-radius: 999px; background: var(--shop-forest); color: white; font-size: 15px; font-weight: 700; }
 .addButton:disabled { opacity: .45; }
 .recyclable { display: flex; flex-direction: column; gap: 3px; max-height: 184px; overflow-y: auto; }
 .recyclable p { margin: 2px 3px; }

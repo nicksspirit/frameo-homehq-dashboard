@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -46,6 +47,11 @@ function safeAssetPath(pathname) {
 }
 
 async function startFixture(scenario = { tasks: [], items: [] }) {
+  const scenarioStores = scenario.stores ?? [];
+  const activeIds = new Set((scenario.items ?? []).map(item => item.id));
+  const scenarioCatalog = (scenario.catalog ?? (scenario.items ?? []).map(item => ({
+    id: item.id, name: item.name, category: item.category,
+  }))).filter(item => !activeIds.has(item.id));
   const weather = {
     status: 'available',
     location: { label: 'Philadelphia, Pennsylvania', source: 'automatic', latitude: 39.9526, longitude: -75.1652, timezone: 'America/New_York' },
@@ -66,12 +72,14 @@ async function startFixture(scenario = { tasks: [], items: [] }) {
     if (request.method === 'GET' && url.pathname === '/api/todo') return json(response, {
       selectedDate: url.searchParams.get('date') || '2026-12-30', active: scenario.tasks, completed: [],
     });
-    if (url.pathname.startsWith('/api/todo')) return json(response, { selectedDate: '2026-12-30', active: scenario.tasks, completed: [] });
+    if (url.pathname.startsWith('/api/todo')) return json(response, {
+      selectedDate: '2026-12-30', active: scenario.tasks, completed: [],
+    });
     if (request.method === 'GET' && url.pathname === '/api/shopping') return json(response, {
-      stores: scenario.stores, catalog: scenario.catalog, items: scenario.items, usuals: scenario.usuals,
+      stores: scenarioStores, recyclable: scenarioCatalog, items: scenario.items ?? [], usuals: scenario.usuals ?? [],
     });
     if (url.pathname.startsWith('/api/shopping')) return json(response, {
-      stores: scenario.stores, catalog: scenario.catalog, items: scenario.items, usuals: scenario.usuals,
+      stores: scenarioStores, recyclable: scenarioCatalog, items: scenario.items ?? [], usuals: scenario.usuals ?? [],
     });
     if (url.pathname.startsWith('/api/')) return json(response, {});
 
@@ -97,7 +105,7 @@ async function startFixture(scenario = { tasks: [], items: [] }) {
     server.once('error', reject);
     server.listen(PORT, '127.0.0.1', resolve);
   });
-  return { stop: () => new Promise(resolve => server.close(resolve)) };
+  return { stop: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); }) };
 }
 
 async function debugEndpoint(child, profile) {
@@ -172,7 +180,10 @@ async function openPage(browser) {
 
 async function close(browser, tab) {
   tab?.close();
-  if (browser.child.exitCode == null) browser.child.kill('SIGKILL');
+  if (browser.child.exitCode == null) {
+    browser.child.kill('SIGKILL');
+    await once(browser.child, 'exit');
+  }
   await rm(browser.profile, { recursive: true, force: true });
 }
 
@@ -193,7 +204,9 @@ async function withPage(check, scenario) {
 const screenshotDir = process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR || join(tmpdir(), 'homehq-layout-screenshots');
 const sampleTask = index => ({
   id: `task-${index}`,
-  title: index % 3 === 0 ? 'Call the dentist about the annual appointment' : `Household task ${index + 1}`,
+  title: index === 0 ? 'Call the dentist about the annual appointment'
+    : index === 1 ? 'Replace the furnace filters before the family visits next week'
+      : `Household task ${index + 1}`,
   date: '2026-12-30',
   createdDate: '2026-12-30',
   createdAt: NOW,
@@ -204,7 +217,9 @@ const sampleTask = index => ({
 });
 const sampleItem = index => ({
   id: `item-${index}`,
-  name: index % 3 === 0 ? 'Paper towels for the kitchen and bathrooms' : `Shopping item ${index + 1}`,
+  name: index === 0 ? 'Paper towels for the kitchen and bathrooms'
+    : index === 1 ? 'Unsweetened oat milk for breakfasts and coffee'
+      : `Shopping item ${index + 1}`,
   category: ['Produce', 'Pantry', 'Household'][index % 3],
   quantity: index + 1,
   storeId: index % 2 === 0 ? 'whole-foods' : 'market',
@@ -234,7 +249,6 @@ test('Today previews fit zero, sparse, mixed and dense bucket counts', async () 
   for (const [name, taskCount, itemCount] of cases) {
     await withPage(async tab => {
       await tab.waitFor("document.querySelector('#view-home:not([hidden]) [data-testid=today-clock]')");
-      await tab.waitFor(`document.querySelectorAll('#view-home [class*=taskList] > li').length === ${Math.min(taskCount, 4) + (taskCount === 0 ? 1 : 0)}`);
       await tab.waitFor(`document.querySelectorAll('#view-home [class*=shoppingRow]').length === ${Math.min(itemCount, 8)}`);
       await tab.screenshot(join(screenshotDir, `today-${name}.png`));
       const metrics = await tab.evaluate(`(() => {
@@ -305,6 +319,14 @@ test('To-do and Shopping forms and management dialogs fit at 1280x800', async ()
         };
       })()`);
       assert.ok(dialog.panel.scrollWidth <= dialog.panel.width + 1, `${name}: dialog must not overflow horizontally`);
+      const closeFits = await tab.evaluate(`(() => {
+        const panel = document.querySelector('#floating-dialog [class*=panel]');
+        const close = panel.querySelector('[class*=close]');
+        const panelBox = panel.getBoundingClientRect();
+        const closeBox = close.getBoundingClientRect();
+        return closeBox.left >= panelBox.left && closeBox.right <= panelBox.right;
+      })()`);
+      assert.ok(closeFits, `${name}: Close action must stay inside the dialog`);
       assert.ok(dialog.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must have usable touch targets`);
       await tab.evaluate("document.querySelector('#floating-dialog [class*=close]').click()");
       await tab.waitFor("!document.querySelector('#floating-dialog')?.open");

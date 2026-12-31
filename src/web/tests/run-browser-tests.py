@@ -48,7 +48,7 @@ def main() -> int:
             environment["CHROME_PATH"] = binary
             environment["HOMEHQ_DASHBOARD_DIST"] = str(site)
             test_command = [
-                "node", "--experimental-strip-types", "--test",
+                "node", "--experimental-strip-types", "--test", "--test-concurrency=1",
             ]
             pattern = environment.get("HOMEHQ_BROWSER_TEST_PATTERN")
             if pattern:
