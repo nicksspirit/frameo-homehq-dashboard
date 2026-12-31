@@ -1,4 +1,4 @@
-package com.amoah.homehq;
+package com.amoah.homehq.weather;
 
 import com.amoah.homehq.db.HomeHQDatabase;
 
@@ -24,17 +24,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Objects;
 
-final class WeatherRepository implements AutoCloseable {
-  interface ActionCallback {
+public final class WeatherRepository implements AutoCloseable {
+  public interface ActionCallback {
     void complete(String error);
   }
 
-  interface SearchCallback {
+  public interface SearchCallback {
     void complete(JSONArray places, String error);
   }
 
-  interface PermissionCallback {
+  public interface PermissionCallback {
     void complete(boolean granted);
   }
 
@@ -51,6 +52,7 @@ final class WeatherRepository implements AutoCloseable {
   private final LocationRepository locations;
   private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
   private final Map<String, LocationRepository.Place> searchedPlaces = new ConcurrentHashMap<>();
+  private final AtomicBoolean started = new AtomicBoolean(false);
   private volatile State published = new State();
   private volatile JSONObject snapshot;
   private volatile String error;
@@ -64,14 +66,20 @@ final class WeatherRepository implements AutoCloseable {
   private int generation;
   private boolean closed;
 
-  WeatherRepository(Context context) {
-    this.context = context.getApplicationContext();
+  public WeatherRepository(Context context) {
+    this.context = Objects.requireNonNull(context, "context").getApplicationContext();
     this.database = new HomeHQDatabase(this.context);
     this.locations = new LocationRepository(this.context);
+  }
+
+  public synchronized void start() {
+    if (closed) throw new IllegalStateException("Weather repository is closed");
+    if (!started.compareAndSet(false, true)) throw new IllegalStateException("Weather repository already started");
+    locations.start();
     worker.execute(this::restore);
   }
 
-  synchronized void active(boolean value) {
+  public synchronized void active(boolean value) {
     boolean resumed = value && !active;
     active = value;
     if (!value) {
@@ -85,7 +93,7 @@ final class WeatherRepository implements AutoCloseable {
     schedule();
   }
 
-  synchronized JSONObject state() throws JSONException {
+  public synchronized JSONObject state() throws JSONException {
     State state = published;
     boolean checking = requesting || loading;
     JSONObject result = new JSONObject()
@@ -115,7 +123,7 @@ final class WeatherRepository implements AutoCloseable {
     return result;
   }
 
-  synchronized void refresh(boolean manual) {
+  public synchronized void refresh(boolean manual) {
     if (closed || !active || loading) return;
     long now = System.currentTimeMillis();
     if (!manual && now < nextRefreshAt) return;
@@ -128,7 +136,7 @@ final class WeatherRepository implements AutoCloseable {
     worker.execute(() -> updateWeather(operation, now));
   }
 
-  synchronized void updateLocation(ActionCallback callback) {
+  public synchronized void updateLocation(ActionCallback callback) {
     if (closed || loading) {
       callback.complete("Weather is busy. Try again in a moment.");
       return;
@@ -187,7 +195,7 @@ final class WeatherRepository implements AutoCloseable {
     }));
   }
 
-  synchronized void updateLocation(String query, SearchCallback callback) {
+  public synchronized void updateLocation(String query, SearchCallback callback) {
     if (closed || loading) {
       callback.complete(new JSONArray(), "Weather is busy. Try again in a moment.");
       return;
@@ -216,7 +224,7 @@ final class WeatherRepository implements AutoCloseable {
     }));
   }
 
-  synchronized void selectPlace(String id, ActionCallback callback) {
+  public synchronized void selectPlace(String id, ActionCallback callback) {
     if (closed || loading) {
       callback.complete("Weather is busy. Try again in a moment.");
       return;
@@ -246,7 +254,7 @@ final class WeatherRepository implements AutoCloseable {
     });
   }
 
-  synchronized void setTemperatureUnit(String unit, ActionCallback callback) {
+  public synchronized void setTemperatureUnit(String unit, ActionCallback callback) {
     String value = HomeHQDatabase.CELSIUS.equals(unit) ? HomeHQDatabase.CELSIUS
         : HomeHQDatabase.FAHRENHEIT.equals(unit) ? HomeHQDatabase.FAHRENHEIT : null;
     if (value == null) {
@@ -273,7 +281,7 @@ final class WeatherRepository implements AutoCloseable {
     });
   }
 
-  synchronized void onPermissionResult(String permission, boolean granted, PermissionCallback callback) {
+  public synchronized void onPermissionResult(String permission, boolean granted, PermissionCallback callback) {
     if (!LocationRepository.PERMISSION.equals(permission)) {
       callback.complete(false);
       return;
@@ -514,6 +522,7 @@ final class WeatherRepository implements AutoCloseable {
     ++generation;
     if (scheduled != null) scheduled.cancel(false);
     worker.shutdownNow();
+    locations.close();
     database.close();
   }
 

@@ -1,4 +1,6 @@
-package com.amoah.homehq;
+package com.amoah.homehq.weather;
+
+import com.amoah.homehq.core.Strings;
 
 import android.content.Context;
 import android.os.Handler;
@@ -17,11 +19,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.Objects;
 
-final class LocationRepository {
+final class LocationRepository implements AutoCloseable {
   static final String PERMISSION = "location_unavailable";
   static final String NOT_FOUND = "location_not_found";
   static final String INTERNET = "no_internet";
@@ -57,14 +61,22 @@ final class LocationRepository {
 
   private final Context context;
   private final Handler main = new Handler(Looper.getMainLooper());
-  private final ExecutorService geocoder = Executors.newCachedThreadPool(runnable -> {
-    Thread thread = new Thread(runnable, "homehq-geocoder");
-    thread.setDaemon(true);
-    return thread;
-  });
+  private final ThreadPoolExecutor geocoder = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
+      new ArrayBlockingQueue<>(8), runnable -> {
+        Thread thread = new Thread(runnable, "homehq-geocoder");
+        thread.setDaemon(true);
+        return thread;
+      });
+  private final AtomicBoolean started = new AtomicBoolean(false);
+  private final AtomicBoolean closed = new AtomicBoolean(false);
 
   LocationRepository(Context context) {
-    this.context = context.getApplicationContext();
+    this.context = Objects.requireNonNull(context, "context").getApplicationContext();
+  }
+
+  void start() {
+    if (closed.get()) throw new IllegalStateException("Location repository is closed");
+    if (!started.compareAndSet(false, true)) throw new IllegalStateException("Location repository already started");
   }
 
   static boolean permitted(Context context) {
@@ -87,7 +99,7 @@ final class LocationRepository {
         add(parts, result.optString("city", ""));
         add(parts, result.optString("region", ""));
         add(parts, result.optString("country", ""));
-        String label = parts.isEmpty() ? "Approximate internet location" : String.join(", ", parts);
+        String label = parts.isEmpty() ? "Approximate internet location" : Strings.join(", ", parts);
         callback.complete(new Place(id(latitude, longitude), label, latitude, longitude, zone), null, null);
       } catch (IOException | org.json.JSONException | RuntimeException failure) {
         callback.complete(null, INTERNET, "Internet location is unavailable. Check Wi-Fi or search for a place.");
@@ -182,7 +194,7 @@ final class LocationRepository {
     add(parts, place.optString("name", ""));
     add(parts, place.optString("admin1", ""));
     add(parts, place.optString("country", ""));
-    return parts.isEmpty() ? "Approximate location" : String.join(", ", parts);
+    return parts.isEmpty() ? "Approximate location" : Strings.join(", ", parts);
   }
 
   private static String id(double latitude, double longitude) {
@@ -191,5 +203,11 @@ final class LocationRepository {
 
   private static void add(List<String> parts, String value) {
     if (value != null && !value.trim().isEmpty() && !parts.contains(value.trim())) parts.add(value.trim());
+  }
+
+  @Override public void close() {
+    if (!closed.compareAndSet(false, true)) return;
+    geocoder.shutdownNow();
+    main.removeCallbacksAndMessages(null);
   }
 }

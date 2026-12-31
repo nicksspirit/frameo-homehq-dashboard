@@ -2,6 +2,7 @@ package com.amoah.homehq;
 
 import com.amoah.homehq.calendar.CalendarRepository;
 import com.amoah.homehq.photos.PhotoRepository;
+import com.amoah.homehq.weather.WeatherRepository;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -209,6 +210,7 @@ public class MainActivity extends Activity {
     photos = new PhotoRepository(this);
     photos.start();
     weather = new WeatherRepository(this);
+    weather.start();
     refreshClockStatus(true);
     startDashboardServer();
     web = new WebView(this);

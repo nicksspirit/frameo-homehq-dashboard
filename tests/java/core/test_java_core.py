@@ -14,6 +14,7 @@ class JavaCoreTests(unittest.TestCase):
             sources = [
                 ROOT / "src/android/src/com/amoah/homehq/core/Result.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java",
+                ROOT / "src/android/src/com/amoah/homehq/core/Strings.java",
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
             ]
 

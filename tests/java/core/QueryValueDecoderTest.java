@@ -6,6 +6,7 @@ public final class QueryValueDecoderTest {
     decodesEncodedReservedCharacters();
     preservesLiteralAndEncodedPlus();
     rejectsMalformedPercentEncoding();
+    joinsValuesOnApi23();
   }
 
   private static void decodesEncodedSpaceAndUnicodeOnce() {
@@ -40,6 +41,10 @@ public final class QueryValueDecoderTest {
     if (result.isOk() || result.error != QueryValueDecoder.Error.INVALID_PERCENT_ENCODING) {
       throw new AssertionError("Expected malformed percent input to fail");
     }
+  }
+
+  private static void joinsValuesOnApi23() {
+    equal("A, B", Strings.join(", ", java.util.Arrays.asList("A", "B")));
   }
 
   private static void equal(String expected, String actual) {
