@@ -102,6 +102,11 @@ function BrightnessField() {
   const [error, setError] = useState('');
   const applied = useRef(0);
   const pending = useRef(Promise.resolve());
+  const saveTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -132,6 +137,8 @@ function BrightnessField() {
   }, []);
 
   function apply(level: number) {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = null;
     setBrightness(level);
     setApplying(true);
     setError('');
@@ -150,6 +157,14 @@ function BrightnessField() {
     pending.current = update;
   }
 
+  function updateFromInput(level: number) {
+    setBrightness(level);
+    setApplying(true);
+    setError('');
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => apply(level), 120);
+  }
+
   return <section class="setting-field brightness-field" aria-busy={applying}>
     <label for="homehq-brightness">HomeHQ brightness</label>
     <p>Brightness changes and saves automatically.</p>
@@ -157,7 +172,7 @@ function BrightnessField() {
       <div class="brightness-slider">
         <input id="homehq-brightness" type="range" min="5" max="100" value={brightness || 65}
           disabled={!ready}
-          onInput={event => setBrightness(Number(event.currentTarget.value))}
+          onInput={event => updateFromInput(Number(event.currentTarget.value))}
           onChange={event => apply(Number(event.currentTarget.value))} />
         <output for="homehq-brightness">{brightness ? brightness + '%' : 'System'}</output>
       </div>
@@ -282,8 +297,7 @@ export function installSettingsView(app: Dashboard) {
   app.register('settings', {
     show, resume: show,
     hide() {
-      const root = app.$('#view-settings');
-      if (root) render(null, root);
+      return;
     },
   });
 }

@@ -218,8 +218,5 @@ function PhotosView() {
 export function installPhotosView(dashboard: Dashboard) {
   app = dashboard;
   const show = (root: HTMLElement) => { render(<PhotosView />, root); };
-  app.register('photos', { show, resume: show, hide() {
-    const root = app.$('#view-photos');
-    if (root) render(null, root);
-  } });
+  app.register('photos', { show, resume: show, hide() {} });
 }

@@ -25,18 +25,6 @@ import type { Dashboard } from './calendar-types';
 
 document.addEventListener('DOMContentLoaded', () => {
   const app: Dashboard = window.App;
-  const stage = app.$('#stage');
-  if (!stage) return;
-  stage.dataset.calendarV1 = '';
-  let weatherDetailsClose: (() => void) | null = null;
-  window.addEventListener('homehq-open-weather-details', () => {
-    weatherDetailsClose?.();
-    weatherDetailsClose = app.openWeatherDetailsDialog?.() || null;
-  });
-  window.addEventListener('homehq-close-weather-details', () => {
-    weatherDetailsClose?.();
-    weatherDetailsClose = null;
-  });
   installWeatherDetailsBridge(app);
   startCalendarClient(app);
   startWeatherClient(app);

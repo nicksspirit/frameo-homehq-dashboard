@@ -204,7 +204,7 @@ export function startWeatherClient(dashboard: Dashboard) {
   if (started) return;
   started = true;
   app = dashboard;
-  dashboard.openWeatherDetails = () => window.dispatchEvent(new Event('homehq-open-weather-details'));
+  dashboard.openWeatherDetails = () => { dashboard.openWeatherDetailsDialog?.(); };
   if (readHostSession().origin !== FRAME_ORIGIN) {
     unavailable(
       'weather-service',

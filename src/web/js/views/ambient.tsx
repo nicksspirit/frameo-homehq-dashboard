@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
@@ -6,7 +5,6 @@ import { nextAmbientStart, scheduledMode } from '../display-settings';
 import type { Dashboard } from '../calendar-types';
 import { AmbientWeather, ClockWarning, NightWeather } from '../weather-ui';
 
-const activeMode = signal<Dashboard['mode']>('day');
 const clock = signal<Date | null>(null);
 
 function usePixelShift() {
@@ -69,24 +67,11 @@ function NightScreen({ app }: { app: Dashboard }) {
   </div>;
 }
 
-function Screensaver({ app, screen }: { app: Dashboard; screen: 'ambient' | 'night' }) {
-  if (activeMode.value !== screen) return null;
+export function Screensaver({ app, screen }: { app: Dashboard; screen: 'ambient' | 'night' }) {
   return screen === 'ambient' ? <AmbientScreen app={app} /> : <NightScreen app={app} />;
 }
 
 export function installScreensavers(app: Dashboard) {
-  app.on('ready', () => {
-    const ambient = app.$('#ambient');
-    const night = app.$('#night');
-    if (ambient) {
-      render(<Screensaver app={app} screen="ambient" />, ambient);
-      ambient.addEventListener('click', () => { app.setMode('day'); app.go('home'); });
-    }
-    if (night) {
-      render(<Screensaver app={app} screen="night" />, night);
-      night.addEventListener('click', () => app.setMode('nightdash'));
-    }
-  });
   let lastScheduled = scheduledMode(app.now());
   app.on('minute', date => {
     clock.value = date;
@@ -94,5 +79,4 @@ export function installScreensavers(app: Dashboard) {
     if (scheduled !== lastScheduled && (app.mode === 'ambient' || app.mode === 'night')) app.setMode(scheduled);
     lastScheduled = scheduled;
   });
-  app.on('mode', mode => { activeMode.value = mode; });
 }

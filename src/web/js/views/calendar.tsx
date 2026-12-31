@@ -302,8 +302,7 @@ export function installCalendarView(dashboard: Dashboard) {
     show,
     resume: show,
     hide() {
-      const root = app.$('#view-calendar');
-      if (root) render(null, root);
+      return;
     },
   });
   app.on('minute', date => { now.value = date; });

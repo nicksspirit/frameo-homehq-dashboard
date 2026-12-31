@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceIdle } from '../js/core/idle.ts';
+import { initialShellState, transitionShell } from '../js/core/shell-state.ts';
 import { frameApi } from '../js/frame-api.ts';
 import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
 import { installNativeNavigation } from '../js/native-navigation.ts';
@@ -11,6 +12,37 @@ const policy = {
   nightDashboardAfterSeconds: 20,
   isNight: now => now.getHours() >= 20,
 };
+
+test('page navigation replaces one FloatingView and keeps display state', () => {
+  const open = transitionShell(initialShellState, { type: 'open-floating', view: { kind: 'weather-details' } });
+  const selected = transitionShell(open, { type: 'select-page', page: 'calendar' });
+  assert.equal(selected.pageView, 'calendar');
+  assert.deepEqual(selected.floatingView, { kind: 'none' });
+  assert.equal(selected.displayMode, 'day');
+});
+
+test('Screensaver entry returns to Today and dismisses the FloatingView', () => {
+  const state = { ...initialShellState, pageView: 'settings', floatingView: { kind: 'weather-details' } };
+  const entered = transitionShell(state, { type: 'set-display', mode: 'ambient' });
+  assert.equal(entered.pageView, 'home');
+  assert.equal(entered.displayMode, 'ambient');
+  assert.deepEqual(entered.floatingView, { kind: 'none' });
+});
+
+test('Night dashboard returns to Night after 20 seconds', () => {
+  const state = { ...initialShellState, displayMode: 'nightdash', idleSeconds: 19 };
+  const next = transitionShell(state, { type: 'idle-tick', scheduledMode: 'night', homeAfter: 60, saverAfter: 120 });
+  assert.equal(next.displayMode, 'night');
+  assert.deepEqual(next.floatingView, { kind: 'none' });
+});
+
+test('idle resets on activity and uses the scheduled mode at the saver boundary', () => {
+  const state = { ...initialShellState, pageView: 'calendar', idleSeconds: 119 };
+  const entered = transitionShell(state, { type: 'idle-tick', scheduledMode: 'night', homeAfter: 60, saverAfter: 120 });
+  assert.equal(entered.displayMode, 'night');
+  assert.equal(entered.pageView, 'home');
+  assert.equal(transitionShell(entered, { type: 'activity' }).idleSeconds, 0);
+});
 
 test('returns to Today at 60 seconds and dismisses its floating view', () => {
   const state = { elapsedSeconds: 59, page: 'calendar', displayMode: 'day', floatingViewOpen: true };

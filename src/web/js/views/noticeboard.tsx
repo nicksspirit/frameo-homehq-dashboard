@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { ClockWarning, NoticeboardWeather, WeatherDetails } from '../weather-ui';
+import { ClockWarning, NoticeboardWeather } from '../weather-ui';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
 import '../../css/views/noticeboard.css';
@@ -143,15 +143,8 @@ function ListPreviews({ app, lists }: { app: Dashboard; lists: NoticeboardLists 
 }
 
 function Noticeboard({ app, lists }: { app: Dashboard; lists: NoticeboardLists }) {
-  const [weatherDetailsOpen, setWeatherDetailsOpen] = useState(false);
   const now = clock.value ?? app.now();
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
-
-  useEffect(() => {
-    function openDetails() { setWeatherDetailsOpen(true); }
-    window.addEventListener('homehq-open-weather-details', openDetails);
-    return () => window.removeEventListener('homehq-open-weather-details', openDetails);
-  }, []);
 
   return <>
     <h1 class="p-visually-hidden">Today</h1>
@@ -165,12 +158,11 @@ function Noticeboard({ app, lists }: { app: Dashboard; lists: NoticeboardLists }
           </button>
         </header>
         <div class="p-nb-feature-main"><NextEvent app={app} event={next} today={now} /></div>
-        <ClockWarning onOpen={() => setWeatherDetailsOpen(true)} />
-        <NoticeboardWeather onOpen={() => setWeatherDetailsOpen(true)} />
+        <ClockWarning onOpen={() => app.openWeatherDetails?.()} />
+        <NoticeboardWeather onOpen={() => app.openWeatherDetails?.()} />
       </section>
       <ListPreviews key={listRevision.value} app={app} lists={lists} />
     </div>
-    <WeatherDetails open={weatherDetailsOpen} onClose={() => setWeatherDetailsOpen(false)} />
   </>;
 }
 
@@ -184,8 +176,7 @@ export function installNoticeboard(app: Dashboard) {
     show,
     resume: show,
     hide() {
-      const root = app.$('#view-home');
-      if (root) render(null, root);
+      return;
     },
   });
   app.on('minute', date => { clock.value = date; });

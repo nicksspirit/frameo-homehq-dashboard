@@ -546,7 +546,13 @@ test('brightness applies without saving the display schedule', async () => {
     await browser.evaluate(`document.querySelector('#homehq-brightness').focus()`);
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-    await browser.waitFor("document.querySelector('.brightness-field[aria-busy=false] output')?.textContent === '5%'");
+    await browser.waitFor("document.querySelector('.brightness-field[aria-busy=false] output')?.textContent === '5%'", 8000)
+      .catch(async failure => {
+        const state = await browser.evaluate(`(() => ({ value: document.querySelector('#homehq-brightness')?.value,
+          output: document.querySelector('.brightness-field output')?.textContent,
+          busy: document.querySelector('.brightness-field')?.getAttribute('aria-busy') }))()`);
+        throw new Error(`${failure.message}; brightness state: ${JSON.stringify(state)}`);
+      });
     const readBrightness = () => browser.evaluate(`
       fetch('/api/settings/brightness', { headers: { 'X-Home-HQ-Session': window.homeHQCalendarSession } })
         .then(response => response.json()).then(settings => settings.brightness)

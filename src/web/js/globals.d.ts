@@ -210,6 +210,7 @@ export interface LegacyDashboard {
   Slideshow: new (root: HTMLElement, options: LegacySlideshowOptions) => LegacySlideshow;
   openWeatherDetails?: () => void;
   openWeatherDetailsDialog?: () => () => void;
+  openFloatingView?(kind: 'weather-details'): void;
 }
 
 declare global {

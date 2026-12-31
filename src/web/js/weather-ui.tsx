@@ -1,4 +1,3 @@
-import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Dashboard } from './calendar-types';
@@ -220,12 +219,6 @@ function Modal({ open, onClose, children }: {
     if (open) closeButton.current?.focus();
   }, [open]);
 
-  useEffect(() => {
-    function close(event: Event) { onCloseRef.current(); }
-    window.addEventListener('homehq-close-weather-details', close);
-    return () => window.removeEventListener('homehq-close-weather-details', close);
-  }, []);
-
   return <dialog class="weather-dialog" ref={dialog} aria-labelledby="weather-details-title"
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
@@ -312,7 +305,7 @@ function PlaceSearch() {
   </section>;
 }
 
-function WeatherDetailsContent({ onClose, closeButton }: {
+export function WeatherDetailsContent({ onClose, closeButton }: {
   onClose: () => void;
   closeButton: preact.RefObject<HTMLButtonElement>;
 }) {
@@ -419,23 +412,19 @@ function WeatherDetailsContent({ onClose, closeButton }: {
   </section>;
 }
 
+export function WeatherDetailsPanel({ onClose }: { onClose: () => void }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  return <WeatherDetailsContent onClose={onClose} closeButton={closeButton} />;
+}
+
 export function WeatherDetails({ open, onClose }: { open: boolean; onClose: () => void }) {
   return <Modal open={open} onClose={onClose} />;
 }
 
 export function installWeatherDetailsBridge(app: Dashboard) {
-  let mounted: HTMLDivElement | null = null;
   app.openWeatherDetailsDialog = () => {
-    if (mounted) return () => window.dispatchEvent(new Event('homehq-close-weather-details'));
-    mounted = document.createElement('div');
-    app.$('#stage')?.appendChild(mounted);
-    render(<WeatherDetails open onClose={() => window.dispatchEvent(new Event('homehq-close-weather-details'))} />, mounted);
-    return () => {
-      if (!mounted) return;
-      render(null, mounted);
-      mounted.remove();
-      mounted = null;
-    };
+    app.openFloatingView?.('weather-details');
+    return () => app.closeSheet();
   };
 }
 

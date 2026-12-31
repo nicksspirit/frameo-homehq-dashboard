@@ -1,0 +1,81 @@
+export type PageView = 'home' | 'calendar' | 'tasks' | 'shopping' | 'photos' | 'settings';
+export type DisplayMode = 'day' | 'ambient' | 'night' | 'nightdash';
+
+export type FloatingView =
+  | { kind: 'none' }
+  | { kind: 'weather-details' }
+  | { kind: 'photo-gallery' }
+  | { kind: 'photo-upload' }
+  | { kind: 'calendar-event'; eventId: string }
+  | { kind: 'calendar-overlap'; eventIds: string[] }
+  | { kind: 'full-event-title'; title: string }
+  | { kind: 'manage-stores' }
+  | { kind: 'manage-usuals' }
+  | { kind: 'legacy'; content: string; className: string };
+
+export interface ShellState {
+  pageView: PageView;
+  floatingView: FloatingView;
+  displayMode: DisplayMode;
+  idleSeconds: number;
+  toast: { message: string; tone: string; undo?: () => void } | null;
+}
+
+export type ShellAction =
+  | { type: 'select-page'; page: PageView }
+  | { type: 'open-floating'; view: FloatingView }
+  | { type: 'close-floating' }
+  | { type: 'set-display'; mode: DisplayMode }
+  | { type: 'wake-ambient' }
+  | { type: 'wake-night' }
+  | { type: 'idle-tick'; scheduledMode: 'ambient' | 'night'; homeAfter: number; saverAfter: number }
+  | { type: 'activity' }
+  | { type: 'toast'; toast: ShellState['toast'] };
+
+export const initialShellState: ShellState = {
+  pageView: 'home',
+  floatingView: { kind: 'none' },
+  displayMode: 'day',
+  idleSeconds: 0,
+  toast: null,
+};
+
+export function transitionShell(state: ShellState, action: ShellAction): ShellState {
+  switch (action.type) {
+    case 'select-page':
+      return { ...state, pageView: action.page, floatingView: { kind: 'none' }, idleSeconds: 0 };
+    case 'open-floating':
+      return { ...state, floatingView: action.view };
+    case 'close-floating':
+      return { ...state, floatingView: { kind: 'none' } };
+    case 'set-display':
+      return {
+        ...state,
+        displayMode: action.mode,
+        ...(action.mode === 'ambient' || action.mode === 'night'
+          ? { pageView: 'home' as const, floatingView: { kind: 'none' } as const }
+          : {}),
+      };
+    case 'wake-ambient':
+      return { ...state, pageView: 'home', displayMode: 'day', floatingView: { kind: 'none' }, idleSeconds: 0 };
+    case 'wake-night':
+      return { ...state, displayMode: 'nightdash', floatingView: { kind: 'none' }, idleSeconds: 0 };
+    case 'idle-tick': {
+      const idleSeconds = state.idleSeconds + 1;
+      if (state.displayMode === 'nightdash' && idleSeconds >= 20) {
+        return { ...state, idleSeconds, displayMode: 'night', floatingView: { kind: 'none' } };
+      }
+      if (state.displayMode === 'day' && idleSeconds >= action.saverAfter) {
+        return { ...state, idleSeconds, pageView: 'home', displayMode: action.scheduledMode, floatingView: { kind: 'none' } };
+      }
+      if (state.displayMode === 'day' && idleSeconds >= action.homeAfter && state.pageView !== 'home') {
+        return { ...state, idleSeconds, pageView: 'home', floatingView: { kind: 'none' } };
+      }
+      return { ...state, idleSeconds };
+    }
+    case 'activity':
+      return state.idleSeconds === 0 ? state : { ...state, idleSeconds: 0 };
+    case 'toast':
+      return { ...state, toast: action.toast };
+  }
+}

@@ -1,5 +1,7 @@
 import { scheduledMode, screensaverDelay } from './display-settings';
-import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from './core/idle';
+import { startIdleClock, type IdleScheduler } from './core/idle';
+import { mountDashboardShell, dispatchShell, shellState } from './shell';
+import type { PageView, DisplayMode } from './core/shell-state';
 
 // Core shell: router, demo clock, idle/ambient, toasts, sheets, helpers.
 (function () {
@@ -10,7 +12,6 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
   var runtimeScheduler: IdleScheduler | undefined;
   var stopIdleClock: (() => void) | null = null;
   var started = false;
-  var idleState: IdleState = { elapsedSeconds: 0, page: 'home', displayMode: 'day', floatingViewOpen: false };
   var $ = App.$ = function <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) {
     var element = r.querySelector<T>(s);
     if (!element) throw new Error('Required dashboard element is missing: ' + s);
@@ -141,11 +142,8 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
     return out;
   };
 
-  // ------------------------------------------------------------ router
+  // ------------------------------------------------------------ retained-view adapters
   App.register = function (name: string, view: import('./globals').LegacyView) { App.views[name] = view; };
-  // Views are built once and kept laid out (hidden with content-visibility), so switching tabs
-  // only has to paint. A view is rebuilt when its data changed ('data'/'time' events) or, for
-  // time-sensitive views (minutely: true), when the minute has rolled over since it was built.
   function minuteKey() { return Math.floor(App.now().getTime() / 60000); }
   function build(name: string, opts: { rerender?: boolean } = {}) {
     var view = App.views[name];
@@ -154,47 +152,17 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
     view._built = true; view._dirty = false; view._min = minuteKey();
   }
   App.go = function (name: string, opts: { rerender?: boolean } = {}) {
-    if (!App.views[name]) name = 'home';
-    if (App.current && App.current !== name) App.views[App.current]?.hide?.();
-    App.$$('.view').forEach(function (v) { v.classList.toggle('is-active', v.dataset.view === name); });
-    App.$$('.rail-item').forEach(function (b) { b.classList.toggle('is-active', b.dataset.go === name); });
+    if (!App.views[name] || !['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(name)) name = 'home';
+    const page = name as PageView;
+    if (shellState.value.floatingView.kind !== 'none') App.closeSheet();
+    if (App.current && App.current !== page) App.views[App.current]?.hide?.();
     App.current = name;
+    dispatchShell({ type: 'select-page', page });
     var view = App.views[name];
     if (!view._built || view._dirty || opts.rerender || (view.minutely && view._min !== minuteKey())) build(name, opts);
     else if (view.resume) view.resume($('#view-' + name));
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   };
-  // Build a hidden view and lay it out now (cached by content-visibility; no paint happens).
-  function prebuild(name: string) {
-    var el = $('#view-' + name), view = App.views[name];
-    if (!view) return;
-    build(name);
-    if (view.hide) view.hide();
-    el.classList.add('is-warming');
-    el.offsetHeight;
-    el.classList.remove('is-warming');
-  }
-  // Pre-build (startup) and re-build (after data changes) hidden views in the background, one per
-  // slot, so navigating to them never pays the rebuild cost.
-  var refreshTimer: ReturnType<typeof setTimeout> | null = null;
-  function refreshStale(delay: number) {
-    if (refreshTimer !== null) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(function next() {
-      var name = Object.keys(App.views).filter(function (k) {
-        var v = App.views[k];
-        return k !== App.current && (!v._built || v._dirty);
-      })[0];
-      if (!name) return;
-      prebuild(name);
-      refreshTimer = setTimeout(next, 400);
-    }, delay);
-  }
-  function markStale() {
-    Object.keys(App.views).forEach(function (k) { if (k !== App.current) App.views[k]._dirty = true; });
-    refreshStale(1500);
-  }
-  App.on('data', markStale);
-  App.on('time', markStale);
   App.rerender = function () {
     if (App.current) App.views[App.current].show($('#view-' + App.current), { rerender: true });
   };
@@ -202,42 +170,34 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
   // ------------------------------------------------------------ toasts (single, with undo)
   var toastTimer: ReturnType<typeof setTimeout> | null = null;
   App.toast = function (html: string, opts: { icon?: string; ms?: number; tone?: string; undo?: () => void } = {}) {
-    var box = $('#toasts');
-    box.innerHTML = '';
     if (toastTimer !== null) clearTimeout(toastTimer);
     var ms = opts.ms || 5000;
-    var t = document.createElement('div');
-    t.className = 'toast' + (opts.tone ? ' toast--' + opts.tone : '');
-    t.style.setProperty('--ms', ms + 'ms');
-    t.innerHTML = (opts.icon ? App.icon(opts.icon, 26) : '') + '<span class="toast-msg">' + html + '</span>' +
-      (opts.undo ? '<button class="toast-undo">' + App.icon('undo', 22) + 'Undo</button>' : '');
-    box.appendChild(t);
-    t.classList.add('is-in');
-    function kill() { t.remove(); }
+    dispatchShell({ type: 'toast', toast: html ? { message: html, tone: opts.tone || '', undo: opts.undo } : null });
     toastTimer = setTimeout(kill, ms);
-    if (opts.undo) t.querySelector('.toast-undo')?.addEventListener('click', function () { if (toastTimer !== null) clearTimeout(toastTimer); opts.undo?.(); kill(); });
+    function kill() { dispatchShell({ type: 'toast', toast: null }); }
   };
 
   // ------------------------------------------------------------ sheets (modal cards)
+  var sheetClose: (() => void) | null = null;
   App.sheet = function (html: string, opts: { cls?: string; onClose?: () => void; onMount?: (root: HTMLElement, close: () => void) => void } = {}) {
-    var layer = $('#sheetLayer');
-    layer.innerHTML = '<div class="sheet-scrim"></div><div class="sheet ' + (opts.cls || '') + '">' +
-      '<button class="sheet-x" data-close aria-label="Close">' + App.icon('x', 28) + '</button>' + html + '</div>';
-    layer.classList.add('is-open');
-    function close() {
-      if (!layer.classList.contains('is-open')) return;
-      layer.classList.remove('is-open');
-      if (opts.onClose) opts.onClose();
-      layer.innerHTML = '';
-    }
-    App.closeSheet = close;
-    layer.querySelector('.sheet-scrim')?.addEventListener('click', close);
-    App.$$('[data-close]', layer).forEach(function (b) { b.addEventListener('click', close); });
-    var sheet = layer.querySelector<HTMLElement>('.sheet');
+    var dialog = $('#floating-dialog') as HTMLDialogElement;
+    sheetClose = opts.onClose || null;
+    dispatchShell({ type: 'open-floating', view: { kind: 'legacy', content: html, className: opts.cls || '' } });
+    function close() { App.closeSheet(); }
+    var sheet = dialog.querySelector<HTMLElement>('.sheet');
     if (opts.onMount && sheet) opts.onMount(sheet, close);
     return close;
   };
-  App.closeSheet = function () {};
+  App.closeSheet = function () {
+    if (shellState.value.floatingView.kind === 'none') return;
+    const onClose = sheetClose;
+    sheetClose = null;
+    dispatchShell({ type: 'close-floating' });
+    onClose?.();
+  };
+  App.openFloatingView = function (kind: 'weather-details') {
+    dispatchShell({ type: 'open-floating', view: { kind } });
+  };
 
   // Stage-local coordinates for an element's center (stage may be scaled on desktop)
   App.centerOf = function (el: HTMLElement) {
@@ -266,34 +226,27 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
   };
 
   // ------------------------------------------------------------ modes: day / ambient / night
-  App.setMode = function (m: import('./globals').LegacyDashboard['mode']) {
-    var stage = $('#stage');
+  App.setMode = function (m: DisplayMode) {
+    if ((m === 'ambient' || m === 'night') && shellState.value.floatingView.kind !== 'none') App.closeSheet();
     App.mode = m;
-    stage.dataset.mode = m;
+    dispatchShell({ type: 'set-display', mode: m });
     App.emit('mode', m);
   };
 
   // ------------------------------------------------------------ idle
   App.idle = { home: 60 };
   function onIdleTick(now: Date) {
-    idleState = {
-      ...idleState,
-      page: App.current || 'home',
-      displayMode: App.mode,
-      floatingViewOpen: $('#sheetLayer').classList.contains('is-open'),
-    };
-    var result = advanceIdle(idleState, now, {
-      homeAfterSeconds: App.idle.home,
-      screensaverAfterSeconds: screensaverDelay(),
-      nightDashboardAfterSeconds: 20,
-      isNight: now => scheduledMode(now) === 'night',
-    });
-    idleState = result.state;
-    if (result.effect.dismissFloatingView) App.closeSheet();
-    if (result.effect.page) App.go(result.effect.page);
-    if (result.effect.displayMode) App.setMode(result.effect.displayMode);
+    const before = shellState.value;
+    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: App.idle.home,
+      saverAfter: screensaverDelay() });
+    const after = shellState.value;
+    if (after.pageView !== before.pageView) App.go(after.pageView);
+    if (after.displayMode !== before.displayMode) App.setMode(after.displayMode);
+    if (before.floatingView.kind !== 'none' && after.floatingView.kind === 'none') App.closeSheet();
+    App.current = shellState.value.pageView;
+    App.mode = shellState.value.displayMode;
   }
-  App.resetIdle = function () { idleState = { ...idleState, elapsedSeconds: 0 }; };
+  App.resetIdle = function () { dispatchShell({ type: 'activity' }); };
 
   // ------------------------------------------------------------ stage scaling
   // Designed at 1280×800. Screens wider than 16:10 (e.g. 1920×1080 frames) widen the stage to their
@@ -323,6 +276,8 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
   App.start = function () {
     if (started) return;
     started = true;
+    const root = $('#app-root');
+    mountDashboardShell(App, root);
     fit();
     window.addEventListener('resize', fit);
     // Switch tabs the instant a finger lands (pointerdown), not on release. Keyboard "clicks"
@@ -357,6 +312,5 @@ import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from 
     tick(App.now());
     stopIdleClock = startIdleClock(tick, App.now, runtimeScheduler);
     App.emit('ready');
-    refreshStale(1500);
   };
 })();
