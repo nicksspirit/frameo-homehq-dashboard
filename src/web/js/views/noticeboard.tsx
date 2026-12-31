@@ -3,7 +3,7 @@ import { memo } from 'preact/compat';
 import { ClockWarning, NoticeboardWeather } from '../weather-ui';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
-import { tasksStore } from '../tasks-store';
+import { localDate, tasksStore } from '../tasks-store';
 import { shoppingStore } from '../shopping-store';
 import { shellState } from '../shell';
 import { dashboardClock } from '../dashboard-clock';
@@ -102,9 +102,10 @@ function NextEvent({ app, event, today, active }: { app: Dashboard; event?: Cale
 }
 
 function ListPreviews({ app }: { app: Dashboard }) {
-  const tasks = tasksStore.value.tasks.filter(task => !task.done);
+  const checklist = tasksStore.value.checklist;
+  const tasks = checklist?.active ?? [];
   const shopping = shoppingStore.value;
-  const groceries = shopping.items.filter(item => !item.done);
+  const groceries = shopping.items.filter(item => !("done" in item && item.done));
   return <section class={styles.register}>
     <section class={`${styles.group} ${styles.todo}`}>
       <header class={styles.groupHeading}><h2>To-do</h2>
@@ -114,7 +115,7 @@ function ListPreviews({ app }: { app: Dashboard }) {
         <li key={task.id} class={`${styles.task}${task.overdue ? ` ${styles.taskOverdue}` : ''}`}>
           <span class={styles.taskCheck} aria-hidden="true" />
           <span class={styles.taskTitle}>{task.title}</span>
-          {task.overdue && <small class={styles.taskAge}>Overdue</small>}
+          {task.overdue && <small class={styles.taskAge}>{task.overdueDays}d late</small>}
         </li>) : <li class={styles.emptyRow}>No active tasks</li>}</ul>
     </section>
     <section class={`${styles.group} ${styles.shopping}`}>
@@ -125,7 +126,7 @@ function ListPreviews({ app }: { app: Dashboard }) {
         <li class={styles.shoppingRow} key={item.id}>
           <span class={styles.shopName}>{item.name}</span>
           <span class={styles.shopQuantity}>{item.quantity}</span>
-          <span class={styles.shopStore}>{shopping.stores.find(store => store.id === item.storeId)?.name}</span>
+          <span class={styles.shopStore}>{shopping.stores.find(store => store.id === item.storeId)?.name ?? 'No store'}</span>
         </li>) : <li class={styles.emptyRow}>No items to buy</li>}</ul>
     </section>
   </section>;
@@ -136,6 +137,12 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
   const now = active ? dashboardClock.value : lastActiveClock.current;
   if (active) lastActiveClock.current = now;
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
+
+  useEffect(() => {
+    if (!active) return;
+    const today = localDate(app.now());
+    void tasksStore.load(today, today);
+  }, [active]);
 
   return <>
     <h1 class={styles.visuallyHidden}>Today</h1>

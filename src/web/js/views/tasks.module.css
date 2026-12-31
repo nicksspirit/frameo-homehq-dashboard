@@ -1,56 +1,40 @@
-.tasks { height: 100%; display: flex; flex-direction: column; }
-.header { display: flex; align-items: center; gap: 24px; margin-bottom: 18px; flex: none; }
+.tasks { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.header { min-height: 96px; display: flex; align-items: center; gap: 20px; flex: none; }
 .title { margin-right: auto; }
 .title h1 { font-size: 64px; line-height: .95; }
-.total { display: flex; align-items: center; gap: 12px; }
-.number { font-size: 64px; line-height: .8; font-variant-numeric: tabular-nums; }
-.number small { font-size: 32px; color: var(--mute); }
-.bar { width: 120px; height: 12px; border-radius: 6px; background: var(--paper-2); overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--ink); border-radius: 6px; }
-.segments { display: flex; gap: 5px; padding: 5px; border-radius: 999px; background: var(--paper-2); }
-.segment, .segmentActive { min-height: 44px; padding: 0 16px; border-radius: 999px; font-weight: 700; }
-.segmentActive { background: var(--ink); color: var(--paper); }
-.lanes { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.lane { display: flex; flex-direction: column; min-height: 0; background: var(--card); border-radius: var(--r); overflow: hidden; position: relative; }
-.laneHeader { display: flex; align-items: center; gap: 8px; padding: 14px 10px 14px 12px; background: var(--c); color: var(--c-ink); }
-.avatar { width: 42px; height: 42px; display: grid; place-items: center; flex: none; border-radius: 50%; background: var(--c-ink); color: var(--c); font-size: 19px; font-weight: 700; }
-.ownerName { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.1; }
-.ownerName b { font-size: 19px; font-weight: 800; font-stretch: 62%; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stars { display: inline-flex; align-items: center; gap: 4px; font-size: 22px; }
-.stars .number { font-size: 24px; }
-.ownerSub { font-size: var(--fs-min); opacity: .85; font-weight: 600; }
-.progress { position: relative; width: 46px; height: 46px; flex: none; }
-.ring { width: 46px; height: 46px; }
-.ringBackground { stroke: rgb(255 255 255 / .3); fill: none; }
-.ringForeground { stroke: var(--c-ink); fill: none; }
-.progressNumber { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; }
-.taskList { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-.task { flex: none; display: flex; align-items: center; gap: 10px; min-height: 74px; padding: 8px 10px 8px 8px; border-radius: 14px; background: var(--paper); text-align: left; position: relative; }
-.task:active { transform: scale(.97); }
-.taskEmoji { position: relative; width: 54px; height: 54px; border-radius: 14px; flex: none; display: grid; place-items: center; font-size: 30px; background: rgb(var(--c-rgb) / .14); box-shadow: inset 0 0 0 2px rgb(var(--c-rgb) / .35); }
-.taskText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.taskText b { font-size: 18px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-.taskText small { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-min); font-weight: 700; color: var(--mute); }
-.late { color: var(--alert) !important; text-transform: uppercase; letter-spacing: .08em; }
-.taskOverdue { box-shadow: inset 0 0 0 2px var(--alert); }
-.taskCheck { position: absolute; inset: 0; border-radius: 14px; display: grid; place-items: center; background: var(--c); opacity: 0; transform: scale(.6); }
-.taskCheck svg { fill: none; stroke: var(--c-ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 24; stroke-dashoffset: 24; }
-.taskChecking .taskCheck, .taskDone .taskCheck { opacity: 1; transform: none; }
-.taskChecking .taskCheck svg, .taskDone .taskCheck svg { stroke-dashoffset: 0; }
-.taskChecking { background: rgb(var(--c-rgb) / .16); }
-.taskDone { background: transparent; }
-.taskDone .taskText b { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--mute); }
-.taskDone .taskEmoji { box-shadow: none; }
-.emptyLane { font-size: 22px; color: var(--mute); padding: 12px 6px; }
-.allDone { font-size: 40px; text-align: center; padding: 6px 0 4px; color: var(--c); }
-.week { padding: 10px 12px 14px; border-top: 1px solid var(--line); flex: none; }
-.weekLabel { font-size: 12px; margin-bottom: 6px; }
-.weekRow { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
-.weekRow span { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; font-weight: 800; color: var(--mute); }
-.weekRow i { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--line); }
-.weekHit i { background: var(--c); box-shadow: none; }
-.weekToday i { box-shadow: inset 0 0 0 3px var(--ink); }
-.weekToday { color: var(--ink) !important; }
-.weekFuture i { opacity: .4; }
-.emptyState { display: grid; flex: 1; place-items: center; color: var(--mute); font: 400 42px/1.1 var(--serif); }
-.task:focus-visible, .segment:focus-visible, .segmentActive:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.dateControls { display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 999px; background: var(--paper-2); }
+.dateControls button { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 999px; font-size: 25px; font-weight: 700; }
+.dateControls input { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 17px; }
+.dateControls .todayButton { background: var(--ink); color: var(--paper); font-size: 15px; }
+.dateCaption { min-width: 96px; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; }
+.addForm { display: flex; gap: 10px; flex: none; padding: 12px 0 18px; }
+.addForm input { flex: 1; min-width: 0; min-height: 58px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; font-size: 20px; }
+.addForm button, .completeButton { min-height: 48px; padding: 0 20px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 16px; font-weight: 700; }
+.addForm button:disabled { opacity: .45; }
+.lists { min-height: 0; flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.listSection { min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r); background: var(--card); }
+.sectionHeader { display: flex; align-items: baseline; justify-content: space-between; flex: none; padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+.sectionHeader h2 { margin: 0; font: 400 32px/1 var(--serif); }
+.sectionHeader span { color: var(--mute); font-size: 18px; font-variant-numeric: tabular-nums; }
+.taskList { min-height: 0; overflow-y: auto; margin: 0; padding: 4px 18px 20px; list-style: none; }
+.taskRow { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.taskCopy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.taskCopy b { font-size: 20px; line-height: 1.15; overflow-wrap: anywhere; }
+.taskMeta { color: var(--mute); font-size: 14px; }
+.taskActions { display: flex; align-items: center; gap: 6px; }
+.deleteButton { min-height: 44px; padding: 0 12px; border-radius: 999px; color: var(--mute); font-size: 14px; }
+.completedList .taskCopy b { color: var(--mute); text-decoration: line-through; }
+.empty { margin: auto 20px; color: var(--mute); font: 400 24px/1.3 var(--serif); }
+.status { margin: auto; color: var(--mute); font-size: 20px; }
+.error { margin: 12px 0; padding: 14px 18px; border-radius: 12px; background: var(--alert); color: white; font-size: 16px; }
+.error button { min-height: 40px; margin-left: 8px; padding: 0 12px; border-radius: 999px; background: white; color: var(--ink); }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.dateControls button:focus-visible, .dateControls input:focus-visible, .addForm input:focus-visible, .addForm button:focus-visible,
+.completeButton:focus-visible, .deleteButton:focus-visible, .error button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+@media (max-width: 900px) {
+  .header { flex-wrap: wrap; }
+  .dateControls { order: 3; }
+  .dateCaption { display: none; }
+  .lists { grid-template-columns: 1fr; overflow-y: auto; }
+  .listSection { min-height: 240px; }
+}

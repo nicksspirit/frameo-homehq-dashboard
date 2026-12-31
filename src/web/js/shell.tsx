@@ -9,7 +9,7 @@ import { Screensaver } from './views/ambient';
 import { WeatherDetailsPanel } from './weather-ui';
 import { CalendarFloatingView } from './views/calendar';
 import { PhotoGalleryFloatingView } from './views/photos';
-import { TasksView, TaskAttribution } from './views/tasks';
+import { TasksView } from './views/tasks';
 import { ShoppingView } from './views/shopping';
 import { Noticeboard } from './views/noticeboard';
 import { CalendarView } from './views/calendar';
@@ -151,7 +151,6 @@ function DashboardShell({ app }: { app: Dashboard }) {
         {(state.floatingView.kind === 'calendar-event' || state.floatingView.kind === 'calendar-overlap') &&
           <CalendarFloatingView view={state.floatingView} close={() => app.closeSheet()} />}
         {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView app={app} close={() => app.closeSheet()} />}
-        {state.floatingView.kind === 'task-attribution' && <TaskAttribution app={app} choreId={state.floatingView.choreId} />}
         {state.floatingView.kind === 'full-event-title' && <section class="sheet-pad">
           <h2 class="serif sheet-h">Full title</h2><p class="sheet-p">{state.floatingView.title}</p>
           <button type="button" class={styles.dialogClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>
@@ -185,7 +184,6 @@ function floatingTitle(state: ShellState) {
     case 'calendar-event': return 'Calendar event';
     case 'calendar-overlap': return 'Overlapping calendar events';
     case 'full-event-title': return 'Full event title';
-    case 'task-attribution': return 'Who did it?';
     default: return 'HomeHQ dialog';
   }
 }

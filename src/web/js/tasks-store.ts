@@ -1,80 +1,120 @@
 import { signal } from '@preact/signals';
-import { developmentListData } from './data';
+import { err, ok, type Result } from './result';
+import { frameApi, type FrameApiError } from './frame-api';
 
-export interface TaskPerson {
-  id: string;
-  name: string;
-  color: string;
-  rgb: string;
-  ink: string;
+export interface TodoTask {
+  readonly id: string;
+  readonly title: string;
+  readonly date: string;
+  readonly createdDate: string;
+  readonly createdAt: number;
+  readonly completedDate: string | null;
+  readonly completedAt: number | null;
+  readonly overdue: boolean;
+  readonly overdueDays: number;
 }
 
-export interface TaskItem {
-  id: string;
-  routineId: string;
-  ownerId: string;
-  title: string;
-  emoji: string;
-  stars: number;
-  done: boolean;
-  overdue: boolean;
-  doneBy?: string;
+export interface TodoChecklist {
+  readonly selectedDate: string;
+  readonly active: readonly TodoTask[];
+  readonly completed: readonly TodoTask[];
 }
 
-export interface TaskRoutine { id: string; name: string; range: string; from: number; to: number }
-export interface TaskState {
-  people: TaskPerson[];
-  routines: TaskRoutine[];
-  tasks: TaskItem[];
-  stars: Record<string, number>;
-  week: Record<string, Array<number | null>>;
+export type ListStoreError = FrameApiError | { kind: 'invalid-response' };
+export interface TodoState {
+  readonly checklist: TodoChecklist | null;
+  readonly loading: boolean;
+  readonly saving: boolean;
+  readonly error: ListStoreError | null;
 }
 
-function initialState(): TaskState {
-  const fixture = developmentListData;
-  if (!fixture) return { people: [], routines: [], tasks: [], stars: {}, week: {} };
-  return {
-    people: [...fixture.people, fixture.family].map(person => ({
-      id: person.id, name: person.name, color: person.color, rgb: person.rgb, ink: person.ink,
-    })),
-    routines: fixture.routines.map(({ id, name, range, from, to }) => ({ id, name, range, from, to })),
-    tasks: fixture.chores.map(task => ({
-      id: task.id, routineId: task.r, ownerId: task.who, title: task.title, emoji: task.emoji,
-      stars: task.stars, done: task.done, overdue: Boolean(task.overdue), doneBy: task.doneBy,
-    })),
-    stars: { ...fixture.stars },
-    week: Object.fromEntries(Object.entries(fixture.week).map(([id, days]) => [id, [...days]])),
-  };
+export function localDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
-const state = signal<TaskState>(initialState());
+export function overdueDays(taskDate: string, today: string): number {
+  const [taskYear, taskMonth, taskDay] = taskDate.split('-').map(Number);
+  const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
+  const start = Date.UTC(taskYear, taskMonth - 1, taskDay);
+  const end = Date.UTC(todayYear, todayMonth - 1, todayDay);
+  return Math.max(0, Math.floor((end - start) / 86_400_000));
+}
+
+const emptyState: TodoState = { checklist: null, loading: false, saving: false, error: null };
+const state = signal<TodoState>(emptyState);
+
+function validTask(value: unknown): value is TodoTask {
+  if (!value || typeof value !== 'object') return false;
+  const task = value as Partial<TodoTask>;
+  return typeof task.id === 'string' && typeof task.title === 'string'
+    && typeof task.date === 'string' && typeof task.createdDate === 'string'
+    && typeof task.createdAt === 'number' && (typeof task.completedDate === 'string' || task.completedDate === null)
+    && (typeof task.completedAt === 'number' || task.completedAt === null)
+    && typeof task.overdue === 'boolean' && typeof task.overdueDays === 'number';
+}
+
+function validChecklist(value: unknown): value is TodoChecklist {
+  if (!value || typeof value !== 'object') return false;
+  const checklist = value as Partial<TodoChecklist>;
+  return typeof checklist.selectedDate === 'string' && Array.isArray(checklist.active)
+    && Array.isArray(checklist.completed) && checklist.active.every(validTask) && checklist.completed.every(validTask);
+}
+
+function queryPath(path: string, values: Record<string, string>): string {
+  const query = new URLSearchParams(values);
+  return `${path}?${query.toString()}`;
+}
+
+async function requestChecklist(path: string, request: { method?: 'GET' | 'POST' } = {}): Promise<Result<TodoChecklist, ListStoreError>> {
+  const response = await frameApi<unknown>(path, request);
+  if (!response.ok) return err(response.error);
+  if (!validChecklist(response.value)) return err({ kind: 'invalid-response' });
+  return ok(response.value);
+}
 
 export const tasksStore = {
   get value() { return state.value; },
-  person(id: string) { return state.value.people.find(person => person.id === id) ?? state.value.people.find(person => person.id === 'family'); },
-  complete(id: string, doneBy?: string) {
-    const task = state.value.tasks.find(item => item.id === id);
-    if (!task || task.done) return null;
-    const earner = state.value.stars[task.ownerId] !== undefined
-      ? task.ownerId
-      : doneBy && state.value.stars[doneBy] !== undefined ? doneBy : null;
-    state.value = {
-      ...state.value,
-      tasks: state.value.tasks.map(item => item.id === id ? { ...item, done: true, doneBy } : item),
-      stars: earner && task.stars ? { ...state.value.stars, [earner]: state.value.stars[earner] + task.stars } : state.value.stars,
-    };
-    return { task, earner };
+
+  async load(selectedDate: string, today: string): Promise<Result<TodoChecklist, ListStoreError>> {
+    state.value = { ...state.value, loading: true, error: null };
+    const result = await requestChecklist(queryPath('/api/todo', { date: selectedDate, today }));
+    state.value = result.ok
+      ? { checklist: result.value, loading: false, saving: false, error: null }
+      : { ...state.value, loading: false, error: result.error };
+    return result;
   },
-  undo(id: string) {
-    const task = state.value.tasks.find(item => item.id === id);
-    if (!task?.done) return;
-    const earner = state.value.stars[task.ownerId] !== undefined
-      ? task.ownerId
-      : task.doneBy && state.value.stars[task.doneBy] !== undefined ? task.doneBy : null;
-    state.value = {
-      ...state.value,
-      tasks: state.value.tasks.map(item => item.id === id ? { ...item, done: false, doneBy: undefined } : item),
-      stars: earner && task.stars ? { ...state.value.stars, [earner]: state.value.stars[earner] - task.stars } : state.value.stars,
-    };
+
+  async add(title: string, selectedDate: string, today: string, now: number): Promise<Result<TodoChecklist, ListStoreError>> {
+    return this.mutate(queryPath('/api/todo', { title, date: selectedDate, createdDate: today, createdAt: String(now) }), 'POST', today);
+  },
+
+  async complete(task: TodoTask, today: string, now: number): Promise<Result<TodoChecklist, ListStoreError>> {
+    return this.mutate(queryPath('/api/todo/complete', {
+      id: task.id,
+      completedDate: today,
+      completedAt: String(now),
+    }), 'POST', today);
+  },
+
+  async delete(task: TodoTask, today: string): Promise<Result<TodoChecklist, ListStoreError>> {
+    return this.mutate(queryPath('/api/todo/delete', { id: task.id }), 'POST', today);
+  },
+
+  async mutate(path: string, method: 'GET' | 'POST', today: string): Promise<Result<TodoChecklist, ListStoreError>> {
+    const selectedDate = state.value.checklist?.selectedDate ?? today;
+    state.value = { ...state.value, saving: true, error: null };
+    const mutation = await frameApi<unknown>(path, { method });
+    if (!mutation.ok) {
+      state.value = { ...state.value, saving: false, error: mutation.error };
+      return err(mutation.error);
+    }
+    const result = await requestChecklist(queryPath('/api/todo', { date: selectedDate, today }));
+    state.value = result.ok
+      ? { checklist: result.value, loading: false, saving: false, error: null }
+      : { ...state.value, saving: false, error: result.error };
+    return result;
   },
 };

@@ -1,140 +1,116 @@
-import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Dashboard } from '../calendar-types';
-import { PageTimers } from '../core/page-timers';
-import { tasksStore, type TaskItem } from '../tasks-store';
+import { localDate, tasksStore, type TodoTask } from '../tasks-store';
 import styles from './tasks.module.css';
 
-const lanes = ['alex', 'jordan', 'maya', 'otto', 'any'];
-const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const pendingTasks = signal<ReadonlySet<string>>(new Set());
-const taskTimers = new PageTimers();
-
-function scheduleCompletion(app: Dashboard, itemId: string, doneBy?: string) {
-  const item = tasksStore.value.tasks.find(task => task.id === itemId);
-  if (!item || item.done || pendingTasks.value.has(itemId)) return;
-  pendingTasks.value = new Set([...pendingTasks.value, itemId]);
-  taskTimers.schedule(() => {
-    const nextPending = new Set(pendingTasks.value);
-    nextPending.delete(itemId);
-    pendingTasks.value = nextPending;
-    const result = tasksStore.complete(item.id, doneBy);
-    if (!result) return;
-    const routineTasks = tasksStore.value.tasks.filter(task => task.routineId === item.routineId);
-    if (routineTasks.length > 0 && routineTasks.every(task => task.done)) {
-      const routineName = tasksStore.value.routines.find(value => value.id === item.routineId)?.name ?? 'Routine';
-      app.toast(`${routineName} routine complete! Everyone crushed it.`, { icon: 'star', ms: 5000 });
-      return;
-    }
-    const earnerName = result.earner ? tasksStore.person(result.earner)?.name : undefined;
-    const stars = result.earner && item.stars ? ` · +${item.stars}★ ${earnerName}` : '';
-    app.toast(`${item.title} done${stars}`, { icon: 'check', undo: () => tasksStore.undo(item.id) });
-  }, 350);
+function shiftDate(value: string, days: number): string {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day + days);
+  return localDate(date);
 }
 
-function ProgressRing({ done, total }: { done: number; total: number }) {
-  const progress = total ? done * 100 / total : 0;
-  return <svg class={styles.ring} viewBox="0 0 100 100" aria-hidden="true">
-    <circle class={styles.ringBackground} cx="50" cy="50" r="44" />
-    <circle class={styles.ringForeground} cx="50" cy="50" r="44" pathLength="100" transform="rotate(-90 50 50)" stroke-dasharray={`${progress} 100`} />
-  </svg>;
+function errorText(error: { kind: string; status?: number } | null): string {
+  if (!error) return '';
+  if (error.kind === 'missing-session') return 'Waiting for the frame connection.';
+  if (error.kind === 'wrong-origin') return 'Open HomeHQ from the frame to edit this list.';
+  if (error.kind === 'http' && error.status === 400) return 'Check the task details and try again.';
+  if (error.kind === 'http' && error.status === 404) return 'That task is no longer available. Refresh the list.';
+  if (error.kind === 'http' && error.status === 409) return 'That task has already been completed.';
+  return 'The To-do list could not be updated. Try again.';
 }
 
-function TaskLane({ ownerId, activeRoutine, pending, today, onToggle }: { ownerId: string; activeRoutine: string; pending: ReadonlySet<string>; today: number; onToggle(id: string): void }) {
-  const state = tasksStore.value;
-  const person = tasksStore.person(ownerId);
-  const items = state.tasks.filter(task => task.routineId === activeRoutine && task.ownerId === ownerId)
-    .sort((left, right) => Number(left.done) - Number(right.done) || Number(right.overdue) - Number(left.overdue));
-  const completed = items.filter(item => item.done).length;
-  const complete = items.length > 0 && completed === items.length;
-  const starCount = state.stars[ownerId];
-  const style = person ? { '--c': person.color, '--c-rgb': person.rgb, '--c-ink': person.ink } : undefined;
-
-  return <section class={`${styles.lane}${complete ? ` ${styles.laneComplete}` : ''}`} data-lane={ownerId} style={style}>
-    <header class={styles.laneHeader}>
-      {person && <span class={styles.avatar} aria-hidden="true">{ownerId === 'any' ? '★' : person.name[0]}</span>}
-      <div class={styles.ownerName}><b>{ownerId === 'any' ? 'Anyone' : person?.name ?? 'Household'}</b>
-        {starCount !== undefined
-          ? <span class={styles.stars} aria-label={`${starCount} stars`}>★ <span class={styles.number}>{starCount}</span></span>
-          : <span class={styles.ownerSub}>{ownerId === 'any' ? 'Up for grabs' : items.length ? `${completed} of ${items.length}` : 'Nothing'}</span>}
-      </div>
-      <div class={styles.progress} aria-label={`${completed} of ${items.length} complete`}>
-        <ProgressRing done={completed} total={items.length} />
-        <span class={styles.progressNumber}>{complete ? '✓' : items.length ? `${completed}/${items.length}` : '–'}</span>
-      </div>
-    </header>
-    <div class={styles.taskList}>
-      {items.length ? items.map(item => <TaskRow key={item.id} item={item} personName={item.doneBy ? tasksStore.person(item.doneBy)?.name : undefined}
-        pending={pending.has(item.id)} onToggle={() => onToggle(item.id)} />) : <div class={styles.emptyLane}>Nothing this {activeRoutine === 'evening' ? 'evening' : activeRoutine === 'morning' ? 'morning' : 'afternoon'}</div>}
-      {complete && <div class={styles.allDone}>All done<i>!</i></div>}
+function TaskRow({ task, completed, onComplete, onDelete }: {
+  task: TodoTask;
+  completed: boolean;
+  onComplete(): void;
+  onDelete(): void;
+}) {
+  return <li class={styles.taskRow} data-task-id={task.id} data-task-state={completed ? 'done' : 'open'}>
+    <div class={styles.taskCopy}>
+      <b>{task.title}</b>
+      <span class={styles.taskMeta}>
+        {task.date !== task.createdDate && <>Added {task.createdDate} · </>}
+        {task.overdue && !completed ? `Overdue ${task.overdueDays} ${task.overdueDays === 1 ? 'day' : 'days'}` : completed ? `Completed ${task.completedDate}` : `For ${task.date}`}
+      </span>
     </div>
-    {state.week[ownerId] && <div class={styles.week}>
-      <div class={styles.weekLabel}>This week</div>
-      <div class={styles.weekRow}>{weekdays.map((day, index) => {
-        const status = index > today ? styles.weekFuture : index === today ? styles.weekToday : state.week[ownerId][index] ? styles.weekHit : styles.weekMiss;
-        return <span class={status}><i />{day}</span>;
-      })}</div>
-    </div>}
-  </section>;
-}
-
-function TaskRow({ item, personName, pending, onToggle }: { item: TaskItem; personName?: string; pending: boolean; onToggle(): void }) {
-  return <button type="button" class={`${styles.task}${item.done ? ` ${styles.taskDone}` : ''}${pending ? ` ${styles.taskChecking}` : ''}${item.overdue && !item.done ? ` ${styles.taskOverdue}` : ''}`}
-    data-ch={item.id} data-task-id={item.id} data-owner={item.ownerId} data-task-state={pending ? 'checking' : item.done ? 'done' : 'open'} data-done-by={item.doneBy ?? ''} aria-pressed={item.done} onClick={onToggle}>
-    <span class={styles.taskEmoji}>{item.emoji}<span class={styles.taskCheck}><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg></span></span>
-    <span class={styles.taskText}><b>{item.title}</b>
-      {item.overdue && !item.done ? <small class={styles.late}>Overdue</small>
-        : item.stars ? <small>★ {item.stars}{personName ? ` · ${personName}` : ''}</small>
-          : personName ? <small>by {personName}</small> : null}
-    </span>
-  </button>;
+    <div class={styles.taskActions}>
+      {!completed && <button type="button" class={styles.completeButton} onClick={onComplete}>Complete</button>}
+      <button type="button" class={styles.deleteButton} aria-label={`Delete ${task.title}`} onClick={onDelete}>Delete</button>
+    </div>
+  </li>;
 }
 
 export function TasksView({ app, active }: { app: Dashboard; active: boolean }) {
-  const [selectedRoutine, setSelectedRoutine] = useState<string | null>(null);
-  const pending = pendingTasks.value;
+  const [selectedDate, setSelectedDate] = useState(() => localDate(app.now()));
+  const [title, setTitle] = useState('');
+  const today = localDate(app.now());
   const state = tasksStore.value;
-  const automatic = state.routines.find(routine => app.now().getHours() >= routine.from && app.now().getHours() < routine.to)
-    ?? state.routines[state.routines.length - 1];
-  const routine = state.routines.find(item => item.id === selectedRoutine) ?? automatic;
-  const routineItems = routine ? state.tasks.filter(item => item.routineId === routine.id) : [];
-  const completed = routineItems.filter(item => item.done).length;
-  const today = (app.now().getDay() + 6) % 7;
+  const checklist = state.checklist?.selectedDate === selectedDate ? state.checklist : null;
 
   useEffect(() => {
-    if (active) taskTimers.resume(); else taskTimers.pause();
-  }, [active]);
+    if (active) void tasksStore.load(selectedDate, today);
+  }, [active, selectedDate, today]);
 
-  function toggle(itemId: string) {
-    const item = tasksStore.value.tasks.find(task => task.id === itemId);
-    if (!item || pending.has(itemId)) return;
-    if (item.done) { tasksStore.undo(itemId); return; }
-    if (item.ownerId === 'any') { app.openFloatingView?.({ kind: 'task-attribution', choreId: item.id }); return; }
-    scheduleCompletion(app, item.id);
+  async function addTask(event: Event) {
+    event.preventDefault();
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return;
+    const result = await tasksStore.add(cleanTitle, selectedDate, today, app.now().getTime());
+    if (!result.ok) {
+      app.toast(errorText(result.error), { tone: 'error' });
+      return;
+    }
+    setTitle('');
+    app.toast('Task added', { icon: 'check' });
   }
 
+  async function complete(task: TodoTask) {
+    const result = await tasksStore.complete(task, today, app.now().getTime());
+    app.toast(result.ok ? 'Task completed' : errorText(result.error), { icon: result.ok ? 'check' : undefined, tone: result.ok ? 'default' : 'error' });
+  }
+
+  async function remove(task: TodoTask) {
+    if (!window.confirm(`Permanently delete “${task.title}”?`)) return;
+    const result = await tasksStore.delete(task, today);
+    app.toast(result.ok ? 'Task deleted' : errorText(result.error), { icon: result.ok ? 'check' : undefined, tone: result.ok ? 'default' : 'error' });
+  }
+
+  const activeTasks = checklist?.active ?? [];
+  const completedTasks = checklist?.completed ?? [];
   return <div class={styles.tasks}>
     <header class={styles.header}>
-      <div class={styles.title}><div class="label">{routine && automatic?.id === routine.id ? 'Right now · ' : ''}{routine?.range ?? 'Any time'}</div><h1 class="serif">{routine?.name ?? 'To-do'}</h1></div>
-      {state.routines.length > 1 && <div class={styles.segments} role="group" aria-label="Task time of day">
-        {state.routines.map(item => <button type="button" class={selectedRoutine === item.id || (!selectedRoutine && automatic?.id === item.id) ? styles.segmentActive : styles.segment}
-          aria-pressed={(selectedRoutine ?? automatic?.id) === item.id} onClick={() => setSelectedRoutine(item.id === automatic?.id ? null : item.id)}>{item.name}</button>)}
-      </div>}
-      <div class={styles.total}><span class={styles.number}>{completed}<small>/{routineItems.length}</small></span><div class={styles.bar}><i style={{ width: `${routineItems.length ? completed / routineItems.length * 100 : 0}%` }} /></div><span class="label">done</span></div>
+      <div class={styles.title}><div class="label">Household list</div><h1 class="serif">To-do</h1></div>
+      <div class={styles.dateControls} aria-label="Checklist date">
+        <button type="button" aria-label="Previous day" onClick={() => setSelectedDate(date => shiftDate(date, -1))}>‹</button>
+        <input aria-label="Selected checklist date" type="date" value={selectedDate} onInput={event => setSelectedDate(event.currentTarget.value)} />
+        <button type="button" aria-label="Next day" onClick={() => setSelectedDate(date => shiftDate(date, 1))}>›</button>
+        <button type="button" class={styles.todayButton} onClick={() => setSelectedDate(today)}>Today</button>
+      </div>
+      <div class={styles.dateCaption}>{selectedDate === today ? 'Today' : selectedDate}</div>
     </header>
-    {routineItems.length ? <div class={styles.lanes}>{lanes.map(ownerId => <TaskLane key={ownerId} ownerId={ownerId} activeRoutine={routine!.id} pending={pending} today={today} onToggle={toggle} />)}</div>
-      : <div class={styles.emptyState}>No active tasks</div>}
-  </div>;
-}
 
-export function TaskAttribution({ app, choreId }: { app: Dashboard; choreId: string }) {
-  const item = tasksStore.value.tasks.find(task => task.id === choreId);
-  if (!item) return null;
-  return <section class="sheet-pad" aria-labelledby="task-attribution-title">
-    <div class="label">{item.emoji} {item.title}</div><h2 class="serif sheet-h" id="task-attribution-title">Who did it?</h2>
-    <div class="add-who add-who--big">{tasksStore.value.people.map(person => <button type="button" class="who-btn" data-by={person.id} style={{ '--c': person.color, '--c-rgb': person.rgb, '--c-ink': person.ink }}
-      onClick={() => { app.closeSheet(); scheduleCompletion(app, item.id, person.id); }}>
-      <span class="avatar" style={{ width: 88, height: 88, fontSize: 34 }}>{person.name[0]}</span><span>{person.name}</span>
-    </button>)}</div>
-  </section>;
+    <form class={styles.addForm} onSubmit={addTask}>
+      <label class={styles.visuallyHidden} for="todo-title">Add a task</label>
+      <input id="todo-title" value={title} placeholder="Add a task…" maxlength={200}
+        onInput={event => setTitle(event.currentTarget.value)} />
+      <button type="submit" disabled={!title.trim() || state.saving}>Add task</button>
+    </form>
+
+    {state.error && <p class={styles.error} role="alert">{errorText(state.error)} <button type="button" onClick={() => void tasksStore.load(selectedDate, today)}>Try again</button></p>}
+    {state.loading && !checklist && <p class={styles.status} role="status">Loading tasks…</p>}
+    {!state.loading && !state.error && checklist && <div class={styles.lists}>
+      <section class={styles.listSection} aria-labelledby="active-tasks-title">
+        <header class={styles.sectionHeader}><h2 id="active-tasks-title">Active</h2><span>{activeTasks.length}</span></header>
+        {activeTasks.length ? <ul class={styles.taskList}>{activeTasks.map(task => <TaskRow key={task.id} task={task} completed={false}
+          onComplete={() => void complete(task)} onDelete={() => void remove(task)} />)}</ul>
+          : <p class={styles.empty}>Nothing due on this date.</p>}
+      </section>
+      <section class={styles.listSection} aria-labelledby="completed-tasks-title">
+        <header class={styles.sectionHeader}><h2 id="completed-tasks-title">Completed</h2><span>{completedTasks.length}</span></header>
+        {completedTasks.length ? <ul class={`${styles.taskList} ${styles.completedList}`}>{completedTasks.map(task => <TaskRow key={task.id} task={task} completed
+          onComplete={() => undefined} onDelete={() => void remove(task)} />)}</ul>
+          : <p class={styles.empty}>Completed tasks stay here until the end of their creation month.</p>}
+      </section>
+    </div>}
+  </div>;
 }
