@@ -1,6 +1,5 @@
 package com.amoah.homehq.app;
 
-import com.amoah.homehq.NavigationService;
 import com.amoah.homehq.calendar.CalendarRepository;
 import com.amoah.homehq.calendar.CalendarRequestParser;
 import com.amoah.homehq.photos.PhotoRepository;
@@ -115,6 +114,9 @@ public class MainActivity extends Activity {
   private final Handler handler = new Handler(Looper.getMainLooper());
   // Not cleared in onDestroy, so a navigation rebind that has started always finishes.
   private final Handler rebindHandler = new Handler(Looper.getMainLooper());
+  private final Runnable completeNavigationRebind = () ->
+      setNavigationServices(navigationServicesForCurrentState());
+  private final Runnable checkNavigationBinding = this::checkNavigationBinding;
   private final ExecutorService portalWorker = Executors.newSingleThreadExecutor();
   private final TouchHoldPolicy exitHold = new TouchHoldPolicy(EXIT_SLOP_PX, EXIT_HOLD_MS);
   private String retryUrl;
@@ -259,6 +261,7 @@ public class MainActivity extends Activity {
 
       @Override
       public void onPageCommitVisible(WebView view, String url) {
+        if (!WebViewPolicy.isCurrentPage(mainUrl, url)) return;
         // The retry reached the server and is drawing; let a slow page finish.
         handler.removeCallbacks(stall);
         shareCalendarSession(view, url);
@@ -266,6 +269,7 @@ public class MainActivity extends Activity {
 
       @Override
       public void onPageFinished(WebView view, String url) {
+        if (!WebViewPolicy.isCurrentPage(mainUrl, url)) return;
         shareCalendarSession(view, url);
         if (WebViewPolicy.shouldHideOffline(pageFailed, retryPending)) {
           offline.setVisibility(View.GONE);
@@ -276,6 +280,7 @@ public class MainActivity extends Activity {
       @Override
       @SuppressWarnings("deprecation")
       public void onReceivedError(WebView view, int code, String desc, String failingUrl) {
+        if (!WebViewPolicy.isCurrentPage(mainUrl, failingUrl)) return;
         if (portalMode) {
           // The sign-in page itself didn't load; the next portal check loads it again.
           Log.w(TAG, "Wi-Fi sign-in page failed (" + desc + ")");
@@ -294,6 +299,7 @@ public class MainActivity extends Activity {
 
       @Override
       public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse res) {
+        if (!WebViewPolicy.isCurrentPage(mainUrl, req.getUrl().toString())) return;
         // A hosting proxy answers with its own error page while the app restarts or deploys
         // ("upstream connect error ... 503"). That page has no reload code of its own, so the dashboard
         // would show it until someone reloads by hand. Treat a 5xx on the page itself as a failed load.
@@ -390,7 +396,7 @@ public class MainActivity extends Activity {
     calendar.refresh(false, false);
     web.resumeTimers();
     web.onResume();
-    NavigationService.setDashboardVisible(true);
+    com.amoah.homehq.app.NavigationService.setDashboardVisible(true);
     if (portalMode) {
       handler.removeCallbacks(portalCheck);
       handler.post(portalCheck);
@@ -414,8 +420,8 @@ public class MainActivity extends Activity {
     handler.removeCallbacks(retry);
     handler.removeCallbacks(stall);
     handler.removeCallbacks(portalCheck);
-    NavigationService.setDashboardVisible(false);
-    if (!NavigationService.isConnected()) showReturnButton();
+    com.amoah.homehq.app.NavigationService.setDashboardVisible(false);
+    if (!isNavigationServiceConnected()) showReturnButton();
     super.onPause();
   }
 
@@ -973,7 +979,7 @@ public class MainActivity extends Activity {
         case LAUNCHER:
           break;
       }
-      if (!NavigationService.isConnected() && !showReturnButton()) {
+      if (!isNavigationServiceConnected() && !showReturnButton()) {
         return "HomeHQ needs permission to display over other apps so you can return from Android settings.";
       }
       if (plan.action == SettingsPolicy.Action.LAUNCHER) openLauncher();
@@ -1034,37 +1040,67 @@ public class MainActivity extends Activity {
    */
   private void keepNavigationEnabled() {
     if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) return;
-    String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-    String others = withoutNavigation(cur);
-    if (!isNavigationListed(cur)) {
-      setNavigationServices(others.isEmpty() ? navigationService() : others + ":" + navigationService());
+    String services = enabledAccessibilityServices();
+    boolean listed = isNavigationListed(services);
+    boolean accessibilityEnabled = Settings.Secure.getInt(
+        getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
+    NavigationPolicy.Rebind rebind =
+        NavigationPolicy.planRebind(listed, accessibilityEnabled, isNavigationServiceConnected());
+    if (rebind == NavigationPolicy.Rebind.LIST_SERVICE) {
+      setNavigationServices(withNavigation(services));
       Log.i(TAG, "Re-enabled navigation service");
       return;
     }
-    // Some firmware keeps the selected service but resets only the master switch at boot. On a
-    // PF1508 (Android 15) the switch alone doesn't bind the service, so still check it below.
-    int enabled = Settings.Secure.getInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0);
-    if (enabled != 1) setAccessibilityEnabled();
-    handler.postDelayed(() -> {
-      if (NavigationService.isConnected()) return;
-      // Writing the same list doesn't notify Android, so take the service off and put it back.
-      setNavigationServices(others);
-      rebindHandler.postDelayed(() -> setNavigationServices(cur), NAV_REBIND_MS);
-      Log.i(TAG, "Navigation service listed but not running, rebinding");
-    }, NAV_CHECK_MS);
+    if (rebind == NavigationPolicy.Rebind.ENABLE_ACCESSIBILITY) {
+      setAccessibilityEnabled();
+    }
+    if (rebind != NavigationPolicy.Rebind.NONE) {
+      handler.postDelayed(checkNavigationBinding, NAV_CHECK_MS);
+    }
+  }
+
+  private void checkNavigationBinding() {
+    if (isNavigationServiceConnected()) return;
+    String services = enabledAccessibilityServices();
+    // Writing the same list does not notify Android, so remove and restore the service.
+    setNavigationServices(withoutNavigation(services));
+    rebindHandler.postDelayed(completeNavigationRebind, NAV_REBIND_MS);
+    Log.i(TAG, "Navigation service listed but not running, rebinding");
   }
 
   private String navigationService() {
     return getPackageName() + "/" + NavigationService.class.getName();
   }
 
+  private String enabledAccessibilityServices() {
+    return Settings.Secure.getString(
+        getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+  }
+
+  private String navigationServicesForCurrentState() {
+    return withNavigation(enabledAccessibilityServices());
+  }
+
+  private String withNavigation(String services) {
+    String others = withoutNavigation(services);
+    return others.isEmpty() ? navigationService() : others + ":" + navigationService();
+  }
+
   private boolean isNavigationListed(String services) {
-    return NavigationPolicy.containsService(services, getPackageName(), NavigationService.class.getName());
+    return NavigationPolicy.containsService(services, getPackageName(), manifestNavigationService());
   }
 
   /** The enabled services list without the navigation service. */
   private String withoutNavigation(String services) {
-    return NavigationPolicy.withoutService(services, getPackageName(), NavigationService.class.getName());
+    return NavigationPolicy.withoutService(services, getPackageName(), manifestNavigationService());
+  }
+
+  private String manifestNavigationService() {
+    return new ComponentName(this, NavigationService.class).getClassName();
+  }
+
+  private boolean isNavigationServiceConnected() {
+    return com.amoah.homehq.app.NavigationService.isConnected();
   }
 
   private void setNavigationServices(String services) {
@@ -1103,6 +1139,8 @@ public class MainActivity extends Activity {
     removeReturnButton();
     unregisterReceiver(networkChange);
     handler.removeCallbacksAndMessages(null);
+    rebindHandler.removeCallbacks(checkNavigationBinding);
+    rebindHandler.removeCallbacks(completeNavigationRebind);
     portalWorker.shutdownNow();
     if (bootanimThread != null) bootanimThread.interrupt();
     if (dashboard != null) dashboard.close();

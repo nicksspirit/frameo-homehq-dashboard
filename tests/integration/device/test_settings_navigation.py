@@ -41,6 +41,36 @@ def window_dump(serial):
     return adb_shell(serial, "dumpsys", "window", "windows")
 
 
+def wait_for_overlay(serial, present):
+    deadline = time.monotonic() + 4
+    actual = None
+    while time.monotonic() < deadline:
+        actual = OVERLAY.search(window_dump(serial))
+        if (actual is not None) == present:
+            return actual
+        time.sleep(0.2)
+    state = "present" if actual else "missing"
+    raise AssertionError(f"Expected HomeHQ navigation controls to be {'present' if present else 'missing'}, but they are {state}")
+
+
+def tap_node(serial, label):
+    remote_dump = f"/data/local/tmp/homehq-navigation-{getpid()}.xml"
+    try:
+        for _ in range(3):
+            adb_shell(serial, "uiautomator", "dump", remote_dump)
+            root = ET.fromstring(adb_shell(serial, "cat", remote_dump))
+            for node in root.iter("node"):
+                text = node.get("text", "")
+                if label in text or node.get("content-desc") == label:
+                    left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+                    adb_shell(serial, "input", "tap", (left + right) // 2, (top + bottom) // 2)
+                    return
+            time.sleep(0.5)
+    finally:
+        adb_shell(serial, "rm", "-f", remote_dump)
+    raise AssertionError(f"Settings control is missing: {label}")
+
+
 def open_system_submenu(serial):
     adb_shell(serial, "input", "swipe", 640, 685, 640, 230, 400)
     remote_dump = f"/data/local/tmp/homehq-navigation-{getpid()}.xml"
@@ -57,22 +87,21 @@ def open_system_submenu(serial):
     raise AssertionError("Android Settings: System submenu is missing")
 
 
-def open_settings(serial, row_y, destination):
+def open_settings(serial, label, destination):
     # The first tap can dismiss the screensaver. Start from the Today control before opening Settings.
     adb_shell(serial, "input", "tap", 36, 45)
     adb_shell(serial, "input", "tap", 36, 752)
     adb_shell(serial, "input", "swipe", 1100, 630, 1100, 180, 330)
-    adb_shell(serial, "input", "tap", 1020, row_y)
+    tap_node(serial, label)
     wait_for_activity(serial, destination)
 
 
 def tap_return_button(serial):
-    overlay = OVERLAY.search(window_dump(serial))
-    if not overlay:
-        raise AssertionError("HomeHQ navigation controls are missing")
-    left, top, right, bottom = map(int, overlay.groups())
+    left, top, right, bottom = map(int, wait_for_overlay(serial, True).groups())
     adb_shell(serial, "input", "tap", max(left, right - 36), (top + bottom) // 2)
-    return wait_for_activity(serial, HOMEHQ)
+    resumed_task = wait_for_activity(serial, HOMEHQ)
+    wait_for_overlay(serial, False)
+    return resumed_task
 
 
 class SettingsNavigationTest(unittest.TestCase):
@@ -86,32 +115,31 @@ class SettingsNavigationTest(unittest.TestCase):
         self.addCleanup(adb_shell, self.serial, "am", "start", "-W", "-n", HOMEHQ)
         adb_shell(self.serial, "am", "start", "-W", "-n", HOMEHQ)
         self.dashboard_task = wait_for_activity(self.serial, HOMEHQ)
+        wait_for_overlay(self.serial, False)
 
     def test_wifi_settings_returns_to_existing_dashboard(self):
         # Arrange
-        open_settings(self.serial, 216, WIFI)
+        open_settings(self.serial, "Change Wi-Fi", WIFI)
 
         # Act
         resumed_task = tap_return_button(self.serial)
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        self.assertIsNone(OVERLAY.search(window_dump(self.serial)))
 
     def test_android_settings_returns_to_existing_dashboard(self):
         # Arrange
-        open_settings(self.serial, 291, SETTINGS)
+        open_settings(self.serial, "Open Android settings", SETTINGS)
 
         # Act
         resumed_task = tap_return_button(self.serial)
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        self.assertIsNone(OVERLAY.search(window_dump(self.serial)))
 
     def test_system_submenu_returns_to_existing_dashboard(self):
         # Arrange
-        open_settings(self.serial, 291, SETTINGS)
+        open_settings(self.serial, "Open Android settings", SETTINGS)
         open_system_submenu(self.serial)
 
         # Act
@@ -119,4 +147,3 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        self.assertIsNone(OVERLAY.search(window_dump(self.serial)))

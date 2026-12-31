@@ -1,7 +1,21 @@
 package com.amoah.homehq.core;
 
 public final class NavigationPolicy {
+  public enum Rebind {
+    NONE,
+    LIST_SERVICE,
+    ENABLE_ACCESSIBILITY,
+    REBIND_LISTED_SERVICE
+  }
+
   private NavigationPolicy() { }
+
+  public static Rebind planRebind(boolean listed, boolean accessibilityEnabled, boolean connected) {
+    if (!listed) return Rebind.LIST_SERVICE;
+    if (!accessibilityEnabled) return Rebind.ENABLE_ACCESSIBILITY;
+    if (!connected) return Rebind.REBIND_LISTED_SERVICE;
+    return Rebind.NONE;
+  }
 
   public static boolean containsService(String entries, String packageName, String className) {
     String fullName = packageName + "/" + className;
