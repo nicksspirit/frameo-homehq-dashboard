@@ -12,19 +12,7 @@ public final class CalendarRangePolicy {
   private static final long DAY_MS = 86_400_000L;
   public enum Error { INVALID_DATE, INVALID_RANGE }
 
-  public static final class Range {
-    public final long from;
-    public final long until;
-    public final long previewFrom;
-    public final long previewUntil;
-
-    private Range(long from, long until, long previewFrom, long previewUntil) {
-      this.from = from;
-      this.until = until;
-      this.previewFrom = previewFrom;
-      this.previewUntil = previewUntil;
-    }
-  }
+  public record Range(long from, long until, long previewFrom, long previewUntil) {}
 
   private CalendarRangePolicy() { }
 

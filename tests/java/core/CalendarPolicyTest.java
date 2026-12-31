@@ -20,7 +20,7 @@ public final class CalendarPolicyTest {
         "2025-01-01", "2025-01-10", "2025-01-01", "2025-01-04", zone);
 
     equal(true, result.isOk());
-    equal(1735718400000L, result.value.from);
+    equal(1735718400000L, result.value.from());
   }
 
   private static void rejectsInvalidDatesAndRanges() {

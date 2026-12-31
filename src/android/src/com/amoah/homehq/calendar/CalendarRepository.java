@@ -190,7 +190,7 @@ public final class CalendarRepository implements AutoCloseable {
     CalendarRangePolicy.Range range = request.range;
     try {
       List<CalendarOccurrence> projection = source.project(
-          range.from, range.until, range.previewFrom, range.previewUntil);
+          range.from(), range.until(), range.previewFrom(), range.previewUntil());
       synchronized (this) {
         if (capturedRevision != revision) return state();
         return state().put("events", serialize(projection));
