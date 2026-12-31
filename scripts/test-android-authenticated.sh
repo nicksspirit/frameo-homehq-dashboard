@@ -17,12 +17,16 @@ TEST_BUILD="$ROOT/src/android/build/frameo-verification"
 TEST_APK="$TEST_BUILD/homehq-frameo-verification.apk"
 TEST_PACKAGE="com.amoah.homehq.frameoverification"
 TEST_RUNNER="android.test.InstrumentationTestRunner"
-TEST_CLASS="com.amoah.homehq.test.FrameoAuthenticatedWebViewTest"
+TEST_CLASS="${HOMEHQ_AUTH_TEST_CLASS:-com.amoah.homehq.test.FrameoAuthenticatedWebViewTest}"
 if [[ -n "${HOMEHQ_AUTH_TEST_METHOD:-}" ]]; then
   TEST_CLASS="$TEST_CLASS#${HOMEHQ_AUTH_TEST_METHOD}"
 fi
 MAIN_ACTIVITY="com.amoah.homehq/.MainActivity"
 REMOTE_APK="$TEST_BUILD/installed-homehq.apk"
+TEST_SOURCES=("$ROOT/tests/android/java/com/amoah/homehq/test/FrameoAuthenticatedWebViewTest.java")
+if [[ "$TEST_CLASS" == "com.amoah.homehq.test.FrameoCroissantsOwnerEntryTest" ]]; then
+  TEST_SOURCES+=("$ROOT/tests/android/java/com/amoah/homehq/test/FrameoCroissantsOwnerEntryTest.java")
+fi
 
 cleanup() {
   adb -s "$SERIAL" shell am force-stop "$TEST_PACKAGE" >/dev/null 2>&1 || true
@@ -50,7 +54,7 @@ mkdir -p "$TEST_BUILD/classes" "$TEST_BUILD/gen"
 javac -nowarn --release 17 \
   -classpath "$ANDROID_JAR:$TEST_BASE_JAR:$TEST_RUNNER_JAR:$ROOT/src/android/build/classes" \
   -d "$TEST_BUILD/classes" \
-  "$ROOT/tests/android/java/com/amoah/homehq/test/FrameoAuthenticatedWebViewTest.java"
+  "${TEST_SOURCES[@]}"
 "$BUILD_TOOLS/d8" --min-api 23 --lib "$ANDROID_JAR" --lib "$TEST_BASE_JAR" \
   --lib "$TEST_RUNNER_JAR" --output "$TEST_BUILD" \
   $(find "$TEST_BUILD/classes" -name '*.class')
@@ -107,12 +111,9 @@ if result.returncode == 0 and __import__("re").search(r"OK \([1-9][0-9]* tests?\
     if method:
         print(f"PASS: {method}")
     else:
-        print("PASS: authenticated routes, To-do delete cleanup, Croissants Whole Foods persistence, and keyed images")
+        print("PASS: authenticated routes, synthetic To-do and Shopping cleanup, and keyed images")
     raise SystemExit(0)
 print("FAIL: authenticated Frameo instrumentation did not pass")
-for line in result.stdout.splitlines():
-    if line.startswith("CROISSANTS_CHECK="):
-        print(line)
 for line in result.stdout.splitlines():
     if line.startswith((
         "INSTRUMENTATION_STATUS: class=",
@@ -153,11 +154,13 @@ if failure_type:
             "wrongImageKey returned an unexpected status",
             "missingImageKey returned an unexpected status",
             "sessionAsImageKey returned an unexpected status",
-            "Whole Foods Store missing from Shopping API",
-            "Croissants item missing from Shopping API",
-            "Croissants is not assigned to Whole Foods",
-            "Croissants Whole Foods Store missing in Shopping UI",
-            "HomeHQ did not return to Today after Croissants verification",
+            "Synthetic Store was not created",
+            "Synthetic item was not created",
+            "Synthetic item Store assignment is incorrect",
+            "Synthetic item was not visible in Shopping",
+            "Synthetic item cleanup failed",
+            "Synthetic Store cleanup failed",
+            "HomeHQ did not return to Today after Shopping verification",
             "HomeHQ did not return to Today after To-do verification",
             "WebView script did not finish before timeout",
             "WebView script returned no result",
@@ -185,19 +188,7 @@ if failure_type:
             "missingImageKey result field was missing or invalid",
             "sessionAsImageKey result field was missing or invalid",
         }
-        safe_messages.update({
-            f"Croissants Store stage: {stage}"
-            for stage in (
-                "read-snapshot", "match-current-shopping-rows", "open-shopping", "open-store-manager", "enable-store-submit",
-                "submit-store", "wait-for-store", "close-store-manager", "wait-for-store-control",
-                "reassign-unassigned-croissants", "add-croissants-through-ui", "verify-api-and-ui", "complete",
-            )
-        })
-        safe_messages.update({
-            f"Croissants API read failed: {reason}"
-            for reason in ("shopping-http-401", "shopping-http-403", "shopping-http-404", "shopping-http-500", "shopping-invalid-shape", "shopping-json-error", "shopping-network-error", "ui-flow-failed")
-        })
-        if message in safe_messages or message.startswith("Croissants flow failed at "):
+        if message in safe_messages or message.startswith("Synthetic Shopping flow failed at "):
             print(f"Failure: {message}")
 raise SystemExit(result.returncode or 1)
 PY

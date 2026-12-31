@@ -57,8 +57,6 @@ public final class FrameoAuthenticatedWebViewTest
         + ";storesArray=" + bool(result, "shoppingStoresArray")
         + ";itemCount=" + integer(result, "shoppingItemCount")
         + ";storeCount=" + integer(result, "shoppingStoreCount")
-        + ";croissants=" + bool(result, "shoppingCroissantsActive")
-        + ";wholeFoods=" + bool(result, "shoppingWholeFoodsStore")
         + ";errorCode=" + result.optString("shoppingErrorCode"));
 
     assertStatus(result, "weather", 200);
@@ -110,43 +108,49 @@ public final class FrameoAuthenticatedWebViewTest
     assertTrue("HomeHQ did not return to Today after To-do verification", bool(result, "returnedToToday"));
   }
 
-  public void testCroissantsWholeFoodsEntryPersistsThroughShoppingView() throws Exception {
+  public void testShoppingCleansUpOnlyItsSyntheticEntry() throws Exception {
     WebView web = awaitBundledWebView(getActivity());
     String runId = Long.toString(android.os.SystemClock.elapsedRealtime());
-    runAsyncScript(web, croissantsVerificationScript(runId));
+    runScript(web, "(window.__homehqShoppingSyntheticVerification='', 'ready')");
+    runAsyncScript(web, shoppingSyntheticVerificationScript(runId));
     long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
     String report = "";
     while (report.length() == 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
-      String candidate = runScript(web, "window.__homehqCroissantsVerification||''");
-      if (!candidate.isEmpty()) {
-        JSONObject envelope = new JSONObject(candidate);
-        if (runId.equals(envelope.optString("runId"))) report = candidate;
-      }
+      String candidate = runScript(web, "window.__homehqShoppingSyntheticVerification||''");
+      if (!candidate.isEmpty()) report = candidate;
       if (report.isEmpty()) Thread.sleep(100);
     }
-    assertTrue("Croissants verification did not finish", report.length() > 0);
+    assertTrue("Synthetic Shopping verification did not finish", report.length() > 0);
     JSONObject result;
     try {
       result = new JSONObject(report);
     } catch (org.json.JSONException malformedReport) {
-      fail("Croissants verification returned malformed data");
+      fail("Synthetic Shopping verification returned malformed data");
       return;
     }
-    assertTrue("Croissants flow failed at " + result.optString("stage") + ": "
-        + result.optString("reason") + "; " + result.optString("errorName") + ": "
-        + result.optString("errorMessage") + "\n" + result.optString("errorStack"),
-        bool(result, "readOk"));
-    android.util.Log.i("HomeHQCroissantsCheck", "stage=" + result.optString("stage")
-        + ";storeFound=" + bool(result, "storeFound")
-        + ";itemFound=" + bool(result, "itemFound")
+    android.util.Log.i("HomeHQShoppingSynthetic", "stage=" + result.optString("stage")
+        + ";runId=" + result.optString("runId")
+        + ";completed=" + bool(result, "completed")
+        + ";storeCreated=" + bool(result, "storeCreated")
+        + ";itemCreated=" + bool(result, "itemCreated")
         + ";storeMatch=" + bool(result, "storeMatch")
         + ";uiMatch=" + bool(result, "uiMatch")
+        + ";itemCleaned=" + bool(result, "itemCleaned")
+        + ";storeCleaned=" + bool(result, "storeCleaned")
         + ";returnedToToday=" + bool(result, "returnedToToday"));
-    assertTrue("Croissants Store stage: " + result.optString("stage"), bool(result, "storeFound"));
-    assertTrue("Croissants item missing from Shopping API", bool(result, "itemFound"));
-    assertTrue("Croissants is not assigned to Whole Foods", bool(result, "storeMatch"));
-    assertTrue("Croissants Whole Foods Store missing in Shopping UI", bool(result, "uiMatch"));
-    assertTrue("HomeHQ did not return to Today after Croissants verification", bool(result, "returnedToToday"));
+    assertTrue("Synthetic Shopping flow failed at " + result.optString("stage") + " run="
+        + result.optString("runId") + " storeCreated=" + bool(result, "storeCreated")
+        + " itemCreated=" + bool(result, "itemCreated") + " itemCleaned="
+        + bool(result, "itemCleaned") + " storeCleaned=" + bool(result, "storeCleaned")
+        + ": " + result.optString("errorName") + ": " + result.optString("errorMessage")
+        + "\n" + result.optString("errorStack"), bool(result, "completed"));
+    assertTrue("Synthetic Store was not created", bool(result, "storeCreated"));
+    assertTrue("Synthetic item was not created", bool(result, "itemCreated"));
+    assertTrue("Synthetic item Store assignment is incorrect", bool(result, "storeMatch"));
+    assertTrue("Synthetic item was not visible in Shopping", bool(result, "uiMatch"));
+    assertTrue("Synthetic item cleanup failed", bool(result, "itemCleaned"));
+    assertTrue("Synthetic Store cleanup failed", bool(result, "storeCleaned"));
+    assertTrue("HomeHQ did not return to Today after Shopping verification", bool(result, "returnedToToday"));
   }
 
   public void testShoppingSnapshotReadDiagnosticIsReadOnly() throws Exception {
@@ -173,9 +177,6 @@ public final class FrameoAuthenticatedWebViewTest
         + ";keys=" + result.optString("keys")
         + ";itemCount=" + result.optInt("itemCount", -1)
         + ";storeCount=" + result.optInt("storeCount", -1)
-        + ";wholeFoods=" + result.optBoolean("wholeFoods")
-        + ";croissants=" + result.optBoolean("croissants")
-        + ";croissantsStoreMatch=" + result.optBoolean("croissantsStoreMatch")
         + ";errorName=" + result.optString("errorName")
         + ";errorMessage=" + result.optString("errorMessage")
         + ";errorStack=" + result.optString("errorStack"));
@@ -309,122 +310,79 @@ public final class FrameoAuthenticatedWebViewTest
         """.replace("%s", encodedTitle);
   }
 
-  private static String croissantsVerificationScript(String runId) {
+  private static String shoppingSyntheticVerificationScript(String runId) {
     return """
         (async function(){
           const runId=%s;
-          const publish=result=>window.__homehqCroissantsVerification=JSON.stringify({...result,runId});
+          const storeName='HomeHQ verification Store '+runId;
+          const itemName='HomeHQ verification item '+runId;
           const origin='http://127.0.0.1:8765';
           const headers={'X-Home-HQ-Session':window.homeHQCalendarSession};
-          const read=async()=>{const response=await fetch(origin+'/api/shopping',{cache:'no-store',headers});if(!response.ok)throw new Error('shopping-http-'+response.status);const body=await response.json();if(!body||typeof body!=='object'||!Array.isArray(body.stores)||!Array.isArray(body.items))throw new Error('shopping-invalid-shape');return body;};
+          const publish=result=>window.__homehqShoppingSyntheticVerification=JSON.stringify({...result,runId});
+          const read=async()=>{const response=await fetch(origin+'/api/shopping',{cache:'no-store',headers});if(!response.ok)throw new Error('shopping-http-'+response.status);const body=await response.json();if(!body||!Array.isArray(body.stores)||!Array.isArray(body.items))throw new Error('shopping-invalid-shape');return body;};
+          const post=async(path,values)=>{const response=await fetch(origin+path+'?'+new URLSearchParams(values),{method:'POST',cache:'no-store',headers});if(!response.ok)throw new Error(path+'-http-'+response.status);return response.json();};
           const wait=async check=>{const deadline=Date.now()+10000;while(Date.now()<deadline){if(check())return true;await new Promise(resolve=>setTimeout(resolve,50));}return false;};
           const clickText=(root,text)=>[...document.querySelectorAll(root+' button')].find(button=>button.textContent.trim().startsWith(text))?.click();
-          const isCroissants=item=>String(item?.name||'').trim().toLowerCase()==='croissants';
-          const isWholeFoods=store=>/whole foods/i.test(String(store?.name||''));
           const setInput=(input,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
           const setSelect=(select,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,value);select.dispatchEvent(new Event('change',{bubbles:true}));};
-          let stage='read-snapshot';
+          let stage='check-unique-names';
+          let storeCreated=false,itemCreated=false,storeMatch=false,uiMatch=false,itemCleaned=false,storeCleaned=false,returnedToToday=false;
+          let failure=null;
           try{
             let snapshot=await read();
-            stage='match-current-shopping-rows';
-            let store=snapshot.stores.find(isWholeFoods);
-            let existing=snapshot.items.find(isCroissants);
-            const previousQuantity=existing?.quantity||1;
-            stage='remove-test-created-malformed-store';
-            for(const malformed of snapshot.stores.filter(candidate=>String(candidate?.name||'').trim()==='Whole+Foods')){
-              const removed=await fetch(origin+'/api/shopping/stores/remove?id='+encodeURIComponent(malformed.id),{method:'POST',cache:'no-store',headers});
-              if(!removed.ok)throw new Error('Malformed test Store cleanup returned HTTP '+removed.status);
-              snapshot=await removed.json();
-            }
-            store=snapshot.stores.find(isWholeFoods);
-            existing=snapshot.items.find(isCroissants);
-            if(existing&&existing.storeId&&(!store||existing.storeId!==store.id)){
-              publish({readOk:true,storeFound:!!store,itemFound:true,storeMatch:false,uiMatch:false,returnedToToday:false,stage:'store-conflict'});return;
-            }
+            if(snapshot.stores.some(store=>store.name===storeName)||snapshot.items.some(item=>item.name===itemName))throw new Error('synthetic-name-collision');
             stage='open-shopping';
             document.querySelector('#rail [data-go="shopping"]').click();
-            await wait(()=>!document.querySelector('#view-shopping').hidden);
-            if(!store){
-              stage='open-store-manager';
-              clickText('#view-shopping','Manage Stores');
-              await wait(()=>document.querySelector('#floating-dialog')?.open&&document.querySelector('#new-store'));
-              stage='enable-store-submit';
-              setInput(document.querySelector('#new-store'),'Whole Foods');
-              const addStoreButton=document.querySelector('#floating-dialog form button[type="submit"]');
-              if(!await wait(()=>addStoreButton&&!addStoreButton.disabled))throw new Error('Whole Foods Store add control stayed disabled');
-              stage='submit-store';
-              addStoreButton.click();
-              stage='wait-for-store';
-              for(let attempt=0;attempt<100;attempt++){
-                snapshot=await read();store=snapshot.stores.find(isWholeFoods);
-                if(store)break;await new Promise(resolve=>setTimeout(resolve,100));
-              }
-              if(!store)throw new Error('Whole Foods Store was not saved');
-              stage='close-store-manager';
-              clickText('#floating-dialog','Done');
-              await wait(()=>!document.querySelector('#floating-dialog')?.open);
-            }
-            stage='wait-for-store-control';
+            if(!await wait(()=>!document.querySelector('#view-shopping').hidden))throw new Error('shopping-did-not-open');
+            stage='open-store-manager';
+            clickText('#view-shopping','Manage Stores');
+            if(!await wait(()=>document.querySelector('#floating-dialog')?.open&&document.querySelector('#new-store')))throw new Error('store-manager-did-not-open');
+            setInput(document.querySelector('#new-store'),storeName);
+            const addStoreButton=document.querySelector('#floating-dialog form button[type="submit"]');
+            if(!await wait(()=>addStoreButton&&!addStoreButton.disabled))throw new Error('synthetic-store-add-disabled');
+            addStoreButton.click();
+            for(let attempt=0;attempt<100;attempt++){snapshot=await read();if(snapshot.stores.some(store=>store.name===storeName))break;await new Promise(resolve=>setTimeout(resolve,100));}
+            const store=snapshot.stores.find(candidate=>candidate.name===storeName);
+            if(!store)throw new Error('synthetic-store-not-saved');
+            storeCreated=true;
+            clickText('#floating-dialog','Done');
+            if(!await wait(()=>!document.querySelector('#floating-dialog')?.open))throw new Error('store-manager-did-not-close');
+            stage='add-synthetic-item';
             const storeSelect=document.querySelector('#view-shopping select[aria-label="Store"]');
-            if(!await wait(()=>[...storeSelect.options].some(option=>option.value===store.id)))throw new Error('Whole Foods Store did not appear in Shopping controls');
-            if(existing&&existing.storeId===null){
-              stage='reassign-unassigned-croissants';
-              const currentRow=[...document.querySelectorAll('#view-shopping [data-item-id]')]
-                .find(row=>row.textContent.toLowerCase().includes('croissants'));
-              if(!currentRow)throw new Error('Existing Croissants item is not visible');
-              currentRow.querySelector('[data-check]')?.click();
-              if(!await wait(()=>![...document.querySelectorAll('#view-shopping [data-item-id]')]
-                  .some(row=>row.textContent.toLowerCase().includes('croissants'))))throw new Error('Existing Croissants item did not clear');
-              for(let attempt=0;attempt<100;attempt++){
-                snapshot=await read();existing=snapshot.items.find(isCroissants);
-                if(!existing)break;await new Promise(resolve=>setTimeout(resolve,100));
-              }
+            if(!await wait(()=>[...storeSelect.options].some(option=>option.value===store.id)))throw new Error('synthetic-store-missing-from-list');
+            setInput(document.querySelector('#shopping-entry'),itemName);
+            setSelect(document.querySelector('#view-shopping select[aria-label="Category"]'),'Other');
+            setSelect(storeSelect,store.id);
+            const addItemButton=document.querySelector('#view-shopping form button[type="submit"]');
+            if(!await wait(()=>addItemButton&&!addItemButton.disabled))throw new Error('synthetic-item-add-disabled');
+            addItemButton.click();
+            for(let attempt=0;attempt<100;attempt++){snapshot=await read();if(snapshot.items.some(item=>item.name===itemName))break;await new Promise(resolve=>setTimeout(resolve,100));}
+            const item=snapshot.items.find(candidate=>candidate.name===itemName);
+            if(!item)throw new Error('synthetic-item-not-saved');
+            itemCreated=true;
+            storeMatch=item.storeId===store.id;
+            uiMatch=await wait(()=>[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row=>row.dataset.itemId===item.id&&row.textContent.includes(storeName)));
+            if(!storeMatch||!uiMatch)throw new Error('synthetic-item-store-not-visible');
+          }catch(error){failure=error;}
+          stage='cleanup-read-snapshot';
+          try{
+            let snapshot=await read();
+            if(itemCreated){
+              const item=snapshot.items.find(candidate=>candidate.name===itemName);
+              if(item){stage='cleanup-item';await post('/api/shopping/items/check',{id:item.id});stage='verify-item-cleanup';snapshot=await read();}
+              itemCleaned=!snapshot.items.some(candidate=>candidate.name===itemName);
             }
-            if(!existing){
-              stage='add-croissants-through-ui';
-              setInput(document.querySelector('#shopping-entry'),'Croissants');
-              setSelect(document.querySelector('#view-shopping select[aria-label="Category"]'),'Bakery');
-              setSelect(storeSelect,store.id);
-              const hasSuggestion=await wait(()=>[...document.querySelectorAll('#view-shopping [aria-label="Recyclable items"] button')]
-                .some(button=>button.textContent.trim().startsWith('Croissants')));
-              if(hasSuggestion)clickText('#view-shopping [aria-label="Recyclable items"]','Croissants');
-              else{
-                const addItemButton=document.querySelector('#view-shopping form button[type="submit"]');
-                if(!await wait(()=>addItemButton&&!addItemButton.disabled))throw new Error('Croissants add control stayed disabled');
-                addItemButton.click();
-              }
-              for(let attempt=0;attempt<100;attempt++){
-                snapshot=await read();existing=snapshot.items.find(isCroissants);
-                if(existing)break;await new Promise(resolve=>setTimeout(resolve,100));
-              }
-              for(let amount=1;amount<previousQuantity&&existing;amount++){
-                await wait(()=>[...document.querySelectorAll('#view-shopping [data-item-id]')]
-                  .some(candidate=>candidate.textContent.toLowerCase().includes('croissants')));
-                const row=[...document.querySelectorAll('#view-shopping [data-item-id]')]
-                  .find(candidate=>candidate.textContent.toLowerCase().includes('croissants'));
-                row?.querySelector('.quantity button:last-child')?.click();
-                for(let attempt=0;attempt<100;attempt++){
-                  snapshot=await read();existing=snapshot.items.find(isCroissants);
-                  if(existing?.quantity===amount+1)break;await new Promise(resolve=>setTimeout(resolve,100));
-                }
-              }
+            if(storeCreated){
+              const store=snapshot.stores.find(candidate=>candidate.name===storeName);
+              if(store){stage='cleanup-store';await post('/api/shopping/stores/remove',{id:store.id});stage='verify-store-cleanup';snapshot=await read();}
+              storeCleaned=!snapshot.stores.some(candidate=>candidate.name===storeName);
             }
-            snapshot=await read();
-            stage='verify-api-and-ui';
-            store=snapshot.stores.find(isWholeFoods);
-            existing=snapshot.items.find(isCroissants);
-            const storeFound=!!store;
-            const itemFound=!!existing;
-            const storeMatch=!!existing&&!!store&&existing.storeId===store.id;
-            const itemVisible=await wait(()=>[...document.querySelectorAll('#view-shopping [data-item-id]')]
-              .some(row=>row.textContent.toLowerCase().includes('croissants')));
-            const row=[...document.querySelectorAll('#view-shopping [data-item-id]')]
-              .find(candidate=>candidate.textContent.toLowerCase().includes('croissants'));
-            const uiMatch=itemVisible&&!!store&&row.textContent.includes(store.name);
-            document.querySelector('#rail [data-go="home"]').click();
-            const returnedToToday=await wait(()=>!document.querySelector('#view-home').hidden);
-            publish({readOk:true,storeFound,itemFound,storeMatch,uiMatch,returnedToToday,stage:'complete'});
-          }catch(error){const message=String(error&&error.message||error);const reason=/^shopping-(http-[0-9]+|invalid-shape)$/.test(message)?message:stage==='read-snapshot'&&error?.name==='SyntaxError'?'shopping-json-error':'ui-flow-failed';const safe=value=>String(value||'').split(String(window.homeHQCalendarSession||'')).join('[SESSION]').replace(/https?:\\/\\/[^\\s\\"'<>)]*/g,'[URL]').slice(0,600);publish({readOk:reason==='ui-flow-failed',storeFound:false,itemFound:false,storeMatch:false,uiMatch:false,returnedToToday:false,stage,reason,errorName:String(error&&error.name||'Error'),errorMessage:safe(message),errorStack:safe(error&&error.stack||'').split('\\n').slice(0,5).join('\\n')});}
+          }catch(error){if(!failure)failure=error;}
+          document.querySelector('#rail [data-go="home"]')?.click();
+          returnedToToday=await wait(()=>!document.querySelector('#view-home').hidden);
+          const safe=value=>String(value||'').split(String(window.homeHQCalendarSession||'')).join('[SESSION]').slice(0,500);
+          publish({completed:!failure,stage,storeCreated,itemCreated,storeMatch,uiMatch,itemCleaned,storeCleaned,returnedToToday,
+            errorName:String(failure&&failure.name||''),errorMessage:safe(failure&&failure.message||''),errorStack:safe(failure&&failure.stack||'').split('\\n').slice(0,4).join('\\n')});
         })()
         """.replace("%s", JSONObject.quote(runId));
   }
@@ -456,13 +414,9 @@ public final class FrameoAuthenticatedWebViewTest
             bodyChars=JSON.stringify(body).length;
             stage='snapshot-shape';
             if(!body||typeof body!=='object'||!Array.isArray(body.stores)||!Array.isArray(body.items))throw new Error('shopping-invalid-shape');
-            stage='match-current-rows';
-            const store=body.stores.find(candidate=>/whole foods/i.test(String(candidate&&candidate.name||'')));
-            const item=body.items.find(candidate=>String(candidate&&candidate.name||'').trim().toLowerCase()==='croissants');
             publish({ok:true,stage,status,contentType,bodyChars,keys:body&&typeof body==='object'?Object.keys(body).join(','):'',
               itemsArray:Array.isArray(body&&body.items),storesArray:Array.isArray(body&&body.stores),
-              itemCount:body.items.length,storeCount:body.stores.length,wholeFoods:!!store,croissants:!!item,
-              croissantsStoreMatch:!!item&&!!store&&item.storeId===store.id});
+              itemCount:body.items.length,storeCount:body.stores.length});
           }catch(error){
             errorName=String(error&&error.name||'Error');
             errorMessage=sanitize(error&&error.message||error);
@@ -513,8 +467,6 @@ public final class FrameoAuthenticatedWebViewTest
         + "shoppingItemsArray:Array.isArray(shoppingBody&&shoppingBody.items),shoppingStoresArray:Array.isArray(shoppingBody&&shoppingBody.stores),"
         + "shoppingItemCount:Array.isArray(shoppingBody&&shoppingBody.items)?shoppingBody.items.length:-1,"
         + "shoppingStoreCount:Array.isArray(shoppingBody&&shoppingBody.stores)?shoppingBody.stores.length:-1,"
-        + "shoppingCroissantsActive:Array.isArray(shoppingBody&&shoppingBody.items)&&shoppingBody.items.some(item=>String(item&&item.name||'').trim().toLowerCase()==='croissants'),"
-        + "shoppingWholeFoodsStore:Array.isArray(shoppingBody&&shoppingBody.stores)&&shoppingBody.stores.some(store=>/whole foods/i.test(String(store&&store.name||''))),"
         + "shoppingErrorCode:shoppingBody&&typeof shoppingBody.error==='string'?shoppingBody.error:'',shoppingFetchError,photos:photosResponse.status,"
         + "brightness:brightness.status,openapi:schemaResponse.status,schemaMatches:schemaSha===" + expected + ","
         + "photoCount:(photoBody.photos||[]).length,display:imageResults.raw?imageResults.raw.status:0,"
