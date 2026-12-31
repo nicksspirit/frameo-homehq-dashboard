@@ -1,6 +1,7 @@
 package com.amoah.homehq.weather;
 
 import com.amoah.homehq.core.Strings;
+import com.amoah.homehq.json.JsonObjects;
 
 import android.content.Context;
 import android.os.Handler;
@@ -181,17 +182,7 @@ final class LocationRepository implements AutoCloseable {
           } else {
             JSONObject response = readJson(connection);
             JSONArray results = response.optJSONArray("results");
-            if (results != null) {
-              for (int i = 0; i < results.length() && i < SEARCH_RESULTS; i++) {
-                JSONObject result = results.optJSONObject(i);
-                if (result == null || !result.has("latitude") || !result.has("longitude")) continue;
-                double latitude = result.getDouble("latitude");
-                double longitude = result.getDouble("longitude");
-                String id = result.has("id") ? result.get("id").toString() : id(latitude, longitude);
-                places.add(new Place(id, placeLabel(result), latitude, longitude,
-                    result.optString("timezone", "")));
-              }
-            }
+            if (results != null) places.addAll(readPlaces(results, SEARCH_RESULTS));
           }
         } finally {
           connection.disconnect();
@@ -211,6 +202,21 @@ final class LocationRepository implements AutoCloseable {
         callback.complete(result, resultOutcome);
       });
     });
+  }
+
+  static List<Place> readPlaces(final JSONArray results, final int limit)
+      throws org.json.JSONException {
+    List<Place> places = new ArrayList<>();
+    for (JSONObject result : JsonObjects.iterObjects(results, limit)) {
+      if (result == null || !result.has("latitude") || !result.has("longitude")) continue;
+
+      double latitude = result.getDouble("latitude");
+      double longitude = result.getDouble("longitude");
+      String id = result.has("id") ? result.get("id").toString() : id(latitude, longitude);
+      places.add(new Place(id, placeLabel(result), latitude, longitude,
+          result.optString("timezone", "")));
+    }
+    return places;
   }
 
   private static JSONObject readJson(HttpURLConnection connection) throws IOException {

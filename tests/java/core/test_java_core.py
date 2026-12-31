@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import tempfile
@@ -5,6 +6,9 @@ import unittest
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
+ANDROID_HOME = pathlib.Path(os.environ.get("ANDROID_HOME", "/opt/homebrew/share/android-commandlinetools"))
+ANDROID_JAR = ANDROID_HOME / "platforms/android-34/android.jar"
+JSON_JAR = ROOT / "src/android/.deps/json-20240303.jar"
 
 
 class JavaCoreTests(unittest.TestCase):
@@ -15,6 +19,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/Result.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/Strings.java",
+                ROOT / "src/android/src/com/amoah/homehq/json/JsonObjects.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/DashboardUrlPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/NavigationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/PortalPolicy.java",
@@ -31,6 +36,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperation.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/LocationOutcome.java",
+                ROOT / "src/android/src/com/amoah/homehq/weather/LocationRepository.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherUnitPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperationTicket.java",
@@ -48,12 +54,14 @@ class JavaCoreTests(unittest.TestCase):
                 pathlib.Path(__file__).with_name("ClockStatusWorkerTest.java"),
                 pathlib.Path(__file__).with_name("WeatherForecastPolicyTest.java"),
                 pathlib.Path(__file__).with_name("WeatherLifecyclePolicyTest.java"),
+                pathlib.Path(__file__).with_name("LocationRepositoryIterationTest.java"),
             ]
 
             # Act
             subprocess.run(
-                ["javac", "--release", "17", "-d", build_dir,
-                 *map(str, sources)],
+                ["javac", "--release", "17", "-classpath",
+                 os.pathsep.join((str(ANDROID_JAR), str(JSON_JAR))),
+                 "-d", build_dir, *map(str, sources)],
                 check=True,
                 cwd=ROOT,
                 capture_output=True,
@@ -123,6 +131,14 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            location_iteration = subprocess.run(
+                ["java", "-classpath", os.pathsep.join((str(build_dir), str(JSON_JAR))),
+                 "com.amoah.homehq.weather.LocationRepositoryIterationTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
 
             # Assert
             self.assertEqual(result.returncode, 0)
@@ -134,6 +150,7 @@ class JavaCoreTests(unittest.TestCase):
             self.assertEqual(clock_worker.returncode, 0)
             self.assertEqual(weather_policy.returncode, 0)
             self.assertEqual(weather_lifecycle.returncode, 0)
+            self.assertEqual(location_iteration.returncode, 0)
 
 
 if __name__ == "__main__":

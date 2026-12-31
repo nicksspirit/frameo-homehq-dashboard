@@ -1,9 +1,8 @@
 package com.amoah.homehq.photos;
 
 import com.amoah.homehq.calendar.CalendarSource;
+import com.amoah.homehq.json.JsonObjects;
 import com.amoah.homehq.db.HomeHQDatabase;
-
-import com.amoah.homehq.calendar.CalendarSource;
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -63,8 +62,8 @@ public final class PhotoRepository implements AutoCloseable {
       if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Photo storage unavailable");
       try (InputStream input = assets.open("photos/manifest.json")) {
         JSONArray manifest = new JSONArray(CalendarSource.readText(input, 64 * 1024));
-        for (int i = 0; i < manifest.length(); i++) {
-          JSONObject photo = manifest.getJSONObject(i);
+        for (JSONObject photo : JsonObjects.iterObjects(manifest, manifest.length())) {
+          if (photo == null) throw new JSONException("Photo manifest entry is not an object");
           try {
             importPhoto(db, photo.getString("id"), photo.getString("name"));
           } catch (IOException | RuntimeException failure) {
