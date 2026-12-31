@@ -534,10 +534,10 @@ public class MainActivity extends Activity {
       com.amoah.homehq.weather.WeatherStatusProjection.Failure failure =
           com.amoah.homehq.weather.WeatherStatusProjection.failure(status.error,
               status.failureCategory, status.failureDetail);
-      result.put("failureCategory", failure.category == null
-          ? org.json.JSONObject.NULL : failure.category);
-      result.put("diagnostics", failure.diagnostics == null
-          ? org.json.JSONObject.NULL : failure.diagnostics);
+      result.put("failureCategory", failure.category() == null
+          ? org.json.JSONObject.NULL : failure.category());
+      result.put("diagnostics", failure.diagnostics() == null
+          ? org.json.JSONObject.NULL : failure.diagnostics());
       if (status.snapshot == null) {
         result.put("current", org.json.JSONObject.NULL);
         result.put("hourly", new org.json.JSONArray());
@@ -877,8 +877,8 @@ public class MainActivity extends Activity {
     PortalPolicy.Plan plan = PortalPolicy.plan(resumed, portalMode, wifiConnected(), portalDismissed,
         portalFailed, offline.getVisibility() == View.VISIBLE, probe,
         SystemClock.elapsedRealtime() - portalSince, PORTAL_GIVE_UP_MS);
-    if (resumed) portalFound = plan.portalFound;
-    switch (plan.action) {
+    if (resumed) portalFound = plan.portalFound();
+    switch (plan.action()) {
       case OPEN_PORTAL:
         openPortal();
         return;
@@ -886,7 +886,7 @@ public class MainActivity extends Activity {
         setOfflineText();
         return;
       case RETURN_TO_DASHBOARD:
-        if (plan.dismissPortal) portalDismissed = true;
+        if (plan.dismissPortal()) portalDismissed = true;
         Log.i(TAG, result == PROBE_ONLINE ? "Signed in to Wi-Fi, back to the dashboard" : "Leaving Wi-Fi sign-in");
         leavePortal();
         return;
@@ -1027,13 +1027,13 @@ public class MainActivity extends Activity {
     }
     SettingsPolicy.Plan plan = planned.value;
     try {
-      switch (plan.action) {
+      switch (plan.action()) {
         case CALENDAR:
           openCalendarSource();
           return null;
         case BRIGHTNESS:
-          getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("brightness", plan.brightness).apply();
-          applyBrightness(plan.brightness);
+          getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("brightness", plan.brightness()).apply();
+          applyBrightness(plan.brightness());
           return null;
         case RELOAD:
           web.reload();
@@ -1050,8 +1050,8 @@ public class MainActivity extends Activity {
         return "HomeHQ needs permission to display over other apps so you can return from Android settings.";
       }
       returnToTodayPending = true;
-      if (plan.action == SettingsPolicy.Action.LAUNCHER) openLauncher();
-      else if (plan.action == SettingsPolicy.Action.WIFI) {
+      if (plan.action() == SettingsPolicy.Action.LAUNCHER) openLauncher();
+      else if (plan.action() == SettingsPolicy.Action.WIFI) {
         try {
           startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
         } catch (android.content.ActivityNotFoundException missing) {

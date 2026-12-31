@@ -6,15 +6,7 @@ public final class SettingsPolicy {
   public enum Action { CALENDAR, BRIGHTNESS, RELOAD, TIME, WIFI, ANDROID, LAUNCHER }
   public enum Error { UNAVAILABLE, INVALID_BRIGHTNESS, UNKNOWN_ACTION }
 
-  public static final class Plan {
-    public final Action action;
-    public final int brightness;
-
-    private Plan(Action action, int brightness) {
-      this.action = action;
-      this.brightness = brightness;
-    }
-  }
+  public record Plan(Action action, int brightness) { }
 
   private SettingsPolicy() { }
 

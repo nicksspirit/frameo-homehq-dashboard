@@ -63,7 +63,7 @@ public final class AppPolicyTest {
     PortalPolicy.Plan plan = PortalPolicy.plan(true, true, true, false, false, false,
         PortalPolicy.Probe.ONLINE, 1000, 10_000);
 
-    equal(PortalPolicy.Action.RETURN_TO_DASHBOARD, plan.action);
+    equal(PortalPolicy.Action.RETURN_TO_DASHBOARD, plan.action());
   }
 
   private static void classifiesWebViewNavigationAndFailures() {
@@ -89,8 +89,8 @@ public final class AppPolicyTest {
     equal(false, WebViewPolicy.shouldRequestHomeAfterReturn(true, false));
     PortalPolicy.Plan timeout = PortalPolicy.plan(true, true, true, false, false, false,
         PortalPolicy.Probe.FAILED, 10_000, 10_000);
-    equal(PortalPolicy.Action.RETURN_TO_DASHBOARD, timeout.action);
-    equal(true, timeout.dismissPortal);
+    equal(PortalPolicy.Action.RETURN_TO_DASHBOARD, timeout.action());
+    equal(true, timeout.dismissPortal());
   }
 
   private static void equal(Object expected, Object actual) {

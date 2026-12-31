@@ -4,17 +4,7 @@ public final class PortalPolicy {
   public enum Probe { ONLINE, PORTAL, FAILED }
   public enum Action { NONE, OPEN_PORTAL, UPDATE_SIGN_IN, RETURN_TO_DASHBOARD, RELOAD_PORTAL, CHECK_AGAIN }
 
-  public static final class Plan {
-    public final Action action;
-    public final boolean portalFound;
-    public final boolean dismissPortal;
-
-    private Plan(Action action, boolean portalFound, boolean dismissPortal) {
-      this.action = action;
-      this.portalFound = portalFound;
-      this.dismissPortal = dismissPortal;
-    }
-  }
+  public record Plan(Action action, boolean portalFound, boolean dismissPortal) { }
 
   private PortalPolicy() { }
 

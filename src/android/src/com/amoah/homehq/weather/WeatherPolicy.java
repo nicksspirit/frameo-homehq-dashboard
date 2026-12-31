@@ -4,15 +4,7 @@ public final class WeatherPolicy {
   public enum Action { FETCH, SKIP }
   public enum Reason { READY, INACTIVE, LOADING, NOT_DUE, IN_PROGRESS }
 
-  public static final class RefreshPlan {
-    public final Action action;
-    public final Reason reason;
-
-    private RefreshPlan(Action action, Reason reason) {
-      this.action = action;
-      this.reason = reason;
-    }
-  }
+  public record RefreshPlan(Action action, Reason reason) { }
 
   private WeatherPolicy() { }
 

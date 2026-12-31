@@ -9,13 +9,5 @@ public final class WeatherStatusProjection {
     return new Failure(persistedCategory, persistedDetail == null ? currentError : persistedDetail);
   }
 
-  public static final class Failure {
-    public final String category;
-    public final String diagnostics;
-
-    private Failure(String category, String diagnostics) {
-      this.category = category;
-      this.diagnostics = diagnostics;
-    }
-  }
+  public record Failure(String category, String diagnostics) { }
 }

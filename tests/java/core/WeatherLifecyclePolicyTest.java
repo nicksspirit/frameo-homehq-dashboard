@@ -39,13 +39,13 @@ public final class WeatherLifecyclePolicyTest {
   private static void refreshClearsPersistedWeatherFailureFields() {
     WeatherStatusProjection.Failure failed = WeatherStatusProjection.failure(
         "Weather service unavailable.", "weather_unavailable", "connection timed out");
-    equal("weather_unavailable", failed.category, "current failure category");
-    equal("connection timed out", failed.diagnostics, "current failure diagnostics");
+    equal("weather_unavailable", failed.category(), "current failure category");
+    equal("connection timed out", failed.diagnostics(), "current failure diagnostics");
 
     WeatherStatusProjection.Failure refreshed = WeatherStatusProjection.failure(
         null, "weather_unavailable", "connection timed out");
-    equal(null, refreshed.category, "successful refresh clears stale failure category");
-    equal(null, refreshed.diagnostics, "successful refresh clears stale diagnostics");
+    equal(null, refreshed.category(), "successful refresh clears stale failure category");
+    equal(null, refreshed.diagnostics(), "successful refresh clears stale diagnostics");
   }
 
   private static void operationOutcomesAreTypedAndCompleteOnce() {

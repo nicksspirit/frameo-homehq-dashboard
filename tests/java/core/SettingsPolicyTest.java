@@ -11,20 +11,20 @@ public final class SettingsPolicyTest {
   }
 
   private static void recognizesSupportedActions() {
-    equal(SettingsPolicy.Action.CALENDAR, SettingsPolicy.plan("calendar", null).value.action);
-    equal(SettingsPolicy.Action.RELOAD, SettingsPolicy.plan("reload", null).value.action);
-    equal(SettingsPolicy.Action.TIME, SettingsPolicy.plan("time", null).value.action);
-    equal(SettingsPolicy.Action.WIFI, SettingsPolicy.plan("wifi", null).value.action);
-    equal(SettingsPolicy.Action.ANDROID, SettingsPolicy.plan("android", null).value.action);
-    equal(SettingsPolicy.Action.LAUNCHER, SettingsPolicy.plan("launcher", null).value.action);
+    equal(SettingsPolicy.Action.CALENDAR, SettingsPolicy.plan("calendar", null).value.action());
+    equal(SettingsPolicy.Action.RELOAD, SettingsPolicy.plan("reload", null).value.action());
+    equal(SettingsPolicy.Action.TIME, SettingsPolicy.plan("time", null).value.action());
+    equal(SettingsPolicy.Action.WIFI, SettingsPolicy.plan("wifi", null).value.action());
+    equal(SettingsPolicy.Action.ANDROID, SettingsPolicy.plan("android", null).value.action());
+    equal(SettingsPolicy.Action.LAUNCHER, SettingsPolicy.plan("launcher", null).value.action());
   }
 
   private static void acceptsBrightnessWithinRange() {
     Result<SettingsPolicy.Plan, SettingsPolicy.Error> zero = SettingsPolicy.plan("brightness", "0");
     Result<SettingsPolicy.Plan, SettingsPolicy.Error> full = SettingsPolicy.plan("brightness", "100");
 
-    equal(0, zero.value.brightness);
-    equal(100, full.value.brightness);
+    equal(0, zero.value.brightness());
+    equal(100, full.value.brightness());
   }
 
   private static void rejectsInvalidBrightness() {

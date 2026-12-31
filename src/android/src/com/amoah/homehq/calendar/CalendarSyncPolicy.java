@@ -4,17 +4,7 @@ public final class CalendarSyncPolicy {
   public enum Action { START, WAIT }
   public enum Reason { READY, INACTIVE, LOADING, BUSY, SOURCE_RETRY, NOT_DUE }
 
-  public static final class Plan {
-    public final Action action;
-    public final Reason reason;
-    public final long waitMillis;
-
-    private Plan(Action action, Reason reason, long waitMillis) {
-      this.action = action;
-      this.reason = reason;
-      this.waitMillis = waitMillis;
-    }
-  }
+  public record Plan(Action action, Reason reason, long waitMillis) { }
 
   private CalendarSyncPolicy() {}
 

@@ -34,9 +34,9 @@ public final class FeaturePolicyTest {
     WeatherPolicy.RefreshPlan manual = WeatherPolicy.planRefresh(true, false, true,
         1001, 1000, false, false);
 
-    equal(WeatherPolicy.Action.FETCH, due.action);
-    equal(WeatherPolicy.Reason.NOT_DUE, deferred.reason);
-    equal(WeatherPolicy.Action.FETCH, manual.action);
+    equal(WeatherPolicy.Action.FETCH, due.action());
+    equal(WeatherPolicy.Reason.NOT_DUE, deferred.reason());
+    equal(WeatherPolicy.Action.FETCH, manual.action());
   }
 
   private static void equal(Object expected, Object actual) {
