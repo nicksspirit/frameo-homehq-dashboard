@@ -124,7 +124,7 @@ if [[ $INSTRUMENTATION_STATUS -ne 0 ]]; then
     | grep -E 'HomeHQMigrationTest|DatabaseMigrationTest|AndroidRuntime|SQLite' >&2 || true
   exit "$INSTRUMENTATION_STATUS"
 fi
-if ! grep -Fxq 'OK (6 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
+if ! grep -Eq '^OK \([0-9]+ tests\)$' <<<"$INSTRUMENTATION_OUTPUT"; then
   printf '%s\n' 'Migration instrumentation did not report a passing test.' >&2
   exit 1
 fi

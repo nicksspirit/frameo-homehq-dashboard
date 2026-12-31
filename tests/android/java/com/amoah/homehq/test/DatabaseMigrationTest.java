@@ -249,7 +249,8 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       JSONObject withItem = new JSONObject(repository.addItem("Croissants", "Bakery", "2", storeId));
       itemId = withItem.getJSONArray("items").getJSONObject(0).getString("id");
       usualId = new JSONObject(repository.addUsual("Croissants", "Bakery", storeId))
-          .getJSONArray("usuals").getJSONObject(0).getString("id");
+          .getJSONArray("usuals").getJSONObject(usualIndex(
+              new JSONObject(repository.read()), "Croissants")).getString("id");
       JSONObject incremented = new JSONObject(repository.addUsualToList(usualId));
       assertEquals("adding an active usual increments quantity", 3,
           incremented.getJSONArray("items").getJSONObject(0).getInt("quantity"));
@@ -261,7 +262,7 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       assertTrue("removing a Store preserves item without assignment",
           movedToNoStore.getJSONArray("items").getJSONObject(0).isNull("storeId"));
       assertTrue("removing a Store clears Usual preference without deleting Usual",
-          movedToNoStore.getJSONArray("usuals").getJSONObject(0).isNull("preferredStoreId"));
+          usual(movedToNoStore, "Croissants").isNull("preferredStoreId"));
       repository.setQuantity(itemId, "4");
       JSONObject cleared = new JSONObject(repository.clear());
       assertEquals("clear removes active rows", 0, cleared.getJSONArray("items").length());
@@ -279,13 +280,118 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       assertEquals("recyclable catalog survives restart", "Croissants",
           afterRestart.getJSONArray("recyclable").getJSONObject(0).getString("name"));
       assertEquals("Usual survives restart", usualId,
-          afterRestart.getJSONArray("usuals").getJSONObject(0).getString("id"));
+          usual(afterRestart, "Croissants").getString("id"));
       String catalogId = afterRestart.getJSONArray("recyclable").getJSONObject(0).getString("id");
       JSONObject reactivated = new JSONObject(restarted.addCatalogItem(catalogId, "1", null));
       assertEquals("dropdown selection restores the item", itemId,
           reactivated.getJSONArray("items").getJSONObject(0).getString("id"));
     } finally {
       restarted.close();
+    }
+  }
+
+  public void testShoppingUsualSeedPreservesOwnerDataAndRemainsDeleted() throws Exception {
+    seedV5ShoppingDatabaseWithCustomUsual();
+    ShoppingRepository repository = new ShoppingRepository(fresh);
+    try {
+      JSONObject upgraded = new JSONObject(repository.read());
+      assertEquals("v5 upgrade must seed twelve reusable Usuals alongside owner data",
+          13, upgraded.getJSONArray("usuals").length());
+      assertEquals("seed must preserve the custom Usual", "existing-croissants",
+          usual(upgraded, "Croissants").getString("id"));
+      assertEquals("seed must preserve the existing Store",
+          "Whole Foods", upgraded.getJSONArray("stores").getJSONObject(0).getString("name"));
+      assertEquals("seed must preserve the active item",
+          "Croissants", upgraded.getJSONArray("items").getJSONObject(0).getString("name"));
+      assertEquals("seed must not replace the owner Store preference", "whole-foods",
+          usual(upgraded, "Croissants").getString("preferredStoreId"));
+      assertSeedUsuals(upgraded);
+
+      String milkId = usual(upgraded, "Milk 2%").getString("id");
+      repository.removeUsual(milkId);
+      repository.close();
+
+      ShoppingRepository restarted = new ShoppingRepository(fresh);
+      try {
+        JSONObject afterRestart = new JSONObject(restarted.read());
+        assertEquals("restart must not reseed a removed Usual", -1, usualIndex(afterRestart, "Milk 2%"));
+        assertEquals("migration must preserve a custom Usual", "existing-croissants",
+            usual(afterRestart, "Croissants").getString("id"));
+        assertEquals("restart must keep the remaining seeded and custom Usuals",
+            12, afterRestart.getJSONArray("usuals").length());
+      } finally {
+        restarted.close();
+      }
+    } finally {
+      repository.close();
+    }
+  }
+
+  private void seedV5ShoppingDatabaseWithCustomUsual() {
+    SQLiteDatabase db = fresh.openOrCreateDatabase(FRESH_DATABASE, Context.MODE_PRIVATE, null);
+    try {
+      db.execSQL("CREATE TABLE shopping_stores (id TEXT PRIMARY KEY NOT NULL, "
+          + "name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
+      db.execSQL("CREATE TABLE shopping_catalog (id TEXT PRIMARY KEY NOT NULL, "
+          + "name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL COLLATE NOCASE, "
+          + "UNIQUE(name, category))");
+      db.execSQL("CREATE TABLE shopping_items (catalog_id TEXT PRIMARY KEY NOT NULL, "
+          + "quantity INTEGER NOT NULL CHECK (quantity > 0), store_id TEXT)");
+      db.execSQL("CREATE TABLE shopping_usuals (id TEXT PRIMARY KEY NOT NULL, "
+          + "name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL COLLATE NOCASE, "
+          + "preferred_store_id TEXT, UNIQUE(name, category))");
+      ContentValues store = new ContentValues();
+      store.put("id", "whole-foods");
+      store.put("name", "Whole Foods");
+      assertTrue("v5 Store seed failed", db.insertOrThrow("shopping_stores", null, store) > 0);
+      ContentValues catalog = new ContentValues();
+      catalog.put("id", "active-croissants");
+      catalog.put("name", "Croissants");
+      catalog.put("category", "Bakery");
+      assertTrue("v5 catalog seed failed", db.insertOrThrow("shopping_catalog", null, catalog) > 0);
+      ContentValues item = new ContentValues();
+      item.put("catalog_id", "active-croissants");
+      item.put("quantity", 2);
+      item.put("store_id", "whole-foods");
+      assertTrue("v5 active item seed failed", db.insertOrThrow("shopping_items", null, item) > 0);
+      ContentValues custom = new ContentValues();
+      custom.put("id", "existing-croissants");
+      custom.put("name", "Croissants");
+      custom.put("category", "Bakery");
+      custom.put("preferred_store_id", "whole-foods");
+      assertTrue("v5 custom Usual seed failed", db.insertOrThrow("shopping_usuals", null, custom) > 0);
+      db.setVersion(5);
+    } finally {
+      db.close();
+    }
+  }
+
+  private static int usualIndex(JSONObject snapshot, String name) throws Exception {
+    JSONArray usuals = snapshot.getJSONArray("usuals");
+    for (int index = 0; index < usuals.length(); index++) {
+      if (name.equals(usuals.getJSONObject(index).getString("name"))) return index;
+    }
+    return -1;
+  }
+
+  private static JSONObject usual(JSONObject snapshot, String name) throws Exception {
+    return snapshot.getJSONArray("usuals").getJSONObject(usualIndex(snapshot, name));
+  }
+
+  private static void assertSeedUsuals(JSONObject snapshot) throws Exception {
+    String[][] expected = {
+        {"Milk 2%", "Dairy & Eggs"}, {"Eggs", "Dairy & Eggs"}, {"Bananas", "Produce"},
+        {"Bread", "Bakery"}, {"Apples", "Produce"}, {"Coffee beans", "Pantry"},
+        {"Greek yogurt", "Dairy & Eggs"}, {"Cheddar", "Dairy & Eggs"},
+        {"Butter", "Dairy & Eggs"}, {"Baby spinach", "Produce"},
+        {"Chicken thighs", "Meat & Fish"}, {"Paper towels", "Household"}
+    };
+    for (String[] expectedUsual : expected) {
+      JSONObject actual = usual(snapshot, expectedUsual[0]);
+      assertEquals("seed category mismatch for " + expectedUsual[0], expectedUsual[1],
+          actual.getString("category"));
+      assertTrue("seeded Usual must not have a preferred Store " + expectedUsual[0],
+          actual.isNull("preferredStoreId"));
     }
   }
 

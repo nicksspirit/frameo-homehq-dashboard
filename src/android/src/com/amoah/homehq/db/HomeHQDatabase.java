@@ -10,9 +10,10 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 public final class HomeHQDatabase extends SQLiteOpenHelper {
-  public static final int VERSION = 5;
+  public static final int VERSION = 6;
   public static final String FAHRENHEIT = "fahrenheit";
   public static final String CELSIUS = "celsius";
   private static final String DELETED_KEY = "deleted_photo_ids";
@@ -29,6 +30,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     createDeletedPhotos(db);
     createTodoTasks(db);
     createShopping(db);
+    seedShoppingUsuals(db);
     migrateDeletedPhotoPreferences(db);
   }
 
@@ -41,6 +43,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     }
     if (oldVersion < 4) createTodoTasks(db);
     if (oldVersion < 5) createShopping(db);
+    if (oldVersion < 6) seedShoppingUsuals(db);
     if (newVersion > VERSION) throw new IllegalStateException("Unsupported database migration");
   }
 
@@ -102,6 +105,29 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
         + "category TEXT NOT NULL COLLATE NOCASE, "
         + "preferred_store_id TEXT REFERENCES shopping_stores(id) ON DELETE SET NULL, "
         + "UNIQUE(name, category))");
+  }
+
+  private static void seedShoppingUsuals(SQLiteDatabase db) {
+    seedUsual(db, "Milk 2%", "Dairy & Eggs");
+    seedUsual(db, "Eggs", "Dairy & Eggs");
+    seedUsual(db, "Bananas", "Produce");
+    seedUsual(db, "Bread", "Bakery");
+    seedUsual(db, "Apples", "Produce");
+    seedUsual(db, "Coffee beans", "Pantry");
+    seedUsual(db, "Greek yogurt", "Dairy & Eggs");
+    seedUsual(db, "Cheddar", "Dairy & Eggs");
+    seedUsual(db, "Butter", "Dairy & Eggs");
+    seedUsual(db, "Baby spinach", "Produce");
+    seedUsual(db, "Chicken thighs", "Meat & Fish");
+    seedUsual(db, "Paper towels", "Household");
+  }
+
+  private static void seedUsual(SQLiteDatabase db, String name, String category) {
+    ContentValues values = new ContentValues();
+    values.put("id", "seed-usual-" + UUID.nameUUIDFromBytes((name + "\n" + category).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    values.put("name", name);
+    values.put("category", category);
+    db.insertWithOnConflict("shopping_usuals", null, values, SQLiteDatabase.CONFLICT_IGNORE);
   }
 
   private void migrateDeletedPhotoPreferences(SQLiteDatabase db) {
