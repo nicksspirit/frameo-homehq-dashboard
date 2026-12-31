@@ -1149,6 +1149,7 @@
   "components" : {
     "schemas" : {
       "EmptyError" : {
+        "maxLength" : 0,
         "type" : "string",
         "description" : "The server sends zero bytes for this response."
       },
@@ -1175,10 +1176,12 @@
         }
       },
       "WeatherLocation" : {
+        "required" : [ "label", "latitude", "longitude", "source", "timezone", "updatedAt" ],
         "type" : "object",
         "properties" : {
           "source" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "automatic", "manual" ]
           },
           "label" : {
             "type" : "string"
@@ -1193,9 +1196,12 @@
             "type" : "string"
           },
           "updatedAt" : {
-            "type" : "integer",
-            "format" : "int32",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
@@ -1265,24 +1271,36 @@
             "type" : "boolean"
           },
           "category" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "lastChecked" : {
-            "type" : "integer",
-            "format" : "int32",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
           },
           "verification" : {
             "type" : "string"
           },
           "verificationDetail" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "recoveryReason" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "automaticTimeEnabled" : {
             "type" : "boolean"
@@ -1300,12 +1318,16 @@
             "type" : "string"
           },
           "detail" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
       "WeatherState" : {
+        "required" : [ "hourly", "status", "temperatureUnit" ],
         "type" : "object",
         "properties" : {
           "status" : {
@@ -1323,17 +1345,26 @@
             "type" : "string"
           },
           "lastSuccess" : {
-            "type" : "integer",
-            "format" : "int32",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
           },
           "failureCategory" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "diagnostics" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "current" : {
             "oneOf" : [ {
@@ -1352,12 +1383,16 @@
             "$ref" : "#/components/schemas/ClockStatus"
           },
           "actionError" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
       "PlacesResponse" : {
+        "required" : [ "places" ],
         "type" : "object",
         "properties" : {
           "places" : {
@@ -1367,12 +1402,16 @@
             }
           },
           "error" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
       "Place" : {
+        "required" : [ "id", "label", "latitude", "longitude", "timezone" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -1393,11 +1432,12 @@
         }
       },
       "CalendarResponse" : {
+        "required" : [ "checking", "configured", "dueAt", "error", "hasSnapshot", "lastChecked", "loading", "revision" ],
         "type" : "object",
         "properties" : {
           "revision" : {
             "type" : "integer",
-            "format" : "int32"
+            "format" : "int64"
           },
           "configured" : {
             "type" : "boolean"
@@ -1412,22 +1452,34 @@
             "type" : "boolean"
           },
           "lastChecked" : {
-            "type" : "integer",
-            "format" : "int32",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
           },
           "dueAt" : {
-            "type" : "integer",
-            "format" : "int32",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
           },
           "error" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "rangeError" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "events" : {
             "type" : "array",
@@ -1438,6 +1490,7 @@
         }
       },
       "CalendarEvent" : {
+        "required" : [ "allDay", "color", "end", "id", "location", "notes", "start", "title" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -1451,7 +1504,7 @@
               "type" : "string"
             }, {
               "type" : "integer",
-              "format" : "int32"
+              "format" : "int64"
             } ]
           },
           "end" : {
@@ -1459,27 +1512,37 @@
               "type" : "string"
             }, {
               "type" : "integer",
-              "format" : "int32"
+              "format" : "int64"
             } ]
           },
           "allDay" : {
             "type" : "boolean"
           },
           "color" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "location" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "notes" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
       "PhotosResponse" : {
+        "required" : [ "error", "loading", "photos" ],
         "type" : "object",
         "properties" : {
           "photos" : {
@@ -1492,16 +1555,23 @@
             "type" : "boolean"
           },
           "error" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "actionError" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
       "Photo" : {
+        "required" : [ "date", "fav", "height", "id", "place", "thumbnailUrl", "title", "url", "width" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -1516,15 +1586,25 @@
             "format" : "uri"
           },
           "date" : {
-            "type" : "string"
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "place" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "title" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           },
           "width" : {
             "type" : "integer",
@@ -1540,6 +1620,7 @@
         }
       },
       "BrightnessResponse" : {
+        "required" : [ "brightness" ],
         "type" : "object",
         "properties" : {
           "brightness" : {
@@ -1552,8 +1633,11 @@
         "type" : "object",
         "properties" : {
           "error" : {
-            "type" : "string",
-            "nullable" : true
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       }

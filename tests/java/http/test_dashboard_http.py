@@ -1,4 +1,5 @@
 import json
+import pathlib
 import unittest
 
 from java_http_fixture import JavaHttpFixture
@@ -20,6 +21,48 @@ API_OPERATIONS = (
     ("GET", "/api/settings/brightness"),
     ("POST", "/api/settings/action"),
 )
+
+
+def validate_schema(value, schema, components, location="$response"):
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[1]
+        return validate_schema(value, components[name], components, location)
+    if "oneOf" in schema:
+        failures = []
+        for candidate in schema["oneOf"]:
+            try:
+                validate_schema(value, candidate, components, location)
+                return
+            except AssertionError as failure:
+                failures.append(str(failure))
+        raise AssertionError(f"{location} did not match any oneOf schema: {failures}")
+    if value is None and schema.get("nullable"):
+        return
+    expected = schema.get("type")
+    if expected == "object":
+        if not isinstance(value, dict):
+            raise AssertionError(f"{location} must be an object")
+        for name in schema.get("required", []):
+            if name not in value:
+                raise AssertionError(f"{location}.{name} is required")
+        for name, child in schema.get("properties", {}).items():
+            if name in value:
+                validate_schema(value[name], child, components, f"{location}.{name}")
+    elif expected == "array":
+        if not isinstance(value, list):
+            raise AssertionError(f"{location} must be an array")
+        for index, child in enumerate(value):
+            validate_schema(child, schema["items"], components, f"{location}[{index}]")
+    elif expected == "string" and not isinstance(value, str):
+        raise AssertionError(f"{location} must be a string")
+    elif expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+        raise AssertionError(f"{location} must be an integer")
+    elif expected == "number" and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+        raise AssertionError(f"{location} must be a number")
+    elif expected == "boolean" and not isinstance(value, bool):
+        raise AssertionError(f"{location} must be a boolean")
+    if "enum" in schema and value not in schema["enum"]:
+        raise AssertionError(f"{location} is outside its enum")
 
 
 class DashboardHttpContractTests(unittest.TestCase):
@@ -54,6 +97,66 @@ class DashboardHttpContractTests(unittest.TestCase):
                 status, _, body = self.server.request(method, path, self.server.api_headers())
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body), expected)
+
+    def test_openapi_operations_match_the_live_route_catalog(self):
+        document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
+        documented = {
+            f"{method.upper()} {path}"
+            for path, path_item in document["paths"].items()
+            for method in path_item
+            if method in {"get", "post", "put", "patch", "delete", "head", "options"}
+        }
+
+        expected_catalog = {method + " " + path for method, path in API_OPERATIONS} | {
+            "GET /photo/{id}/display.jpg", "GET /photo/{id}/thumb.jpg", "GET /openapi.json"}
+        self.assertEqual(set(self.server.catalog), expected_catalog)
+        self.assertEqual(documented, set(self.server.catalog))
+        self.assertNotIn("GET /", documented)
+        self.assertEqual(document["openapi"], "3.1.0")
+
+    def test_openapi_parameters_security_and_error_bodies_match_http_contract(self):
+        document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
+        paths = document["paths"]
+        parameters = paths["/api/calendar"]["get"]["parameters"]
+        self.assertEqual({item["name"] for item in parameters}, {"revision", "from", "until", "preview", "previewEnd"})
+        self.assertTrue(all(item["in"] == "query" and not item.get("required", False) for item in parameters))
+        self.assertEqual(paths["/api/photos/favourite"]["post"]["parameters"][1]["schema"]["enum"], ["0", "1"])
+        self.assertEqual(paths["/photo/{id}/display.jpg"]["get"]["parameters"][0]["schema"]["pattern"], "^[a-f0-9]{64}$")
+        self.assertIn("PhotoImageToken", paths["/photo/{id}/display.jpg"]["get"]["security"][0])
+        self.assertIn("405", paths["/photo/{id}/thumb.jpg"]["get"]["responses"])
+        self.assertIn("HomeHQSession", paths["/openapi.json"]["get"]["security"][0])
+        empty = paths["/api/weather"]["get"]["responses"]["403"]["content"]["text/plain; charset=utf-8"]["schema"]
+        self.assertEqual(empty["$ref"], "#/components/schemas/EmptyError")
+        self.assertEqual(document["components"]["schemas"]["EmptyError"]["maxLength"], 0)
+
+    def test_openapi_is_authenticated_and_served_byte_for_byte(self):
+        status, _, body = self.server.request("GET", "/openapi.json")
+        self.assertEqual((status, body), (403, b""))
+        status, _, body = self.server.request("GET", "/openapi.json", self.server.api_headers(
+            Origin="https://wrong.example"))
+        self.assertEqual((status, body), (403, b""))
+        status, headers, body = self.server.request("GET", "/openapi.json", self.server.api_headers(
+            Origin="http://127.0.0.1:8765", **{"Sec-Fetch-Site": "same-origin"}))
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "application/json")
+        self.assertEqual(body, pathlib.Path("src/android/openapi.json").read_bytes())
+
+    def test_representative_json_responses_match_generated_schemas(self):
+        document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
+        components = document["components"]["schemas"]
+        cases = (
+            ("GET", "/api/weather", "WeatherState"),
+            ("GET", "/api/weather/places?query=Oslo", "PlacesResponse"),
+            ("GET", "/api/calendar", "CalendarResponse"),
+            ("GET", "/api/photos", "PhotosResponse"),
+            ("GET", "/api/settings/brightness", "BrightnessResponse"),
+            ("POST", "/api/settings/action?action=brightness&level=101", "SettingsActionResponse"),
+        )
+        for method, path, schema_name in cases:
+            with self.subTest(path=path, schema=schema_name):
+                status, _, body = self.server.request(method, path, self.server.api_headers())
+                self.assertEqual(status, 200)
+                validate_schema(json.loads(body), {"$ref": f"#/components/schemas/{schema_name}"}, components)
 
     def test_every_json_route_returns_not_found_for_the_wrong_method(self):
         for method, path in API_OPERATIONS:

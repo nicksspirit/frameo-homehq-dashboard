@@ -46,6 +46,14 @@ class JavaHttpFixture:
             raise RuntimeError(f"HTTP fixture did not start: {line} {log}")
         _, port, self.session, self.image_key = line.split()
         self.port = int(port)
+        self.catalog = []
+        while True:
+            line = self.process.stdout.readline().strip()
+            if line == "ENDCATALOG":
+                break
+            if not line.startswith("ROUTE "):
+                raise RuntimeError(f"HTTP fixture route catalog did not start: {line}")
+            self.catalog.append(line.removeprefix("ROUTE "))
         return self
 
     def __exit__(self, *_):

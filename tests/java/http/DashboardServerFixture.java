@@ -24,6 +24,7 @@ public final class DashboardServerFixture {
     File thumbnail = photoFile("thumbnail", new byte[]{(byte) 0xff, (byte) 0xd8, 0x33, 0x44, (byte) 0xff, (byte) 0xd9});
     DashboardServer server = new DashboardServer(
         name -> {
+          if (name.equals("openapi.json")) return new java.io.FileInputStream("src/android/openapi.json");
           if (name.equals("site/index.html")) return bytes("<main>contract fixture</main>");
           if (name.equals("site/app.js")) return bytes("window.fixture = true;");
           if (name.equals("site/app.txt")) return bytes("fixture text");
@@ -109,6 +110,8 @@ public final class DashboardServerFixture {
       thumbnail.delete();
     }));
     System.out.println("READY " + server.port() + " " + SESSION + " " + IMAGE);
+    for (String operation : DashboardServer.routeCatalog()) System.out.println("ROUTE " + operation);
+    System.out.println("ENDCATALOG");
     System.out.flush();
   }
 

@@ -3,6 +3,9 @@
 - Run `poe test` for the host Java HTTP, integration, and browser suites. Install the dashboard dependencies with `poe install`. Java core and Clock policy tests compile on a plain JVM. The browser suite uses Chrome or Chromium. Set `CHROME_PATH` if the suite cannot find the browser.
 - Run `poe test-java-core` for the plain-JVM Java core suite. `poe test` includes this suite.
 - Run `poe test-java-http-query-decoding` to verify the approved one-time percent-decoding behavior. These cases now pass and preserve literal `+`.
+- Run `poe openapi` to regenerate and validate `src/android/openapi.json` from the Java route catalog. Run `poe openapi-check` to reject an invalid or stale document.
+- The Java HTTP suite compares the generated operations with the server's route catalog, checks authenticated `/openapi.json` bytes, and validates representative response bodies against generated schemas.
+- `poe build-dashboard` runs `poe openapi-check` and packages the committed schema. Swagger Core and Swagger Parser are pinned, checksum-verified host tools and are excluded from the APK.
 - Run `poe test-android-device` with HomeHQ installed on the connected Frameo. If ADB lists multiple devices, set `FRAMEO_ADB_SERIAL`. The navigation tests use the 1280 × 800 Frameo layout and leave HomeHQ open.
 - Set `HOMEHQ_SESSION_TOKEN` to include the authenticated weather API test. The database smoke test requires a debuggable HomeHQ build. Set `HOMEHQ_TEST_LIVE_WEATHER=1` to include the live Open-Meteo endpoint checks from the host.
 - `poe build-dashboard` and `poe install-dashboard` run the APK smoke suite before the package is ready to use. The suite compares the packaged photos with the source photos.

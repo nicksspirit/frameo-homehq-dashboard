@@ -12,7 +12,9 @@ test = { sequence = ["test-web-core", "test-java-core", "test-java-http", "_test
 test-web-core = { cmd = "node --experimental-strip-types --test tests/core.test.mjs", cwd = "src/web", help = "Run pure web core tests without a DOM or Vite" }
 test-java-core = { cmd = "python3 -m unittest discover -s tests/java/core -p test_java_core.py -v", help = "Run Java functional core tests on the host JVM" }
 test-web-browser = { cmd = "npm test", cwd = "src/web", help = "Run dashboard browser tests" }
-test-java-http = { sequence = ["_fetch-java-http-deps", "_test-java-http"], help = "Run the host black-box Java HTTP contract suite" }
+openapi = { cmd = "bash scripts/openapi.sh generate", help = "Generate and validate the OpenAPI document from the Java route catalog" }
+openapi-check = { cmd = "bash scripts/openapi.sh check", help = "Validate OpenAPI and fail when the committed document is stale" }
+test-java-http = { sequence = ["openapi-check", "_fetch-java-http-deps", "_test-java-http"], help = "Run the host black-box Java HTTP contract suite" }
 test-java-http-query-decoding = { sequence = ["_fetch-java-http-deps", "_test-java-http-query-decoding"], help = "Run expected-failure cases for approved query decoding" }
 _fetch-java-http-deps = { cmd = "bash scripts/fetch-java-http-deps.sh" }
 _test-java-http = { cmd = "python3 -m unittest discover -s tests/java/http -p test_dashboard_http.py -v" }
@@ -30,7 +32,7 @@ revert = { shell = 'adb -s "$(scripts/adb-device.sh)" uninstall com.amoah.homehq
 
 [tool.poe.tasks.build-dashboard]
 help = "Build HomeHQ with the dashboard bundled"
-sequence = ["build", "_build-dashboard-apk", "_test-package"]
+sequence = ["openapi-check", "build", "_build-dashboard-apk", "_test-package"]
 
 [tool.poe.tasks._build-dashboard-apk]
 shell = 'HOMEHQ_PHOTO_SOURCE="${HOMEHQ_PHOTO_SOURCE:-$PWD/data/Photos-1-001}" HOMEHQ_KEYSTORE="${HOMEHQ_KEYSTORE:-$PWD/.signing/homehq.keystore}" DASHBOARD_SITE="$PWD/src/web/dist" bash src/android/build.sh'

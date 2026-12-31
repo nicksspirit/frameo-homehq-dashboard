@@ -1,0 +1,230 @@
+package com.amoah.homehq.http;
+
+import io.swagger.v3.core.util.Json;
+import io.swagger.v3.parser.OpenAPIV3Parser;
+import io.swagger.v3.parser.core.models.ParseOptions;
+import io.swagger.v3.parser.core.models.SwaggerParseResult;
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.ArraySchema;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.IntegerSchema;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.NumberSchema;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.Parameter;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.responses.ApiResponses;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.nio.file.Files;
+
+public final class OpenApiGenerator {
+  private OpenApiGenerator() { }
+
+  public static void main(String[] arguments) throws Exception {
+    String document = Json.pretty(openApi());
+    if (arguments.length == 1 && "--catalog".equals(arguments[0])) {
+      System.out.println(Json.pretty(catalog()));
+      return;
+    }
+    if (arguments.length == 2 && "--validate".equals(arguments[0])) {
+      validate(new String(Files.readAllBytes(java.nio.file.Paths.get(arguments[1])), java.nio.charset.StandardCharsets.UTF_8));
+      return;
+    }
+    if (arguments.length != 0) throw new IllegalArgumentException("Expected no arguments or --catalog");
+    System.out.print(document);
+  }
+
+  private static void validate(String document) {
+    SwaggerParseResult result = new OpenAPIV3Parser().readContents(document, null, new ParseOptions());
+    if (result == null || result.getOpenAPI() == null) {
+      throw new IllegalStateException("Swagger Parser could not parse OpenAPI document: "
+          + (result == null ? "no parser result" : result.getMessages()));
+    }
+    if (!"3.1.0".equals(result.getOpenAPI().getOpenapi())) {
+      throw new IllegalStateException("Document must declare OpenAPI 3.1.0");
+    }
+    if (result.getMessages() != null && !result.getMessages().isEmpty()) {
+      throw new IllegalStateException("Swagger Parser reported: " + result.getMessages());
+    }
+  }
+
+  private static OpenAPI openApi() {
+    Components components = new Components()
+        .addSecuritySchemes("HomeHQSession", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+            .in(SecurityScheme.In.HEADER).name("X-Home-HQ-Session")
+            .description("Temporary dashboard session token supplied by the Android host."))
+        .addSecuritySchemes("PhotoImageToken", new SecurityScheme().type(SecurityScheme.Type.APIKEY)
+            .in(SecurityScheme.In.QUERY).name("key")
+            .description("Temporary image token. This token is separate from the dashboard session token."));
+    addSchemas(components);
+    Paths paths = new Paths();
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.ROUTES) addRoute(paths, route);
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.IMAGE_ROUTES) addRoute(paths, route);
+    return new OpenAPI().openapi("3.1.0")
+        .info(new Info().title("HomeHQ Dashboard Loopback API").version("0.1.0")
+            .description("Authenticated loopback contract served by HomeHQ at http://127.0.0.1:8765. "
+                + "Protected operations require X-Home-HQ-Session. If Origin is present it must equal http://127.0.0.1:8765; "
+                + "if Sec-Fetch-Site is present it must equal same-origin. Photo downloads use a separate key query token "
+                + "and do not require Origin. Static dashboard assets are excluded. Transport errors have empty bodies; "
+                + "some mutation failures return HTTP 200 with actionError or error in JSON."))
+        .servers(Arrays.asList(new io.swagger.v3.oas.models.servers.Server().url("http://127.0.0.1:8765")))
+        .components(components).paths(paths);
+  }
+
+  private static Map<String, Object> catalog() {
+    Map<String, Object> result = new LinkedHashMap<>();
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.ROUTES) result.put(route.method + " " + route.path, route.operationId);
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.IMAGE_ROUTES) result.put(route.method + " " + route.path, route.operationId);
+    return result;
+  }
+
+  private static void addRoute(Paths paths, DashboardRouteCatalog.Route route) {
+    Operation operation = new Operation().operationId(route.operationId).summary(route.summary)
+        .addTagsItem(route.path.startsWith("/photo/") ? "Photos"
+            : route.path.startsWith("/api/") ? route.path.substring(5, route.path.indexOf('/', 5) < 0 ? route.path.length() : route.path.indexOf('/', 5))
+            : "Documentation");
+    for (DashboardRouteCatalog.Parameter parameter : route.query) {
+      operation.addParametersItem(new Parameter().name(parameter.name).in(parameter.location)
+          .description(parameter.description).required(parameter.required).schema(parameterSchema(parameter.schema)));
+    }
+    operation.addSecurityItem(new SecurityRequirement().addList(route.securityScheme));
+    ApiResponses responses = new ApiResponses();
+    responses.addApiResponse("200", response(route.successSchema));
+    for (String status : route.errors) responses.addApiResponse(status, response("EmptyError"));
+    if (route.path.startsWith("/api/") || route.path.equals("/openapi.json")) {
+      for (String status : Arrays.asList("400", "403", "404", "500")) {
+        if (!responses.containsKey(status)) responses.addApiResponse(status, response("EmptyError"));
+      }
+    }
+    operation.responses(responses);
+    PathItem item = paths.get(route.path);
+    if (item == null) item = new PathItem();
+    item.operation(PathItem.HttpMethod.valueOf(route.method), operation);
+    paths.addPathItem(route.path, item);
+  }
+
+  private static ApiResponse response(String schema) {
+    String description = "Empty HTTP error response";
+    Content content = new Content();
+    if ("EmptyError".equals(schema)) {
+      content.addMediaType("text/plain; charset=utf-8", new MediaType().schema(ref(schema)));
+    } else if ("JpegImage".equals(schema)) {
+      description = "JPEG image bytes";
+      content.addMediaType("image/jpeg", new MediaType().schema(ref(schema)));
+    } else {
+      description = "Successful JSON response";
+      content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref(schema)));
+    }
+    return new ApiResponse().description(description).content(content);
+  }
+
+  private static Schema<?> parameterSchema(String schema) {
+    if ("IntegerString".equals(schema)) return new StringSchema().pattern("^-?[0-9]+$");
+    if ("BooleanString".equals(schema)) return new StringSchema()._enum(Arrays.asList("0", "1"));
+    if ("DateString".equals(schema)) return new StringSchema().format("date");
+    if ("TemperatureUnit".equals(schema)) return new StringSchema()._enum(Arrays.asList("celsius", "fahrenheit"));
+    if ("PhotoId".equals(schema)) return new StringSchema().pattern("^[a-f0-9]{64}$");
+    if ("DateTimeString".equals(schema)) return new StringSchema().format("date-time");
+    return new StringSchema();
+  }
+
+  private static Schema<?> ref(String name) {
+    return new Schema<>().$ref("#/components/schemas/" + name);
+  }
+
+  private static void addSchemas(Components components) {
+    components.addSchemas("EmptyError", new StringSchema().maxLength(0).description("The server sends zero bytes for this response."));
+    components.addSchemas("JpegImage", new StringSchema().format("binary").description("JPEG image bytes."));
+    components.addSchemas("OpenApiDocument", object(property("openapi", string()),
+        property("info", new Schema<>().type("object")), property("paths", new Schema<>().type("object")),
+        property("components", new Schema<>().type("object"))));
+    components.addSchemas("WeatherLocation", required(object(property("source", string()._enum(Arrays.asList("automatic", "manual"))), property("label", string()),
+        property("latitude", number()), property("longitude", number()), property("timezone", string()),
+        property("updatedAt", nullableLong())), "source", "label", "latitude", "longitude", "timezone", "updatedAt"));
+    components.addSchemas("CurrentWeather", object(property("time", string()), property("temperature", number()),
+        property("apparentTemperature", number()), property("weatherCode", integer()),
+        property("conditionCode", integer()), property("isDay", bool()), property("windSpeed", number()),
+        property("windDirection", number()), property("precipitation", number())));
+    components.addSchemas("HourlyWeather", object(property("time", string()), property("temperature", number()),
+        property("precipitationProbability", number()), property("weatherCode", integer()),
+        property("conditionCode", integer()), property("windSpeed", number())));
+    components.addSchemas("ClockStatus", object(property("warning", bool()), property("category", nullableString()),
+        property("lastChecked", nullableLong()), property("verification", string()),
+        property("verificationDetail", nullableString()), property("recoveryReason", nullableString()),
+        property("automaticTimeEnabled", bool()), property("automaticTimeZoneEnabled", bool()),
+        property("secureSettingsGranted", bool()), property("wifiConnected", bool()),
+        property("timeZoneId", string()), property("detail", nullableString())));
+    components.addSchemas("WeatherState", weatherState());
+    components.addSchemas("PlacesResponse", required(object(
+        property("places", array(ref("Place"))), property("error", nullableString())), "places"));
+    components.addSchemas("Place", required(object(property("id", string()), property("label", string()),
+        property("latitude", number()), property("longitude", number()), property("timezone", string())),
+        "id", "label", "latitude", "longitude", "timezone"));
+    components.addSchemas("CalendarResponse", required(object(property("revision", longInteger()),
+        property("configured", bool()), property("hasSnapshot", bool()), property("loading", bool()),
+        property("checking", bool()), property("lastChecked", nullableLong()),
+        property("dueAt", nullableLong()), property("error", nullableString()),
+        property("rangeError", nullableString()), property("events", array(ref("CalendarEvent")))),
+        "revision", "configured", "hasSnapshot", "loading", "checking", "lastChecked", "dueAt", "error"));
+    components.addSchemas("CalendarEvent", required(object(property("id", string()), property("title", string()),
+        property("start", oneOf(string(), longInteger())), property("end", oneOf(string(), longInteger())),
+        property("allDay", bool()), property("color", nullableString()), property("location", nullableString()),
+        property("notes", nullableString())), "id", "title", "start", "end", "allDay", "color", "location", "notes"));
+    components.addSchemas("PhotosResponse", required(object(property("photos", array(ref("Photo"))),
+        property("loading", bool()), property("error", nullableString()), property("actionError", nullableString())),
+        "photos", "loading", "error"));
+    components.addSchemas("Photo", required(object(property("id", string()), property("url", string().format("uri")),
+        property("thumbnailUrl", string().format("uri")), property("date", nullableString()), property("place", nullableString()),
+        property("title", nullableString()), property("width", integer()), property("height", integer()), property("fav", bool())),
+        "id", "url", "thumbnailUrl", "date", "place", "title", "width", "height", "fav"));
+    components.addSchemas("BrightnessResponse", required(object(property("brightness", integer())), "brightness"));
+    components.addSchemas("SettingsActionResponse", object(property("error", nullableString())));
+  }
+
+  private static ObjectSchema weatherState() {
+    return required(object(property("status", string()._enum(Arrays.asList("available", "loading", "unavailable"))),
+        property("location", nullable(ref("WeatherLocation"))), property("temperatureUnit", string()),
+        property("lastSuccess", nullableLong()), property("failureCategory", nullableString()),
+        property("diagnostics", nullableString()), property("current", nullable(ref("CurrentWeather"))),
+        property("hourly", array(ref("HourlyWeather"))), property("clock", ref("ClockStatus")),
+        property("actionError", nullableString())), "status", "temperatureUnit", "hourly");
+  }
+
+  private static ObjectSchema object(Map.Entry<String, Schema<?>>... properties) {
+    ObjectSchema schema = new ObjectSchema();
+    for (Map.Entry<String, Schema<?>> property : properties) schema.addProperties(property.getKey(), property.getValue());
+    return schema;
+  }
+
+  private static ObjectSchema required(ObjectSchema schema, String... names) {
+    for (String name : names) schema.addRequiredItem(name);
+    return schema;
+  }
+
+  private static Map.Entry<String, Schema<?>> property(String name, Schema<?> schema) {
+    return new java.util.AbstractMap.SimpleImmutableEntry<>(name, schema);
+  }
+
+  private static Schema<?> array(Schema<?> items) { return new ArraySchema().items(items); }
+  private static StringSchema string() { return new StringSchema(); }
+  private static Schema<?> nullableString() { return oneOf(string(), new Schema<>().type("null")); }
+  private static Schema<?> nullableLong() { return oneOf(longInteger(), new Schema<>().type("null")); }
+  private static Schema<?> longInteger() { return new IntegerSchema().format("int64"); }
+  private static Schema<?> nullable(Schema<?> schema) { return oneOf(schema, new Schema<>().type("null")); }
+  private static Schema<?> oneOf(Schema<?>... schemas) { return new Schema<>().oneOf(Arrays.asList(schemas)); }
+  private static Schema<?> number() { return new NumberSchema(); }
+  private static Schema<?> integer() { return new IntegerSchema(); }
+  private static Schema<?> bool() { return new Schema<>().type("boolean"); }
+}
