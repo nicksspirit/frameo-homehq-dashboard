@@ -31,6 +31,7 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   const [category, setCategory] = useState('Other');
   const [addStoreId, setAddStoreId] = useState('');
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
   const timers = useRef(new PageTimers());
   const pendingCancels = useRef(new Map<string, () => void>());
@@ -117,6 +118,40 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
     report(result, `${item.name} quantity updated`);
   }
 
+  function clearPendingChecks() {
+    for (const cancel of pendingCancels.current.values()) cancel();
+    pendingCancels.current.clear();
+    setPendingIds(new Set());
+  }
+
+  function scheduleCheckOff(itemId: string, itemName: string, delay = 1200) {
+    const cancel = timers.current.schedule(() => {
+      if (shoppingStore.value.saving) {
+        pendingCancels.current.set(itemId, scheduleCheckOff(itemId, itemName, 50));
+        return;
+      }
+      pendingCancels.current.delete(itemId);
+      setPendingIds(current => {
+        const next = new Set(current);
+        next.delete(itemId);
+        return next;
+      });
+      const latestItem = shoppingStore.value.snapshot?.items.find(item => item.id === itemId);
+      if (!latestItem) return;
+      void shoppingStore.checkOff(latestItem).then(result => {
+        if (!result.ok) { report(result, ''); return; }
+        app.toast(`${itemName} checked off`, {
+          icon: 'check',
+          ms: 5000,
+          undo: () => {
+            void shoppingStore.undoCheckOff(latestItem).then(undoResult => report(undoResult, `${itemName} restored`));
+          },
+        });
+      });
+    }, delay);
+    return cancel;
+  }
+
   function cancelPending(id: string) {
     pendingCancels.current.get(id)?.();
     pendingCancels.current.delete(id);
@@ -133,30 +168,15 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
       app.toast(`${item.name} kept on the list`, { ms: 1800 });
       return;
     }
-    const cancel = timers.current.schedule(() => {
-      pendingCancels.current.delete(item.id);
-      setPendingIds(current => {
-        const next = new Set(current);
-        next.delete(item.id);
-        return next;
-      });
-      void shoppingStore.checkOff(item).then(result => {
-        if (!result.ok) { report(result, ''); return; }
-        app.toast(`${item.name} checked off`, {
-          icon: 'check',
-          ms: 5000,
-          undo: () => {
-            void shoppingStore.undoCheckOff(item).then(undoResult => report(undoResult, `${item.name} restored`));
-          },
-        });
-      });
-    }, 1200);
+    const cancel = scheduleCheckOff(item.id, item.name);
     pendingCancels.current.set(item.id, cancel);
     setPendingIds(current => new Set([...current, item.id]));
   }
 
   async function clearList() {
-    if (!items.length || !window.confirm(`Clear all ${items.length} items? They will remain in the item dropdown.`)) return;
+    if (!items.length) return;
+    clearPendingChecks();
+    setConfirmingClear(false);
     const result = await shoppingStore.clear();
     report(result, 'List cleared. Items are available in the dropdown.');
   }
@@ -172,7 +192,12 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
       <div class={styles.headerActions}>
         <button type="button" onClick={() => app.openFloatingView({ kind: 'manage-stores' })}>Manage Stores</button>
         <button type="button" onClick={() => app.openFloatingView({ kind: 'manage-usuals' })}>Manage Usuals</button>
-        <button type="button" class={styles.clearButton} disabled={!items.length} onClick={() => void clearList()}>Clear list</button>
+        {confirmingClear ? <div class={styles.clearConfirmation} role="group" aria-label="Confirm clear shopping list">
+          <span>Clear {items.length} items? They will stay in the item dropdown.</span>
+          <button type="button" onClick={() => setConfirmingClear(false)}>Keep list</button>
+          <button type="button" class={styles.confirmClearButton} onClick={() => void clearList()}>Clear all</button>
+        </div> : <button type="button" class={styles.clearButton} disabled={!items.length}
+          onClick={() => setConfirmingClear(true)}>Clear list</button>}
       </div>
     </header>
 

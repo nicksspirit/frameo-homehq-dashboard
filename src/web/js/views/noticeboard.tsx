@@ -5,6 +5,7 @@ import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
 import { localDate, tasksStore } from '../tasks-store';
 import { shoppingStore } from '../shopping-store';
+import { onHostSessionReady } from '../host-session';
 import { shellState } from '../shell';
 import { dashboardClock } from '../dashboard-clock';
 import styles from './noticeboard.module.css';
@@ -136,13 +137,16 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
   const lastActiveClock = useRef(app.now());
   const now = active ? dashboardClock.value : lastActiveClock.current;
   if (active) lastActiveClock.current = now;
+  const today = localDate(now);
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
 
   useEffect(() => {
     if (!active) return;
-    const today = localDate(app.now());
-    void tasksStore.load(today, today);
-  }, [active]);
+    return onHostSessionReady(() => {
+      void tasksStore.load(today, today);
+      void shoppingStore.load();
+    });
+  }, [active, today]);
 
   return <>
     <h1 class={styles.visuallyHidden}>Today</h1>

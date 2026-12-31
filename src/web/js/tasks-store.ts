@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { err, ok, type Result } from './result';
 import { frameApi, type FrameApiError } from './frame-api';
 import { isLocalDate, localDate, validateTodoTitle } from './core/lists';
+import { queryPath } from './core/query-path';
 
 export { localDate };
 
@@ -33,6 +34,10 @@ export interface TodoState {
 
 const emptyState: TodoState = { checklist: null, loading: false, saving: false, error: null };
 const state = signal<TodoState>(emptyState);
+let requestRevision = 0;
+let checklistRequest: AbortController | null = null;
+let requestedDate: string | null = null;
+let pendingMutations = 0;
 
 function validTask(value: unknown): value is TodoTask {
   if (!value || typeof value !== 'object') return false;
@@ -51,13 +56,8 @@ function validChecklist(value: unknown): value is TodoChecklist {
     && Array.isArray(checklist.completed) && checklist.active.every(validTask) && checklist.completed.every(validTask);
 }
 
-function queryPath(path: string, values: Record<string, string>): string {
-  const query = new URLSearchParams(values);
-  return `${path}?${query.toString()}`;
-}
-
-async function requestChecklist(path: string, request: { method?: 'GET' | 'POST' } = {}): Promise<Result<TodoChecklist, ListStoreError>> {
-  const response = await frameApi<unknown>(path, request);
+async function requestChecklist(path: string, signal?: AbortSignal): Promise<Result<TodoChecklist, ListStoreError>> {
+  const response = await frameApi<unknown>(path, { signal });
   if (!response.ok) return err(response.error);
   if (!validChecklist(response.value)) return err({ kind: 'invalid-response' });
   return ok(response.value);
@@ -67,10 +67,17 @@ export const tasksStore = {
   get value() { return state.value; },
 
   async load(selectedDate: string, today: string): Promise<Result<TodoChecklist, ListStoreError>> {
+    requestedDate = selectedDate;
+    const revision = ++requestRevision;
+    checklistRequest?.abort();
+    const controller = new AbortController();
+    checklistRequest = controller;
     state.value = { ...state.value, loading: true, error: null };
-    const result = await requestChecklist(queryPath('/api/todo', { date: selectedDate, today }));
+    const result = await requestChecklist(queryPath('/api/todo', { date: selectedDate, today }), controller.signal);
+    if (revision !== requestRevision) return result;
+    checklistRequest = null;
     state.value = result.ok
-      ? { checklist: result.value, loading: false, saving: false, error: null }
+      ? { checklist: result.value, loading: false, saving: pendingMutations > 0, error: null }
       : { ...state.value, loading: false, error: result.error };
     return result;
   },
@@ -95,17 +102,23 @@ export const tasksStore = {
   },
 
   async mutate(path: string, method: 'GET' | 'POST', today: string): Promise<Result<TodoChecklist, ListStoreError>> {
-    const selectedDate = state.value.checklist?.selectedDate ?? today;
+    const selectedDate = requestedDate ?? state.value.checklist?.selectedDate ?? today;
+    const revision = ++requestRevision;
+    checklistRequest?.abort();
+    checklistRequest = null;
+    pendingMutations++;
     state.value = { ...state.value, saving: true, error: null };
-    const mutation = await frameApi<unknown>(path, { method });
-    if (!mutation.ok) {
-      state.value = { ...state.value, loading: false, saving: false, error: mutation.error };
-      return err(mutation.error);
+    try {
+      const mutation = await frameApi<unknown>(path, { method });
+      if (!mutation.ok) {
+        if (revision === requestRevision) state.value = { ...state.value, loading: false, error: mutation.error };
+        return err(mutation.error);
+      }
+      const currentDate = requestedDate ?? selectedDate;
+      return await this.load(currentDate, today);
+    } finally {
+      pendingMutations--;
+      state.value = { ...state.value, saving: pendingMutations > 0 };
     }
-    const result = await requestChecklist(queryPath('/api/todo', { date: selectedDate, today }));
-    state.value = result.ok
-      ? { checklist: result.value, loading: false, saving: false, error: null }
-      : { ...state.value, loading: false, saving: false, error: result.error };
-    return result;
   },
 };

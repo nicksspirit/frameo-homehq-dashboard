@@ -112,6 +112,10 @@ async function startFixture({ emptyLists = false } = {}) {
   let weatherReadsCompleted = 0;
   let listFailure = false;
   let deleteFailure = false;
+  let holdTodoReads = false;
+  const pendingTodoReads = [];
+  let holdTodoMutations = false;
+  const pendingTodoMutations = [];
   let nextTodoId = 3;
   let nextCatalogId = 5;
   let nextStoreId = 3;
@@ -197,19 +201,27 @@ async function startFixture({ emptyLists = false } = {}) {
       if (url.pathname.startsWith('/api/todo')) {
         if (listFailure) { listJson(response, 503, { error: 'storage_failure' }); return; }
         if (url.pathname === '/api/todo' && request.method === 'GET') {
-          listJson(response, 200, todoChecklist(url.searchParams.get('date'), url.searchParams.get('today')));
+          const date = url.searchParams.get('date');
+          const today = url.searchParams.get('today');
+          const send = () => listJson(response, 200, todoChecklist(date, today));
+          if (holdTodoReads) pendingTodoReads.push({ date, send });
+          else send();
           return;
         }
         if (url.pathname === '/api/todo' && request.method === 'POST') {
           const title = url.searchParams.get('title')?.trim() ?? '';
           if (!title || title.length > 200) { listJson(response, 400, { error: 'invalid_title' }); return; }
-          const task = {
-            id: `todo-${nextTodoId++}`, title,
-            date: url.searchParams.get('date'), createdDate: url.searchParams.get('createdDate'),
-            createdAt: Number(url.searchParams.get('createdAt')), completedDate: null, completedAt: null,
+          const send = () => {
+            const task = {
+              id: `todo-${nextTodoId++}`, title,
+              date: url.searchParams.get('date'), createdDate: url.searchParams.get('createdDate'),
+              createdAt: Number(url.searchParams.get('createdAt')), completedDate: null, completedAt: null,
+            };
+            todoTasks.push(task);
+            listJson(response, 200, { task });
           };
-          todoTasks.push(task);
-          listJson(response, 200, { task });
+          if (holdTodoMutations) pendingTodoMutations.push(send);
+          else send();
           return;
         }
         if (url.pathname === '/api/todo/complete' && request.method === 'POST') {
@@ -447,6 +459,18 @@ async function startFixture({ emptyLists = false } = {}) {
   return {
     calls,
     setListFailure(value) { listFailure = value; },
+    holdTodoReads(value) { holdTodoReads = value; },
+    releaseTodoReads(date) {
+      for (let index = pendingTodoReads.length - 1; index >= 0; index--) {
+        if (pendingTodoReads[index].date !== date) continue;
+        pendingTodoReads.splice(index, 1)[0].send();
+      }
+    },
+    holdTodoMutations(value) { holdTodoMutations = value; },
+    releaseTodoMutations() {
+      holdTodoMutations = false;
+      while (pendingTodoMutations.length) pendingTodoMutations.shift()();
+    },
     setDeleteFailure(value) { deleteFailure = value; },
     listState() { return structuredClone({ todoTasks, shopping: shoppingSnapshot() }); },
     setMode(value) { mode = value; },
@@ -779,6 +803,32 @@ test('empty household state has no chore-era or seeded shopping content', async 
   });
 });
 
+test('Today loads both list previews after a delayed session and refreshes at the local date change', async () => {
+  const fixture = await startFixture();
+  const browser = await Browser.launch();
+  try {
+    await browser.open(ORIGIN + '/', { autoSession: false });
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
+    assert.equal(fixture.calls.some(call => call.path === '/api/todo' || call.path === '/api/shopping'), false);
+
+    await browser.evaluate(`(() => {
+      window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
+      window.dispatchEvent(new Event('homehq-calendar-ready'));
+    })()`);
+    await waitForFixtureCall(fixture, call => call.path === '/api/todo' && call.search.includes('date=2026-12-30'));
+    await waitForFixtureCall(fixture, call => call.path === '/api/shopping' && call.method === 'GET');
+    await browser.waitFor("document.querySelector('#view-home').textContent.includes('Call the dentist') && document.querySelector('#view-home').textContent.includes('Bananas')");
+
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2027, 0, 1, 0, 1) }))");
+    await waitForFixtureCall(fixture, call => call.path === '/api/todo' && call.search.includes('date=2027-01-01'));
+    assert.ok(fixture.calls.filter(call => call.path === '/api/shopping' && call.method === 'GET').length >= 2);
+  } finally {
+    try { await browser.close(); }
+    finally { await fixture.stop(); }
+  }
+});
+
 test('native navigation routes through the typed interface and survives reload', async () => {
   const fixture = await startFixture();
   const browser = await Browser.launch();
@@ -1089,12 +1139,15 @@ test('To-do loads general date tasks and persists add, completion, and hard dele
     assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-task-id=todo-completed]') !== null"), true);
     assert.equal(fixture.calls.some(call => call.path === '/api/todo' && call.search.includes('date=2026-12-30')), true);
 
-    await browser.evaluate(`(() => { const input = document.querySelector('#todo-title'); input.value = 'Book the repair'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.evaluate(`(() => { const input = document.querySelector('#todo-title'); input.value = 'Buy milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.clickText('Add task', '#view-tasks');
-    await browser.waitFor("document.querySelector('#view-tasks').textContent.includes('Book the repair')");
-    const taskId = await browser.evaluate("[...document.querySelectorAll('#view-tasks [data-task-id]')].find(row => row.textContent.includes('Book the repair')).dataset.taskId");
+    await browser.waitFor("document.querySelector('#view-tasks').textContent.includes('Buy milk')");
+    const taskId = await browser.evaluate("[...document.querySelectorAll('#view-tasks [data-task-id]')].find(row => row.textContent.includes('Buy milk')).dataset.taskId");
+    const addRequest = fixture.calls.find(call => call.method === 'POST' && call.path === '/api/todo' && call.search.includes('title=Buy%20milk'));
+    assert.ok(addRequest, 'To-do query values must use percent encoding, not form-style plus encoding');
+    assert.equal(addRequest.search.includes('title=Buy+milk'), false);
     await browser.clickText('Today', 'nav');
-    await browser.waitFor("document.querySelector('#view-home').textContent.includes('Book the repair')");
+    await browser.waitFor("document.querySelector('#view-home').textContent.includes('Buy milk')");
     await browser.clickText('To-do', 'nav');
     await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
     await browser.clickText('Complete', `#view-tasks [data-task-id="${taskId}"]`);
@@ -1123,6 +1176,46 @@ test('To-do loads general date tasks and persists add, completion, and hard dele
     await browser.clickText('To-do', 'nav');
     await browser.evaluate(`(() => { const input = document.querySelector('#view-tasks input[type=date]'); input.value = '2026-12-30'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.waitFor(`!document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
+  });
+});
+
+test('To-do ignores an older checklist response after the selected date changes', async () => {
+  const fixture = await startFixture();
+  fixture.holdTodoReads(true);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('To-do', 'nav');
+    await browser.waitFor("document.querySelector('#view-tasks input[type=date]')");
+    const initialCall = await waitForFixtureCall(fixture, call => call.path === '/api/todo' && call.method === 'GET');
+    const oldDate = new URLSearchParams(initialCall.search).get('date');
+    await browser.evaluate(`(() => { const input = document.querySelector('#view-tasks input[type=date]'); input.value = '2026-12-29'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await waitForFixtureCall(fixture, call => call.path === '/api/todo' && call.method === 'GET' && call.search.includes('date=2026-12-29'));
+
+    fixture.releaseTodoReads('2026-12-29');
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-overdue]')");
+    fixture.releaseTodoReads(oldDate);
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks input[type=date]').value"), '2026-12-29');
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-task-id=todo-today]') === null"), true);
+  });
+});
+
+test('To-do refresh after a delayed mutation uses the latest selected date', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
+    await browser.clickText('To-do', 'nav');
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-today]')");
+    fixture.holdTodoMutations(true);
+    await browser.evaluate(`(() => { const input = document.querySelector('#todo-title'); input.value = 'Buy milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.clickText('Add task', '#view-tasks');
+    await waitForFixtureCall(fixture, call => call.path === '/api/todo' && call.method === 'POST' && call.search.includes('title=Buy%20milk'));
+
+    await browser.evaluate(`(() => { const input = document.querySelector('#view-tasks input[type=date]'); input.value = '2026-12-29'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-overdue]')");
+    fixture.releaseTodoMutations();
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-overdue]') && !document.querySelector('#view-tasks [data-task-id=todo-today]')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks input[type=date]').value"), '2026-12-29');
   });
 });
 
@@ -1178,11 +1271,14 @@ test('Shopping supports Stores, quantities, cancellable check-off, Undo, and rec
     assert.equal(fixture.calls.some(call => call.path === '/api/shopping/items/check' && call.search.includes(croissantId)), false);
 
     await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [aria-label="Increase Croissants quantity"]').click()`);
+    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num')?.textContent === '3'`);
     await waitForFixtureCall(fixture, call => call.path === '/api/shopping/items/check' && call.search.includes(croissantId));
     await browser.waitFor(`!document.querySelector('#view-shopping [data-item-id="${croissantId}"]')`);
     await browser.clickText('Undo', '#stage');
     await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"]')`);
-    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num').textContent`), '2');
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num').textContent`), '3');
+    assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#view-shopping [data-item-id="${croissantId}"] [aria-label="Decrease Croissants quantity"]')).width`), '44px');
 
     await browser.clickText('Manage Stores', '#view-shopping');
     await browser.evaluate(`(() => { const input = document.querySelector('#new-store'); input.value = 'Market Basket'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -1193,22 +1289,33 @@ test('Shopping supports Stores, quantities, cancellable check-off, Undo, and rec
     await browser.evaluate(`(() => { const input = document.querySelector('#floating-dialog input[aria-label="Rename Market Basket"]'); input.value = 'Neighborhood Market'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.clickText('Save', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Neighborhood Market')");
-    await browser.evaluate('window.confirm = () => true');
     await browser.evaluate(`(() => {
       const row = [...document.querySelectorAll('#floating-dialog li')].find(item => item.querySelector('b')?.textContent.trim() === 'Neighborhood Market');
       [...(row?.querySelectorAll('button') ?? [])].find(button => button.textContent.trim() === 'Remove')?.click();
     })()`);
+    await browser.waitFor("document.querySelector('#floating-dialog [role=group][aria-label*=\"Remove Neighborhood Market\"]')");
+    await browser.clickText('Remove Store', '#floating-dialog');
     await waitForFixtureCondition(() => !fixture.listState().shopping.stores.some(store => store.name === 'Neighborhood Market'));
     assert.equal(fixture.listState().shopping.stores.some(store => store.name === 'Neighborhood Market'), false);
     await browser.clickText('Done', '#floating-dialog');
 
     await browser.clickText('Clear list', '#view-shopping');
+    await browser.waitFor("document.querySelector('#view-shopping [role=group][aria-label=\"Confirm clear shopping list\"]')");
+    await browser.clickText('Clear all', '#view-shopping');
     await browser.waitFor("document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear')");
     assert.equal(fixture.listState().shopping.items.length, 0);
     await browser.evaluate(`(() => { const input = document.querySelector('#shopping-entry'); input.value = 'Croissants'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.waitFor(`document.querySelector('#view-shopping [aria-label="Recyclable items"]')?.textContent.includes('Croissants')`);
     await browser.clickText('Croissants', '#view-shopping');
     await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Croissants'))");
+    const readdedId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Croissants')).dataset.itemId");
+    const checksBeforeClear = fixture.calls.filter(call => call.path === '/api/shopping/items/check' && call.search.includes(readdedId)).length;
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${readdedId}"] [data-check]').click()`);
+    await browser.clickText('Clear list', '#view-shopping');
+    await browser.clickText('Clear all', '#view-shopping');
+    await browser.waitFor("document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear')");
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    assert.equal(fixture.calls.filter(call => call.path === '/api/shopping/items/check' && call.search.includes(readdedId)).length, checksBeforeClear);
   });
 });
 
@@ -1229,11 +1336,12 @@ test('Shopping manages Usuals, preserves its filter and input, and shares data w
     await browser.evaluate(`(() => { const input = document.querySelector('#floating-dialog input[aria-label="Usual name"]'); input.value = 'Oat drink'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.clickText('Save', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Oat drink')");
-    await browser.evaluate('window.confirm = () => true');
     await browser.evaluate(`(() => {
       const row = [...document.querySelectorAll('#floating-dialog li')].find(item => item.querySelector('b')?.textContent.trim() === 'Oat drink');
       [...(row?.querySelectorAll('button') ?? [])].find(button => button.textContent.trim() === 'Remove')?.click();
     })()`);
+    await browser.waitFor("document.querySelector('#floating-dialog [role=group][aria-label*=\"Remove Oat drink\"]')");
+    await browser.clickText('Remove Usual', '#floating-dialog');
     await waitForFixtureCondition(() => !fixture.listState().shopping.usuals.some(usual => usual.name === 'Oat drink'));
     await browser.evaluate(`(() => { const input = document.querySelector('#usual-name'); input.value = 'Oat milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.evaluate(`(() => { const select = document.querySelector('#floating-dialog select[aria-label="Usual preferred Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);

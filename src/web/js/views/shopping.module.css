@@ -8,6 +8,10 @@
 .headerActions button { min-height: 44px; padding: 0 13px; border-radius: 999px; background: var(--paper-2); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .headerActions .clearButton { background: transparent; color: var(--mute); }
 .headerActions button:disabled { opacity: .45; }
+.clearConfirmation { display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--ink); font-size: 13px; }
+.clearConfirmation span { max-width: 230px; color: var(--mute); }
+.clearConfirmation button { min-height: 44px; }
+.clearConfirmation .confirmClearButton { border-color: var(--alert); background: var(--alert); color: white; }
 .storeFilters { flex: none; display: flex; align-items: center; gap: 6px; min-height: 54px; overflow-x: auto; padding-bottom: 3px; }
 .store, .storeActive { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--paper-2); color: var(--ink); font-size: 15px; font-weight: 700; white-space: nowrap; }
 .store span, .storeActive span { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .75; }
@@ -28,7 +32,7 @@
 .itemCopy b { overflow: hidden; color: var(--ink); font-size: 19px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 .itemCopy small { color: var(--mute); font-size: 12px; }
 .quantity { display: flex; align-items: center; flex: none; border-radius: 999px; background: var(--paper-2); }
-.quantity button { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; }
+.quantity button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
 .quantity button:disabled { opacity: .35; }
 .quantity .num { min-width: 20px; text-align: center; font-size: 20px; }
 .rowChecking .checkBox { background: var(--ink); color: var(--paper); box-shadow: none; }

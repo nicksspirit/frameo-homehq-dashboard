@@ -21,6 +21,7 @@ export function ManageStores({ app }: { app: Dashboard }) {
   const stores = state.snapshot?.stores ?? [];
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [error, setError] = useState<{ kind: string; status?: number } | null>(null);
   const [success, setSuccess] = useState('');
@@ -41,7 +42,18 @@ export function ManageStores({ app }: { app: Dashboard }) {
       </div>
     </form>
     <ul class={styles.rows}>{stores.map(store => <li key={store.id}>
-      {editingId === store.id ? <form class={styles.formRow} onSubmit={event => { event.preventDefault();
+      {removingId === store.id ? <div class={styles.confirmation} role="group" aria-label={`Remove ${store.name}?`}>
+        <span>Items assigned to {store.name} will move to No store.</span>
+        <div class={styles.rowActions}>
+          <button type="button" class={styles.quietButton} disabled={state.saving} onClick={() => setRemovingId(null)}>Keep Store</button>
+          <button type="button" class={styles.dangerButton} disabled={state.saving} onClick={() => {
+            void shoppingStore.removeStore(store).then(result => {
+              void save(result, `${store.name} removed; its items have no Store.`);
+              if (result.ok) setRemovingId(null);
+            });
+          }}>Remove Store</button>
+        </div>
+      </div> : editingId === store.id ? <form class={styles.formRow} onSubmit={event => { event.preventDefault();
         void shoppingStore.renameStore(store, editName.trim()).then(result => { void save(result, 'Store renamed'); if (result.ok) setEditingId(null); }); }}>
         <input aria-label={`Rename ${store.name}`} value={editName} maxlength={80} onInput={event => setEditName(event.currentTarget.value)} />
         <button type="submit" disabled={!editName.trim() || state.saving}>Save</button>
@@ -49,10 +61,7 @@ export function ManageStores({ app }: { app: Dashboard }) {
       </form> : <>
         <b>{store.name}</b><div class={styles.rowActions}>
           <button type="button" onClick={() => { setEditingId(store.id); setEditName(store.name); }}>Rename</button>
-          <button type="button" class={styles.dangerButton} onClick={() => {
-            if (!window.confirm(`Remove ${store.name}? Its items will move to No store.`)) return;
-            void shoppingStore.removeStore(store).then(result => { void save(result, `${store.name} removed; its items have no Store.`); });
-          }}>Remove</button>
+          <button type="button" class={styles.dangerButton} onClick={() => setRemovingId(store.id)}>Remove</button>
         </div>
       </>}
     </li>)}</ul>
@@ -70,6 +79,7 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
   const [category, setCategory] = useState('Other');
   const [storeId, setStoreId] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [edit, setEdit] = useState({ name: '', category: 'Other', storeId: '' });
   const [error, setError] = useState<{ kind: string; status?: number } | null>(null);
   const [success, setSuccess] = useState('');
@@ -96,7 +106,18 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
       <button type="submit" disabled={!name.trim() || state.saving}>Add Usual</button>
     </form>
     <ul class={styles.rows}>{usuals.map(usual => <li key={usual.id}>
-      {editingId === usual.id ? <form class={styles.editForm} onSubmit={event => { event.preventDefault();
+      {removingId === usual.id ? <div class={styles.confirmation} role="group" aria-label={`Remove ${usual.name} from Usuals?`}>
+        <span>Remove {usual.name} from Usuals?</span>
+        <div class={styles.rowActions}>
+          <button type="button" class={styles.quietButton} disabled={state.saving} onClick={() => setRemovingId(null)}>Keep Usual</button>
+          <button type="button" class={styles.dangerButton} disabled={state.saving} onClick={() => {
+            void shoppingStore.removeUsual(usual).then(result => {
+              void save(result, `${usual.name} removed`);
+              if (result.ok) setRemovingId(null);
+            });
+          }}>Remove Usual</button>
+        </div>
+      </div> : editingId === usual.id ? <form class={styles.editForm} onSubmit={event => { event.preventDefault();
         void shoppingStore.updateUsual(usual, edit.name.trim(), edit.category, edit.storeId || null).then(result => { void save(result, 'Usual updated'); if (result.ok) setEditingId(null); }); }}>
         <input aria-label="Usual name" value={edit.name} maxlength={120} onInput={event => setEdit({ ...edit, name: event.currentTarget.value })} />
         <select aria-label="Usual category" value={edit.category} onChange={event => setEdit({ ...edit, category: event.currentTarget.value })}>{categoryList.map(value => <option value={value}>{value}</option>)}</select>
@@ -109,10 +130,7 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
         <span><b>{usual.name}</b><small>{usual.category} · {(snapshot?.stores ?? []).find(store => store.id === usual.preferredStoreId)?.name ?? 'No store'}</small></span>
         <div class={styles.rowActions}>
           <button type="button" onClick={() => { setEditingId(usual.id); setEdit({ name: usual.name, category: usual.category, storeId: usual.preferredStoreId ?? '' }); }}>Edit</button>
-          <button type="button" class={styles.dangerButton} onClick={() => {
-            if (!window.confirm(`Remove ${usual.name} from Usuals?`)) return;
-            void shoppingStore.removeUsual(usual).then(result => { void save(result, `${usual.name} removed`); });
-          }}>Remove</button>
+          <button type="button" class={styles.dangerButton} onClick={() => setRemovingId(usual.id)}>Remove</button>
         </div>
       </>}
     </li>)}</ul>

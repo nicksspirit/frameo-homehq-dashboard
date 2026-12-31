@@ -19,6 +19,9 @@
 .rowActions { display: flex; flex: none; gap: 5px; }
 .rowActions .quietButton { background: var(--paper-2); color: var(--ink); }
 .rowActions .dangerButton { background: var(--alert); }
+.confirmation { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.confirmation > span { color: var(--ink); font-size: 14px; }
+.confirmation button { min-height: 44px; }
 .editForm { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .editForm input { flex-basis: 100%; }
 .empty { color: var(--mute); font-size: 15px; }
