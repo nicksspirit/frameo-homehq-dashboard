@@ -124,6 +124,8 @@ function DashboardShell({ app }: { app: Dashboard }) {
       {(['home', 'settings', 'calendar', 'tasks', 'shopping', 'photos'] as const).map(page =>
         <section class={`${styles.page}${page === 'photos' ? ` ${styles.pageBleed}` : ''}${state.pageView === page ? ` ${styles.pageActive}` : ''}`}
           id={`view-${page}`} data-view={page} aria-label={pages.find(item => item.id === page)?.label}
+          role={page === 'settings' ? 'region' : undefined}
+          tabIndex={page === 'settings' && state.pageView === page ? 0 : undefined}
           hidden={state.pageView !== page} aria-hidden={state.pageView !== page}>
           <div class={styles.pageContent} data-page-content>
             {page === 'tasks' && <TasksView app={app} active={state.pageView === page} />}

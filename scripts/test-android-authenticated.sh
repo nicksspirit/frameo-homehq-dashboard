@@ -33,8 +33,20 @@ if ! mkdir "$DEVICE_LOCK" 2>/dev/null; then
   exit 1
 fi
 
+RAW_BRIGHTNESS_BASELINE=""
+BRIGHTNESS_MODE_BASELINE=""
+restore_device_brightness() {
+  if [[ -n "$RAW_BRIGHTNESS_BASELINE" ]]; then
+    adb -s "$SERIAL" shell settings put system screen_brightness "$RAW_BRIGHTNESS_BASELINE" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$BRIGHTNESS_MODE_BASELINE" ]]; then
+    adb -s "$SERIAL" shell settings put system screen_brightness_mode "$BRIGHTNESS_MODE_BASELINE" >/dev/null 2>&1 || true
+  fi
+}
+
 cleanup() {
   adb -s "$SERIAL" shell am force-stop "$TEST_PACKAGE" >/dev/null 2>&1 || true
+  restore_device_brightness
   adb -s "$SERIAL" uninstall "$TEST_PACKAGE" >/dev/null 2>&1 || true
   adb -s "$SERIAL" shell am start -W -n "$MAIN_ACTIVITY" >/dev/null 2>&1 || true
   rm -rf "$TEST_BUILD"
@@ -85,6 +97,13 @@ if [[ -z "$INSTALLED_CERT" || "$INSTALLED_CERT" != "$TEST_CERT" ]]; then
   exit 1
 fi
 
+RAW_BRIGHTNESS_BASELINE="$(adb -s "$SERIAL" shell settings get system screen_brightness | tr -d '\r')"
+BRIGHTNESS_MODE_BASELINE="$(adb -s "$SERIAL" shell settings get system screen_brightness_mode | tr -d '\r')"
+if [[ ! "$RAW_BRIGHTNESS_BASELINE" =~ ^[0-9]+$ || ! "$BRIGHTNESS_MODE_BASELINE" =~ ^[0-9]+$ ]]; then
+  printf '%s\n' 'Could not capture the Frameo brightness baseline.' >&2
+  exit 1
+fi
+printf 'Baseline brightness: raw=%s mode=%s\n' "$RAW_BRIGHTNESS_BASELINE" "$BRIGHTNESS_MODE_BASELINE"
 SCHEMA_SHA="$(git -C "$ROOT" show HEAD:src/android/openapi.json | shasum -a 256 | awk '{print $1}')"
 INSTALL_OUTPUT="$(adb -s "$SERIAL" install -r "$TEST_APK")"
 if ! grep -Fxq 'Success' <<<"$INSTALL_OUTPUT"; then
@@ -274,6 +293,14 @@ if [[ "$DEBUG_SOCKETS" == *webview_devtools_remote* ]]; then
   exit 1
 fi
 printf '%s\n' 'PASS: normal Today launch, WebView debugging off, temporary APK removed'
+restore_device_brightness
+RESTORED_RAW_BRIGHTNESS="$(adb -s "$SERIAL" shell settings get system screen_brightness | tr -d '\r')"
+RESTORED_BRIGHTNESS_MODE="$(adb -s "$SERIAL" shell settings get system screen_brightness_mode | tr -d '\r')"
+printf 'Restored brightness: raw=%s mode=%s\n' "$RESTORED_RAW_BRIGHTNESS" "$RESTORED_BRIGHTNESS_MODE"
+if [[ "$RESTORED_RAW_BRIGHTNESS" != "$RAW_BRIGHTNESS_BASELINE" || "$RESTORED_BRIGHTNESS_MODE" != "$BRIGHTNESS_MODE_BASELINE" ]]; then
+  printf '%s\n' 'The Frameo brightness baseline was not restored.' >&2
+  exit 1
+fi
 if [[ $DEVICE_TEST_RESULT -ne 0 ]]; then
   exit "$DEVICE_TEST_RESULT"
 fi

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { displaySchedule, saveSchedule } from '../display-settings';
+import { onHostSessionReady } from '../host-session';
 import { setTemperatureUnit, weatherState } from '../weather-client';
 import { WeatherSettingsSection } from '../weather-ui';
 import type { TemperatureUnit } from '../weather-types';
@@ -92,9 +93,11 @@ function BrightnessField({ active }: { active: boolean }) {
   const loadStarted = useRef(false);
 
   useEffect(() => {
-    if (loadStarted.current) return;
-    loadStarted.current = true;
-    void loadBrightness();
+    return onHostSessionReady(() => {
+      if (loadStarted.current) return;
+      loadStarted.current = true;
+      void loadBrightness();
+    });
   }, []);
 
   useEffect(() => () => {

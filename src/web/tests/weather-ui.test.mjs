@@ -679,6 +679,27 @@ class Browser {
     await writeFile(path, Buffer.from(reply.result.data, 'base64'));
   }
 
+  async touchSwipe(start, end) {
+    await this.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
+      for (let step = 1; step <= 8; step++) {
+        const progress = step / 8;
+        await this.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{
+            id: 1,
+            x: start.x + (end.x - start.x) * progress,
+            y: start.y + (end.y - start.y) * progress,
+          }],
+        });
+      }
+      await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally {
+      await this.send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 0 });
+    }
+  }
+
   async close() {
     try { this.socket?.close(); } catch {}
     if (this.child.exitCode == null) {
@@ -847,6 +868,28 @@ test('Today loads both list previews after a delayed session and refreshes at th
     await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2027, 0, 1, 0, 1) }))");
     await waitForFixtureCall(fixture, call => call.path === '/api/todo' && call.search.includes('date=2027-01-01'));
     assert.ok(fixture.calls.filter(call => call.path === '/api/shopping' && call.method === 'GET').length >= 2);
+  } finally {
+    try { await browser.close(); }
+    finally { await fixture.stop(); }
+  }
+});
+
+test('Settings loads brightness after the host session becomes ready', async () => {
+  const fixture = await startFixture();
+  const browser = await Browser.launch(fixture.port);
+  try {
+    await browser.open(ORIGIN + '/', { autoSession: false });
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')");
+    await browser.clickText('Settings', 'nav');
+    await browser.waitFor("!document.querySelector('#view-settings').hidden");
+    assert.equal(fixture.calls.some(call => call.path === '/api/settings/brightness'), false);
+
+    await browser.evaluate(`(() => {
+      window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
+      window.dispatchEvent(new Event('homehq-calendar-ready'));
+    })()`);
+    await waitForFixtureCall(fixture, call => call.path === '/api/settings/brightness' && call.method === 'GET');
+    await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
   } finally {
     try { await browser.close(); }
     finally { await fixture.stop(); }
@@ -1923,6 +1966,55 @@ test('system brightness cancels a pending slider save', async () => {
     await browser.waitFor("document.querySelector('[data-testid=brightness-field][aria-busy=false] [data-testid=brightness-output]')?.textContent === 'System'");
     const writes = fixture.calls.filter(call => call.path === '/api/settings/action');
     assert.deepEqual(writes.map(call => call.search), ['?action=brightness&level=0']);
+  });
+});
+
+test('Settings scrolls with vertical touch and applies horizontal brightness slider input', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    const originalBrightness = await browser.evaluate(`fetch('/api/settings/brightness', { headers: { 'X-Home-HQ-Session': window.homeHQCalendarSession } })
+      .then(response => response.json()).then(value => value.brightness)`);
+    try {
+      await browser.clickText('Settings', 'nav');
+      await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
+      const scroll = await browser.evaluate(`(() => {
+        const page = document.querySelector('#view-settings');
+        return { top: page.scrollTop, height: page.clientHeight, content: page.scrollHeight,
+          overflow: getComputedStyle(page).overflowY, touchAction: getComputedStyle(page).touchAction };
+      })()`);
+      assert.ok(scroll.content > scroll.height, JSON.stringify(scroll));
+      assert.equal(scroll.overflow, 'auto');
+      assert.equal(scroll.touchAction, 'pan-y');
+
+      await browser.touchSwipe({ x: 1260, y: 700 }, { x: 1260, y: 250 });
+      await browser.waitFor("document.querySelector('#view-settings').scrollTop > 40");
+      await browser.screenshot('/tmp/homehq-usability-settings-scroll.png');
+      await browser.touchSwipe({ x: 1260, y: 250 }, { x: 1260, y: 700 });
+      await browser.waitFor("document.querySelector('#view-settings').scrollTop === 0");
+
+      const slider = await browser.evaluate(`(() => {
+        const input = document.querySelector('[data-testid=brightness-slider]');
+        const rect = input.getBoundingClientRect();
+        return { x: rect.x, y: rect.y + rect.height / 2, width: rect.width, value: Number(input.value) };
+      })()`);
+      await browser.touchSwipe(
+        { x: slider.x + slider.width * 0.68, y: slider.y },
+        { x: slider.x + slider.width * 0.32, y: slider.y },
+      );
+      await browser.waitFor(`Number(document.querySelector('[data-testid=brightness-slider]').value) < ${slider.value - 10}`);
+      await waitForFixtureCondition(() => fixture.calls.some(call => call.path === '/api/settings/action'
+        && Number(new URLSearchParams(call.search).get('level')) < originalBrightness - 10));
+    } finally {
+      await browser.evaluate(`(() => {
+        const input = document.querySelector('[data-testid=brightness-slider]');
+        if (!input) return;
+        input.value = ${originalBrightness};
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitForFixtureCondition(() => fixture.calls.some(call => call.path === '/api/settings/action'
+        && Number(new URLSearchParams(call.search).get('level')) === originalBrightness));
+    }
   });
 });
 

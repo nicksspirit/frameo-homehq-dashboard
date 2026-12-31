@@ -1,8 +1,3 @@
-#view-settings {
-  padding: 0;
-  overflow-y: auto;
-  scroll-padding-block-start: 24px;
-}
 .settingsPage {
   box-sizing: border-box;
   width: 100%;
