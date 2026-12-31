@@ -116,7 +116,7 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
         AtomicBoolean callbackWasSynchronous = new AtomicBoolean(false);
         synchronized (repository) {
           repository.selectPlace("manual-test-place",
-              error -> callbackWasSynchronous.set(true));
+              result -> callbackWasSynchronous.set(true));
           if (!callbackWasSynchronous.get()) {
             blockedSelection = awaitBlockedSelection();
             repository.close();

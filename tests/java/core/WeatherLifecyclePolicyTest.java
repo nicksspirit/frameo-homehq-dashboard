@@ -1,10 +1,13 @@
 package com.amoah.homehq.weather;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 public final class WeatherLifecyclePolicyTest {
   public static void main(String[] arguments) {
     lookupOwnsWritesOnlyWhileActiveAndCurrent();
     manualSelectionCannotPersistAfterShutdown();
     refreshClearsPersistedWeatherFailureFields();
+    operationOutcomesAreTypedAndCompleteOnce();
   }
 
   private static void lookupOwnsWritesOnlyWhileActiveAndCurrent() {
@@ -37,6 +40,20 @@ public final class WeatherLifecyclePolicyTest {
         null, "weather_unavailable", "connection timed out");
     equal(null, refreshed.category, "successful refresh clears stale failure category");
     equal(null, refreshed.diagnostics, "successful refresh clears stale diagnostics");
+  }
+
+  private static void operationOutcomesAreTypedAndCompleteOnce() {
+    WeatherOperation success = WeatherOperation.success();
+    WeatherOperation timeout = WeatherOperation.failed(
+        WeatherOperation.Failure.TIMEOUT, "Weather action timed out. Try again.");
+    equal(true, success.succeeded(), "success outcome");
+    equal(false, timeout.succeeded(), "timeout outcome is not success");
+    equal(WeatherOperation.Failure.TIMEOUT, timeout.failure, "timeout classification");
+    equal("Weather action timed out. Try again.", timeout.message, "timeout message");
+
+    AtomicBoolean answered = new AtomicBoolean();
+    equal(true, WeatherOperationPolicy.finish(answered), "first completion wins");
+    equal(false, WeatherOperationPolicy.finish(answered), "later completion is ignored");
   }
 
   private static void equal(Object expected, Object actual, String label) {

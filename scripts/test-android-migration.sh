@@ -55,6 +55,8 @@ javac -nowarn --release 17 \
   "$ROOT/src/android/src/com/amoah/homehq/core/Strings.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherLocationPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherOperation.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherOperationPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherSnapshot.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherForecastPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/LocationRepository.java" \

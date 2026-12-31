@@ -585,11 +585,17 @@ public class MainActivity extends Activity {
       else {
         final String[] problem = {null};
         final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-        WeatherRepository.ActionCallback callback = error -> { problem[0] = error; done.countDown(); };
+        WeatherRepository.OperationCallback callback = result -> {
+          if (!result.succeeded()) problem[0] = result.message;
+          done.countDown();
+        };
         if (action.equals("unit")) weather.setTemperatureUnit(value, callback);
         else weather.selectPlace(value, callback);
         try { done.await(35, java.util.concurrent.TimeUnit.SECONDS); }
-        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); problem[0] = "Weather action interrupted."; }
+        catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          problem[0] = "Weather action interrupted.";
+        }
         if (problem[0] != null) return weatherActionError(problem[0]);
       }
       return weatherState();

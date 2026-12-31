@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.Objects;
 
 public final class WeatherRepository implements AutoCloseable {
-  public interface ActionCallback {
-    void complete(String error);
+  public interface OperationCallback {
+    void complete(WeatherOperation result);
   }
 
   public interface SearchCallback {
@@ -44,8 +44,9 @@ public final class WeatherRepository implements AutoCloseable {
   static final String UNAVAILABLE = "weather_unavailable";
   private static final long REFRESH_INTERVAL_MS = 30L * 60L * 1000L;
   private static final int MAX_RESPONSE_BYTES = 512 * 1024;
+  private static final long OPERATION_TIMEOUT_SECONDS = 30;
   private static final String FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
-  
+
   private final Context context;
   private final HomeHQDatabase database;
   private final WeatherSource source = new WeatherSource();
@@ -145,17 +146,20 @@ public final class WeatherRepository implements AutoCloseable {
     worker.execute(() -> updateWeather(operation, now));
   }
 
-  public synchronized void updateLocation(ActionCallback callback) {
+  public synchronized void updateLocation(OperationCallback callback) {
     if (closed || loading) {
-      callback.complete("Weather is busy. Try again in a moment.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.BUSY,
+          "Weather is busy. Try again in a moment."));
       return;
     }
     if (!LocationRepository.permitted(context)) {
-      callback.complete("Approximate location permission is needed.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.PERMISSION,
+          "Approximate location permission is needed."));
       return;
     }
     if (updatingLocation || requesting) {
-      callback.complete("Weather is busy. Try again in a moment.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.BUSY,
+          "Weather is busy. Try again in a moment."));
       return;
     }
     updatingLocation = true;
@@ -164,7 +168,7 @@ public final class WeatherRepository implements AutoCloseable {
     int operation = ++generation;
     AtomicBoolean answered = new AtomicBoolean();
     Runnable timeout = () -> {
-      if (!answered.compareAndSet(false, true)) return;
+      if (!WeatherOperationPolicy.finish(answered)) return;
       synchronized (WeatherRepository.this) {
         if (operation != generation) return;
         updatingLocation = false;
@@ -173,11 +177,12 @@ public final class WeatherRepository implements AutoCloseable {
         recordFailure(LocationRepository.NOT_FOUND, "Location request timed out.");
         schedule();
       }
-      callback.complete("Android did not return a location.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.TIMEOUT,
+          "Android did not return a location."));
     };
     worker.schedule(timeout, 25, TimeUnit.SECONDS);
     worker.execute(() -> locations.automatic((place, category, detail) -> {
-      if (!answered.compareAndSet(false, true)) return;
+      if (!WeatherOperationPolicy.finish(answered)) return;
       if (place == null) {
         synchronized (WeatherRepository.this) {
           if (operation != generation) return;
@@ -187,7 +192,7 @@ public final class WeatherRepository implements AutoCloseable {
           recordFailure(category, detail);
           schedule();
         }
-        callback.complete(detail);
+        callback.complete(WeatherOperation.failed(WeatherOperation.Failure.NOT_FOUND, detail));
         return;
       }
       worker.execute(() -> {
@@ -201,8 +206,11 @@ public final class WeatherRepository implements AutoCloseable {
           if (problem != null) error = problem;
           schedule();
         }
-        callback.complete(problem);
-        if (problem == null) refresh(true);
+        WeatherOperation result = problem == null ? WeatherOperation.success()
+            : WeatherOperation.failed(problem.equals("Could not save Frame Location. Try again.")
+                ? WeatherOperation.Failure.STORAGE : WeatherOperation.Failure.UNAVAILABLE, problem);
+        callback.complete(result);
+        if (result.succeeded()) refresh(true);
       });
     }));
   }
@@ -236,66 +244,106 @@ public final class WeatherRepository implements AutoCloseable {
     }));
   }
 
-  public synchronized void selectPlace(String id, ActionCallback callback) {
+  public synchronized void selectPlace(String id,
+      OperationCallback callback) {
     if (closed || loading) {
-      callback.complete("Weather is busy. Try again in a moment.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.BUSY,
+          "Weather is busy. Try again in a moment."));
       return;
     }
     if (id == null || id.isEmpty()) {
-      callback.complete("Select a place from the search results.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.MISSING_PLACE,
+          "Select a place from the search results."));
       return;
     }
     if (updatingLocation || requesting) {
-      callback.complete("Weather is busy. Try again in a moment.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.BUSY,
+          "Weather is busy. Try again in a moment."));
       return;
     }
     updatingLocation = true;
     error = null;
     schedule();
     int operation = ++generation;
+    AtomicBoolean answered = new AtomicBoolean();
+    Runnable timeout = () -> {
+      if (!WeatherOperationPolicy.finish(answered)) return;
+      synchronized (WeatherRepository.this) {
+        if (!ownsLocationUpdate(operation)) return;
+        updatingLocation = false;
+        snapshot = null;
+        error = "Weather action timed out. Try again.";
+        recordFailure(UNAVAILABLE, "Manual location selection timed out.");
+        schedule();
+      }
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.TIMEOUT,
+          "Weather action timed out. Try again."));
+    };
+    worker.schedule(timeout, OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     worker.execute(() -> {
       LocationRepository.Place place = null;
       String timezone = null;
-      String problem = null;
+      WeatherOperation result = null;
       try {
         place = findPlace(id);
         if (place != null) timezone = resolveLocationTimezone(place);
       } catch (RuntimeException failure) {
-        problem = "Could not save that place. Try again.";
+        result = WeatherOperation.failed(WeatherOperation.Failure.STORAGE,
+            "Could not save that place. Try again.");
       }
       synchronized (WeatherRepository.this) {
-        if (!ownsLocationUpdate(operation)) return;
-        if (problem == null && place == null) problem = "That place is no longer available. Search again.";
-        else if (problem == null && timezone == null) problem = "Weather service did not return the location time zone.";
-        else if (problem == null) {
-          try {
-            problem = saveLocation("manual", place.label, place.latitude, place.longitude, timezone);
-          } catch (RuntimeException failure) {
-            problem = "Could not save that place. Try again.";
+        if (result == null && (!ownsLocationUpdate(operation)
+            || !WeatherOperationPolicy.finish(answered))) return;
+        if (result == null) {
+          if (place == null) {
+            result = WeatherOperation.failed(WeatherOperation.Failure.NOT_FOUND,
+                "That place is no longer available. Search again.");
+          } else if (timezone == null) {
+            result = WeatherOperation.failed(WeatherOperation.Failure.UNAVAILABLE,
+                "Weather service did not return the location time zone.");
+          } else {
+            try {
+              String problem = saveLocation("manual", place.label, place.latitude,
+                  place.longitude, timezone);
+              result = problem == null ? WeatherOperation.success()
+                  : WeatherOperation.failed(WeatherOperation.Failure.STORAGE, problem);
+            } catch (RuntimeException failure) {
+              result = WeatherOperation.failed(WeatherOperation.Failure.STORAGE,
+                  "Could not save that place. Try again.");
+            }
           }
         }
         updatingLocation = false;
-        if (problem != null) {
+        if (!result.succeeded()) {
           snapshot = null;
-          error = problem;
-          recordFailure(UNAVAILABLE, problem);
+          error = result.message;
+          recordFailure(UNAVAILABLE, result.message);
         }
         schedule();
       }
-      callback.complete(problem);
-      if (problem == null) refresh(true);
+      callback.complete(result);
+      if (result.succeeded()) refresh(true);
     });
   }
 
-  public synchronized void setTemperatureUnit(String unit, ActionCallback callback) {
+  public synchronized void setTemperatureUnit(String unit,
+      OperationCallback callback) {
     String value = HomeHQDatabase.CELSIUS.equals(unit) ? HomeHQDatabase.CELSIUS
         : HomeHQDatabase.FAHRENHEIT.equals(unit) ? HomeHQDatabase.FAHRENHEIT : null;
     if (value == null) {
-      callback.complete("Choose Fahrenheit or Celsius.");
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.INVALID_UNIT,
+          "Choose Fahrenheit or Celsius."));
       return;
     }
+    AtomicBoolean answered = new AtomicBoolean();
+    Runnable timeout = () -> {
+      if (!WeatherOperationPolicy.finish(answered)) return;
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.TIMEOUT,
+          "Saving the temperature unit took too long. Try again."));
+    };
+    worker.schedule(timeout, OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     worker.execute(() -> {
-      String problem = null;
+      WeatherOperation result = WeatherOperation.success();
       try {
         ContentValues values = new ContentValues();
         values.put("temperature_unit", value);
@@ -303,14 +351,16 @@ public final class WeatherRepository implements AutoCloseable {
         published = new State(value, published.lastSuccessAt, published.lastAttemptAt,
             published.failureCategory, published.failureDetail, published.location);
       } catch (RuntimeException failure) {
-        problem = "Could not save the temperature unit.";
+        result = WeatherOperation.failed(WeatherOperation.Failure.STORAGE,
+            "Could not save the temperature unit.");
       }
       synchronized (WeatherRepository.this) {
-        if (problem != null) error = problem;
+        if (!WeatherOperationPolicy.finish(answered)) return;
+        if (!result.succeeded()) error = result.message;
         else schedule();
       }
-      callback.complete(problem);
-      if (problem == null) refresh(true);
+      callback.complete(result);
+      if (result.succeeded()) refresh(true);
     });
   }
 
