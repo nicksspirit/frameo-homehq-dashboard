@@ -1,10 +1,11 @@
 import { photos } from './photo-client';
+import type { LegacyDashboard, LegacyLayout, LegacyPhoto, LegacySlide, LegacySlideshow, LegacySlideshowOptions } from './globals';
 
 (function () {
   'use strict';
   var D = window.DATA;
 
-  function src(photo: { url?: string; thumbnailUrl?: string }, fullSize = false) {
+  function src(photo: LegacyPhoto, fullSize = false) {
     return App.esc((fullSize ? photo.url : photo.thumbnailUrl || photo.url) || '');
   }
 
@@ -23,12 +24,12 @@ import { photos } from './photo-client';
     };
   };
 
-  function shuffle(a) {
+  function shuffle(a: LegacyPhoto[]) {
     for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
     return a;
   }
 
-  function caption(ps, size = 'l') {
+  function caption(ps: LegacyPhoto[], size = 'l') {
     var m = App.photoMeta(ps[0]);
     if (!m.date && !m.place) return '';
     const details = [m.onThisDay ? '<b>On this day</b>' : '', App.esc(m.kicker), App.esc(m.place)].filter(Boolean).join(' · ');
@@ -37,13 +38,13 @@ import { photos } from './photo-client';
       '<div class="cap-date serif">' + (ps.length > 1 ? m.monthYear : m.date) + '</div>' +
       '</div>';
   }
-  function kb(p, still = false) {
+  function kb(p: LegacyPhoto, still = false) {
     var dx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 2.5) + '%';
     var dy = (Math.random() > 0.5 ? 1 : -1) * (0.5 + Math.random() * 1.5) + '%';
     return '<div class="kb' + (still ? ' kb--still' : '') + '" style="--dx:' + dx + ';--dy:' + dy + '"><img src="' + src(p, true) + '" alt=""></div>';
   }
 
-  var BUILD = {
+  var BUILD: Record<Exclude<LegacyLayout, 'auto'>, (photos: LegacyPhoto[], options: LegacySlideshowOptions) => string> = {
     cover: function (ps, o) {
       var p = ps[0];
       if (p.o === 'p') {
@@ -67,37 +68,37 @@ import { photos } from './photo-client';
     }
   };
 
-  App.Slideshow = function (el, opts) {
+  App.Slideshow = (function (this: LegacySlideshow, el: HTMLElement, opts: LegacySlideshowOptions) {
     this.el = el;
-    this.o = Object.assign({ layout: 'auto', interval: 15000, captions: true }, opts || {});
+    this.o = Object.assign({ layout: 'auto', interval: 15000, captions: true }, opts) as LegacySlideshowOptions;
     this.queue = [];
     this.history = [];
     this.count = 0;
     this.timer = null;
     this.current = null;
-  };
+  }) as unknown as LegacyDashboard['Slideshow'];
   var S = App.Slideshow.prototype;
 
-  S.refill = function () {
-    var q = [];
+  S.refill = function (this: LegacySlideshow) {
+    var q: LegacyPhoto[] = [];
     photos.peek().forEach(function (p) { q.push(p); if (p.fav) q.push(p); });
     // On-this-day photos always come first in a fresh cycle
     shuffle(q).sort(function (a, b) { return (App.photoMeta(b).onThisDay ? 1 : 0) - (App.photoMeta(a).onThisDay ? 1 : 0); });
     this.queue = q;
   };
-  S.take = function (pred) {
+  S.take = function (this: LegacySlideshow, pred?: (photo: LegacyPhoto) => boolean) {
     if (!this.queue.length) this.refill();
     for (var i = 0; i < this.queue.length; i++) if (!pred || pred(this.queue[i])) return this.queue.splice(i, 1)[0];
     return null;
   };
-  S.pick = function () {
+  S.pick = function (this: LegacySlideshow): LegacySlide | null {
     var layout = this.o.layout, n = this.count++;
     var first = this.take();
     if (!first) return null;
     var self = this;
     var library = photos.peek();
     var ps = [first];
-    function sibling(pred) {
+    function sibling(pred: (photo: LegacyPhoto) => boolean) {
       return self.take(function (x) { return !ps.includes(x) && pred(x); })
         || library.find(function (x) { return !ps.includes(x) && pred(x); });
     }
@@ -106,7 +107,7 @@ import { photos } from './photo-client';
       else layout = n % 5 === 3 ? 'collage' : n % 5 === 4 ? 'polaroid' : 'cover';
     }
     if (layout === 'pair' || layout === 'collage') {
-      var second = sibling(function (x) { return x.o === first.o; }) || sibling(function () { return true; });
+      var second = sibling(function (x) { return x.o === first?.o; }) || sibling(function () { return true; });
       if (second) ps.push(second);
       if (layout === 'collage') {
         var third = sibling(function () { return true; });
@@ -117,7 +118,7 @@ import { photos } from './photo-client';
     return { layout: layout, photos: ps };
   };
 
-  S.render = function (slide) {
+  S.render = function (this: LegacySlideshow, slide: LegacySlide) {
     var self = this;
     this.current = slide;
     var wrap = document.createElement('div');
@@ -143,24 +144,25 @@ import { photos } from './photo-client';
     if (this.o.onChange) this.o.onChange(slide);
   };
 
-  S.next = function () {
+  S.next = function (this: LegacySlideshow) {
     var s = this.pick();
     if (!s) return;
     if (this.current) this.history.push(this.current);
     this.render(s);
     this.restart();
   };
-  S.prev = function () {
+  S.prev = function (this: LegacySlideshow) {
     if (!this.history.length) return;
-    this.render(this.history.pop());
+    var previous = this.history.pop();
+    if (previous) this.render(previous);
     this.restart();
   };
-  S.setLayout = function (l) { this.o.layout = l; this.next(); };
-  S.restart = function () {
+  S.setLayout = function (this: LegacySlideshow, l: LegacyLayout) { this.o.layout = l; this.next(); };
+  S.restart = function (this: LegacySlideshow) {
     var self = this;
-    clearInterval(this.timer);
+    if (this.timer !== null) clearInterval(this.timer);
     this.timer = setInterval(function () { self.next(); }, this.o.interval);
   };
-  S.start = function () { if (!this.current) this.next(); if (!this.timer) this.restart(); };
-  S.stop = function () { clearInterval(this.timer); this.timer = null; };
+  S.start = function (this: LegacySlideshow) { if (!this.current) this.next(); if (!this.timer) this.restart(); };
+  S.stop = function (this: LegacySlideshow) { if (this.timer !== null) clearInterval(this.timer); this.timer = null; };
 })();

@@ -8,7 +8,7 @@ import '../../css/views/noticeboard.css';
 
 interface NoticeboardLists {
   chores: { id: string; title: string; done?: boolean; overdue?: boolean }[];
-  groceries: { id: string; name: string; qty: string; store: string; done?: boolean }[];
+  groceries: { id: string; name: string; qty: number; store: string | null; done?: boolean }[];
   stores: { id: string; name: string }[];
 }
 

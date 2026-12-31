@@ -1,6 +1,8 @@
 import { batch, signal } from '@preact/signals';
 
 import type { CalendarEvent, CalendarEventRecord, CalendarSnapshot, CalendarStatus, Dashboard } from './calendar-types';
+import { frameApi } from './frame-api';
+import { CALENDAR_READY_EVENT, CALENDAR_SOURCE_CHANGED_EVENT, FRAME_ORIGIN, readHostSession } from './host-session';
 
 type CalendarResponse = CalendarStatus & { revision: number; events?: CalendarEventRecord[] };
 
@@ -8,7 +10,6 @@ let app: Dashboard;
 export const calendarSnapshot = signal<CalendarSnapshot>({ events: [], revision: null, range: '' });
 export const calendarStatus = signal<CalendarStatus>({ loading: true, configured: false });
 
-const origin = 'http://127.0.0.1:8765';
 let requested: { from: Date; until: Date } | undefined;
 let polling: Promise<void> | null = null;
 let queued = false;
@@ -58,15 +59,9 @@ function queryRange() {
 }
 
 async function api(path: string, method = 'GET'): Promise<CalendarResponse> {
-  const token = window.homeHQCalendarSession;
-  if (!token) throw new Error('Calendar session is unavailable');
-  const response = await fetch('/api/calendar' + path, {
-    method,
-    headers: { 'X-Home-HQ-Session': token },
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error('Calendar request failed');
-  return response.json();
+  const response = await frameApi<CalendarResponse>('/api/calendar' + path, { method: method as 'GET' | 'POST' });
+  if (!response.ok) throw new Error('Calendar request failed.');
+  return response.value;
 }
 
 function update(eventList: CalendarEventRecord[], revision: number, range: string) {
@@ -141,7 +136,7 @@ export async function refreshCalendar() {
 export function startCalendarClient(dashboard: Dashboard) {
   app = dashboard;
   app.calendarEvents = () => calendarSnapshot.peek().events;
-  if (location.origin !== origin) {
+  if (readHostSession().origin !== FRAME_ORIGIN) {
     calendarStatus.value = { loading: false, configured: false, browser: true };
     return;
   }
@@ -150,13 +145,13 @@ export function startCalendarClient(dashboard: Dashboard) {
     started = true;
     poll();
     setInterval(poll, 30000);
-    window.addEventListener('homehq-calendar-source-changed', () => {
+    window.addEventListener(CALENDAR_SOURCE_CHANGED_EVENT, () => {
       sourceEpoch++;
       failedRange = null;
       poll();
     });
     document.addEventListener('visibilitychange', poll);
   }
-  window.addEventListener('homehq-calendar-ready', connect);
+  window.addEventListener(CALENDAR_READY_EVENT, connect);
   connect();
 }

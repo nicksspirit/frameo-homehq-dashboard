@@ -15,7 +15,7 @@ window.DATA = (function () {
     { id: 'evening', name: 'Evening', range: '5 – 10 PM', from: 17, to: 24 }
   ];
   var cid = 0;
-  function chore(r, who, title, emoji, stars, done, extra = {}) {
+  function chore(r: string, who: string, title: string, emoji: string, stars: number, done: boolean, extra: Record<string, unknown> = {}) {
     return Object.assign({ id: 'c' + (++cid), r: r, who: who, title: title, emoji: emoji, stars: stars, done: !!done }, extra || {});
   }
   var chores = [
@@ -67,7 +67,7 @@ window.DATA = (function () {
     costco: ['Household', 'Pantry', 'Snacks', 'Dairy & Eggs', 'Meat & Fish', 'Frozen', 'Produce', 'Bakery']
   };
   var gid = 0;
-  function g(name, cat, qty, store, done = false, note = '') {
+  function g(name: string, cat: string, qty: number, store: string | null, done = false, note = '') {
     return { id: 'g' + (++gid), name: name, cat: cat, qty: qty, store: store, done: !!done, note: note || '' };
   }
   var groceries = [

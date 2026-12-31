@@ -11,6 +11,7 @@
     "test": "python3 tests/run-browser-tests.py"
   },
   "devDependencies": {
+    "lightningcss": "^1.29.2",
     "typescript": "5.9.3",
     "vite": "^8.3.1"
   },

@@ -2,27 +2,34 @@
 (function () {
   'use strict';
   var D = window.DATA;
-  var V = { el: null, store: 'all', query: '', drawer: false, pending: {}, flash: null };
+  var V: { el: HTMLElement | null; store: string; query: string; drawer: boolean; pending: Record<string, boolean>; flash: string | null } = {
+    el: null, store: 'all', query: '', drawer: false, pending: {}, flash: null,
+  };
+
+  function root(): HTMLElement {
+    if (!V.el) throw new Error('Shopping view is not mounted.');
+    return V.el;
+  }
 
   function open() { return D.groceries.filter(function (g) { return !g.done && (V.store === 'all' || g.store === V.store); }); }
   function done() { return D.groceries.filter(function (g) { return g.done && (V.store === 'all' || g.store === V.store); }); }
-  function storeName(id) {
+  function storeName(id: string | null) {
     var store = D.stores.find(function (s) { return s.id === id; });
     return store ? store.name : 'No store';
   }
 
-  function categorize(name) {
+  function categorize(name: string) {
     var n = name.toLowerCase();
     var hit = D.catalog.filter(function (c) { return c[0].toLowerCase() === n; })[0] ||
       D.catalog.filter(function (c) { var a = c[0].toLowerCase(); return a.indexOf(n) > -1 || n.indexOf(a) > -1; })[0] ||
       D.catalog.filter(function (c) { return n.split(/\s+/).some(function (w) { return w.length > 3 && c[0].toLowerCase().indexOf(w) > -1; }); })[0];
     return hit ? hit[1] : 'Other';
   }
-  function find(name, isDone) {
-    return D.groceries.filter(function (g) { return !!g.done === isDone && g.name.toLowerCase() === name.toLowerCase(); })[0];
+  function find(name: string, isDone: boolean) {
+    return D.groceries.find(function (g) { return !!g.done === isDone && g.name.toLowerCase() === name.toLowerCase(); });
   }
 
-  function row(g) {
+  function row(g: import('../globals').LegacyGrocery) {
     return '<div class="s-row' + (V.pending[g.id] ? ' is-checking' : '') + '" data-id="' + g.id + '">' +
       '<button class="s-hit" data-check="' + g.id + '">' +
       '<span class="s-box">' + App.icon('check', 22) + '</span>' +
@@ -61,70 +68,80 @@
     }
     return '<div class="label">Usuals · tap to add</div><div class="s-usuals">' + D.usuals.map(usualTile).join('') + '</div>';
   }
-  function usualTile(name) {
+  function usualTile(name: string) {
     var on = find(name, false);
     return '<button class="s-tile' + (on ? ' is-on' : '') + '" data-add="' + App.esc(name) + '">' +
       '<b>' + App.esc(name) + '</b><span>' + (on ? App.icon('check', 16) + 'On list' + (on.qty > 1 ? ' ×' + on.qty : '') : categorize(name)) + '</span></button>';
   }
 
   // ---- granular updates (full list + usuals rebuild costs ~500ms on the wall tablet)
-  function swap(old, html) {
+  function swap(old: Element, html: string) {
     var tmp = document.createElement('div');
     tmp.innerHTML = html;
-    old.parentNode.replaceChild(tmp.firstChild, old);
+    var parent = old.parentNode;
+    var replacement = tmp.firstChild;
+    if (parent && replacement) parent.replaceChild(replacement, old);
   }
-  function refreshSuggestFor(g) {
+  function refreshSuggestFor(g: import('../globals').LegacyGrocery) {
     if (V.query.trim()) return paintSuggest();
-    var t = V.el.querySelector('.s-usuals [data-add="' + App.esc(g.name) + '"]');
+    var t = root().querySelector<HTMLElement>('.s-usuals [data-add="' + App.esc(g.name) + '"]');
     if (t) swap(t, usualTile(g.name));
   }
-  function catCount(cat) {
-    var c = V.el.querySelector('.s-cat[data-cat="' + cat + '"]');
+  function catCount(cat: string) {
+    var c = root().querySelector<HTMLElement>('.s-cat[data-cat="' + cat + '"]');
     if (!c) return;
     var n = c.querySelectorAll('.s-row').length;
-    if (!n) c.parentNode.removeChild(c);
-    else c.querySelector('[data-cat-count]').textContent = n;
+    if (!n) c.parentNode?.removeChild(c);
+    else {
+      var count = c.querySelector('[data-cat-count]');
+      if (count) count.textContent = String(n);
+    }
   }
-  function inView(g) { return !g.done && (V.store === 'all' || g.store === V.store); }
-  function insertRow(g) {
-    var cat = V.el.querySelector('.s-cat[data-cat="' + g.cat + '"]');
+  function inView(g: import('../globals').LegacyGrocery) { return !g.done && (V.store === 'all' || g.store === V.store); }
+  function insertRow(g: import('../globals').LegacyGrocery) {
+    var cat = root().querySelector<HTMLElement>('.s-cat[data-cat="' + g.cat + '"]');
     if (!inView(g)) return paintHead();
     if (!cat) return paintList();
     var tmp = document.createElement('div');
     tmp.innerHTML = row(g);
-    cat.appendChild(tmp.firstChild);
+    if (tmp.firstChild) cat.appendChild(tmp.firstChild);
     catCount(g.cat);
     paintHead();
   }
-  function removeRow(g) {
-    var r = V.el.querySelector('.s-list [data-id="' + g.id + '"]');
-    var drawer = V.el.querySelector('.s-drawer');
+  function removeRow(g: import('../globals').LegacyGrocery) {
+    var r = root().querySelector<HTMLElement>('.s-list [data-id="' + g.id + '"]');
+    var drawer = root().querySelector<HTMLElement>('.s-drawer');
     if (!r || !drawer || V.drawer || !open().length) return paintList();
-    r.parentNode.removeChild(r);
+    r.parentNode?.removeChild(r);
     catCount(g.cat);
-    drawer.querySelector('.num').textContent = '(' + done().length + ')';
+    var count = drawer.querySelector('.num');
+    if (count) count.textContent = '(' + done().length + ')';
     paintHead();
   }
-  function flash(g) {
-    var r = V.el.querySelector('.s-list [data-id="' + g.id + '"]');
+  function flash(g: import('../globals').LegacyGrocery) {
+    var r = root().querySelector<HTMLElement>('.s-list [data-id="' + g.id + '"]');
     if (!r) return;
     r.classList.add('is-flash');
     if (r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
-    setTimeout(function () { r.classList.remove('is-flash'); }, 1200);
+    var rowElement = r;
+    setTimeout(function () { rowElement.classList.remove('is-flash'); }, 1200);
   }
 
-  function paintList() { var l = V.el.querySelector('.s-list'); var st = l.scrollTop; l.innerHTML = listHTML(); l.scrollTop = st; paintHead(); }
-  function paintSuggest() { V.el.querySelector('.s-suggest').innerHTML = suggestHTML(); }
+  function paintList() { var l = root().querySelector<HTMLElement>('.s-list'); if (!l) return; var st = l.scrollTop; l.innerHTML = listHTML(); l.scrollTop = st; paintHead(); }
+  function paintSuggest() { var target = root().querySelector<HTMLElement>('.s-suggest'); if (target) target.innerHTML = suggestHTML(); }
   function paintHead() {
     var all = D.groceries.filter(function (g) { return !g.done; });
-    V.el.querySelector('.s-count').innerHTML = '<span class="num">' + open().length + '</span> to get';
-    V.el.querySelector('.s-stores').innerHTML = [['all', 'All']].concat(D.stores.map(function (s) { return [s.id, s.name]; })).map(function (s) {
+    var count = root().querySelector<HTMLElement>('.s-count');
+    var stores = root().querySelector<HTMLElement>('.s-stores');
+    if (!count || !stores) return;
+    count.innerHTML = '<span class="num">' + open().length + '</span> to get';
+    stores.innerHTML = [['all', 'All']].concat(D.stores.map(function (s) { return [s.id, s.name]; })).map(function (s) {
       var n = s[0] === 'all' ? all.length : all.filter(function (g) { return g.store === s[0]; }).length;
       return '<button class="' + (V.store === s[0] ? 'is-on' : '') + '" data-store="' + s[0] + '" aria-pressed="' + (V.store === s[0]) + '">' + App.esc(s[1]) + ' <span class="num">' + n + '</span></button>';
     }).join('');
   }
   function render() {
-    V.el.innerHTML = '<div class="shop">' +
+    root().innerHTML = '<div class="shop">' +
       '<header class="s-head"><div><div class="label">Shared list</div><h1 class="serif">Groceries</h1></div><div class="s-count"></div><div class="seg s-stores" role="group" aria-label="Filter by store"></div></header>' +
       '<div class="s-list"></div>' +
       '<aside class="s-side">' +
@@ -133,21 +150,23 @@
       '  </div>' +
       '  <div class="s-suggest"></div>' +
       '</aside></div>';
-    var input = V.el.querySelector('.s-input');
-    input.value = V.query;
-    input.addEventListener('input', function () { V.query = input.value; paintSuggest(); });
-    input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && input.value.trim()) { add(input.value); } });
+    var input = root().querySelector<HTMLInputElement>('.s-input');
+    if (!input) return;
+    const inputField = input;
+    inputField.value = V.query;
+    inputField.addEventListener('input', function () { V.query = inputField.value; paintSuggest(); });
+    inputField.addEventListener('keydown', function (e: KeyboardEvent) { if (e.key === 'Enter' && inputField.value.trim()) { add(inputField.value); } });
     paintList(); paintSuggest();
   }
 
-  function add(name) {
+  function add(name: string) {
     name = name.trim();
     var g = find(name, false), msg;
     if (g) {
       g.qty++;
       msg = 'Already on the list · now <b>×' + g.qty + '</b> ' + App.esc(g.name);
-      var q = V.el.querySelector('.s-list [data-id="' + g.id + '"] .s-qty .num');
-      if (q) q.textContent = g.qty;
+      var q = root().querySelector<HTMLElement>('.s-list [data-id="' + g.id + '"] .s-qty .num');
+      if (q) q.textContent = String(g.qty);
     } else if ((g = find(name, true))) {
       g.done = false; g.qty = 1;
       msg = 'Added back <b>' + App.esc(g.name) + '</b>';
@@ -162,7 +181,7 @@
     }
     var hadQuery = !!V.query.trim();
     V.query = '';
-    var input = V.el.querySelector('.s-input');
+    var input = root().querySelector<HTMLInputElement>('.s-input');
     if (input) input.value = '';
     if (hadQuery) paintSuggest(); else refreshSuggestFor(g);
     flash(g);
@@ -170,9 +189,10 @@
     App.toast(msg, { icon: 'cart', ms: 3000 });
   }
 
-  function check(g) {
+  function check(g: import('../globals').LegacyGrocery) {
     V.pending[g.id] = true;
-    var rowEl = V.el.querySelector('[data-id="' + g.id + '"]');
+    var rowEl = root().querySelector<HTMLElement>('[data-id="' + g.id + '"]');
+    if (!rowEl) return;
     rowEl.classList.add('is-checking');
     setTimeout(function () {
       if (!V.pending[g.id]) return;
@@ -189,42 +209,47 @@
         delete V.pending[g.id];
         g.done = false;
         if (wasDone) paintList();
-        else { var r = V.el.querySelector('.s-list [data-id="' + g.id + '"]'); if (r) r.classList.remove('is-checking'); }
+        else { var r = root().querySelector<HTMLElement>('.s-list [data-id="' + g.id + '"]'); if (r) r.classList.remove('is-checking'); }
         refreshSuggestFor(g);
         App.emit('data');
       }
     });
   }
 
-  function onClick(e) {
-    var t;
-    if ((t = e.target.closest('[data-check]'))) {
-      var g = D.groceries.filter(function (x) { return x.id === t.dataset.check; })[0];
+  function onClick(e: MouseEvent) {
+    var t: HTMLElement | null;
+    var target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    if ((t = target.closest<HTMLElement>('[data-check]'))) {
+      var g = D.groceries.find(function (x) { return x.id === t?.dataset.check; });
       if (g && !V.pending[g.id]) check(g);
-      else if (g) { delete V.pending[g.id]; t.parentNode.classList.remove('is-checking'); }
+      else if (g) { delete V.pending[g.id]; (t.parentElement)?.classList.remove('is-checking'); }
       return;
     }
-    if ((t = e.target.closest('[data-qty]'))) {
-      var q = D.groceries.filter(function (x) { return x.id === t.dataset.id; })[0];
-      q.qty = Math.max(1, q.qty + +t.dataset.qty);
-      t.parentNode.querySelector('.num').textContent = q.qty;
+    if ((t = target.closest<HTMLElement>('[data-qty]'))) {
+      var q = D.groceries.find(function (x) { return x.id === t?.dataset.id; });
+      if (!q) return;
+      q.qty = Math.max(1, q.qty + Number(t.dataset.qty || 0));
+      var quantity = t.parentElement?.querySelector('.num');
+      if (quantity) quantity.textContent = String(q.qty);
       refreshSuggestFor(q);
       return;
     }
-    if ((t = e.target.closest('[data-add]'))) return add(t.dataset.add);
-    if ((t = e.target.closest('[data-store]'))) {
-      V.store = t.dataset.store;
+    if ((t = target.closest<HTMLElement>('[data-add]'))) return add(t.dataset.add || '');
+    if ((t = target.closest<HTMLElement>('[data-store]'))) {
+      V.store = t.dataset.store || 'all';
       paintList();
-      V.el.querySelector('[data-store="' + V.store + '"]').focus();
+      root().querySelector<HTMLElement>('[data-store="' + V.store + '"]')?.focus();
       return;
     }
-    if ((t = e.target.closest('[data-drawer]'))) { V.drawer = !V.drawer; return paintList(); }
-    if ((t = e.target.closest('[data-revive]'))) {
-      var r = D.groceries.filter(function (x) { return x.id === t.dataset.revive; })[0];
+    if ((t = target.closest<HTMLElement>('[data-drawer]'))) { V.drawer = !V.drawer; return paintList(); }
+    if ((t = target.closest<HTMLElement>('[data-revive]'))) {
+      var r = D.groceries.find(function (x) { return x.id === t?.dataset.revive; });
+      if (!r) return;
       r.done = false; paintList(); paintSuggest(); App.emit('data');
       return App.toast('Added back <b>' + App.esc(r.name) + '</b>', { icon: 'cart', ms: 2500 });
     }
-    if ((t = e.target.closest('[data-clear]'))) {
+    if ((t = target.closest<HTMLElement>('[data-clear]'))) {
       var gone = done();
       D.groceries = D.groceries.filter(function (x) { return gone.indexOf(x) < 0; });
       V.drawer = false;

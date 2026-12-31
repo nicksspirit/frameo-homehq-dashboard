@@ -193,7 +193,7 @@ function PhotosView() {
   const [gallery, setGallery] = useState(false);
 
   useEffect(() => {
-    const changeLayout = (value: Layout) => setLayout(value);
+    const changeLayout = (value: import('../globals').LegacyLayout) => setLayout(value);
     const openGallery = () => setGallery(true);
     const toggleDetails = () => setDetails(value => !value);
     app.on('photo-layout', changeLayout);

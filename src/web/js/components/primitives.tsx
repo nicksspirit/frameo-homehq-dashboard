@@ -1,0 +1,139 @@
+import { useEffect, useRef } from 'preact/hooks';
+import styles from './primitives.module.css';
+
+export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart';
+
+const iconPaths: Record<IconName, string[]> = {
+  home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],
+  calendar: ['M3 5h18v16H3z', 'M3 10h18', 'M8 3v4', 'M16 3v4'],
+  check: ['M5 12.5l4.5 4.5L19 7'],
+  close: ['M6 6l12 12', 'M18 6L6 18'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  minus: ['M5 12h14'],
+  heart: ['M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z'],
+};
+
+export function Icon({ name, size = 24, label }: { name: IconName; size?: number; label?: string }) {
+  return <svg
+    aria-hidden={label ? undefined : 'true'}
+    aria-label={label}
+    class={styles.icon}
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    role={label ? 'img' : undefined}
+  >
+    {iconPaths[name].map(path => <path d={path} />)}
+  </svg>;
+}
+
+export type ButtonVariant = 'default' | 'primary' | 'danger' | 'ghost' | 'link';
+
+export function Button({
+  children,
+  variant = 'default',
+  type = 'button',
+  class: className,
+  ...props
+}: preact.JSX.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
+  return <button {...props} type={type} class={`${styles.button} ${styles[`button_${variant}`]} ${className ?? ''}`}>
+    {children}
+  </button>;
+}
+
+export interface SegmentOption<T extends string> {
+  value: T;
+  label: string;
+  count?: number;
+  disabled?: boolean;
+}
+
+export function SegmentedControl<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: SegmentOption<T>[];
+  onChange(value: T): void;
+}) {
+  return <div class={styles.segments} role="group" aria-label={label}>
+    {options.map(option => <Button
+      aria-pressed={option.value === value}
+      disabled={option.disabled}
+      onClick={() => onChange(option.value)}
+    >
+      {option.label}{option.count === undefined ? '' : ` ${option.count}`}
+    </Button>)}
+  </div>;
+}
+
+export function FloatingDialog({
+  open,
+  title,
+  children,
+  onClose,
+  size = 'medium',
+}: {
+  open: boolean;
+  title: string;
+  children: preact.ComponentChildren;
+  onClose(): void;
+  size?: 'small' | 'medium' | 'large';
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return <dialog
+    ref={dialogRef}
+    class={`${styles.dialog} ${styles[`dialog_${size}`]}`}
+    aria-label={title}
+    onCancel={event => { event.preventDefault(); closeRef.current(); }}
+    onClick={event => { if (event.target === dialogRef.current) closeRef.current(); }}
+  >
+    <header class={styles.dialogHeader}>
+      <h2>{title}</h2>
+      <Button aria-label={`Close ${title}`} variant="ghost" onClick={() => closeRef.current()}><Icon name="close" /></Button>
+    </header>
+    {children}
+  </dialog>;
+}
+
+export function PageHeader({
+  kicker,
+  title,
+  subtitle,
+  controls,
+}: {
+  kicker?: string;
+  title: string;
+  subtitle?: string;
+  controls?: preact.ComponentChildren;
+}) {
+  return <header class={styles.pageHeader}>
+    <div>{kicker && <p class={styles.kicker}>{kicker}</p>}<h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
+    {controls && <div class={styles.headerControls}>{controls}</div>}
+  </header>;
+}
+
+export function ToastBanner({ message, onDismiss }: { message: string; onDismiss?: () => void }) {
+  return <div class={styles.toast} role="status" aria-live="polite">
+    <span>{message}</span>
+    {onDismiss && <Button variant="ghost" onClick={onDismiss}>Dismiss</Button>}
+  </div>;
+}

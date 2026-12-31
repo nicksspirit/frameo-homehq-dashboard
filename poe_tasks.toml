@@ -2,12 +2,16 @@
 install = { cmd = "npm ci", cwd = "src/web", help = "Install dashboard dependencies from the lockfile" }
 dev = { cmd = "npm run dev", cwd = "src/web", help = "Run the dashboard development server" }
 check = { cmd = "npm run check", cwd = "src/web", help = "Check the dashboard TypeScript" }
-build = { sequence = ["version-check", "_build-web"], help = "Check versions and build the dashboard web app" }
+build = { sequence = ["version-check", "_build-web", "check-web-css"], help = "Check versions, build the dashboard, and verify CSS compatibility" }
 version-check = { cmd = "python3 scripts/check_versioning.py", help = "Validate component versions and Git exclusions" }
 _build-web = { cmd = "npm run build", cwd = "src/web" }
+check-web-css = { cmd = "python3 scripts/check-web-css-colors.py", help = "Reject unsupported 4/8-digit CSS colours in the production bundle" }
 preview = { cmd = "npm run preview", cwd = "src/web", help = "Preview the built dashboard" }
 devices = { cmd = "adb devices -l", help = "List connected ADB devices" }
-test = { sequence = ["test-java-http", "_test-integration", "_test-browser"], help = "Run Java HTTP, local integration, and browser tests" }
+test = { sequence = ["test-web-core", "test-java-core", "test-java-http", "_test-integration", "test-web-browser"], help = "Run web core, Java core, Java HTTP, integration, and browser tests" }
+test-web-core = { cmd = "node --experimental-strip-types --test tests/core.test.mjs", cwd = "src/web", help = "Run pure web core tests without a DOM or Vite" }
+test-java-core = { cmd = "python3 -m unittest discover -s tests/java/core -p test_java_core.py -v", help = "Run Java functional core tests on the host JVM" }
+test-web-browser = { cmd = "npm test", cwd = "src/web", help = "Run dashboard browser tests" }
 test-java-http = { sequence = ["_fetch-java-http-deps", "_test-java-http"], help = "Run the host black-box Java HTTP contract suite" }
 test-java-http-query-decoding = { sequence = ["_fetch-java-http-deps", "_test-java-http-query-decoding"], help = "Run expected-failure cases for approved query decoding" }
 _fetch-java-http-deps = { cmd = "bash scripts/fetch-java-http-deps.sh" }

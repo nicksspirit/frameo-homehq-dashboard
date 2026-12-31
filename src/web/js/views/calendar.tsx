@@ -26,7 +26,7 @@ const connected = computed(() => calendarStatus.value.hasSnapshot ?? calendarSta
 let scrollPosition: { period: string; top: number } | null = null;
 
 const add = (date: Date, days: number) => app.addDays(date, days);
-const sameDay = (left, right) => app.sameDay(left, right);
+const sameDay = (left: Date, right: Date) => app.sameDay(left, right);
 const weekday = (day: Date) => (day.getDay() + 6) % 7;
 const hourPoint = (time: Date) => (time.getHours() + time.getMinutes() / 60) * hourHeight;
 const dayLabel = (date: Date) => app.fmt.month(date) + ' ' + date.getDate();
@@ -224,7 +224,7 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
 
   return <div class="calendar-sync">
     <div role="status">{message && <span>{message}</span>}
-      {Boolean(status.lastChecked) && <span>Last checked {app.fmt.rel(new Date(status.lastChecked))} at {app.fmt.time(new Date(status.lastChecked))}</span>}
+      {Boolean(status.lastChecked) && <span>Last checked {app.fmt.rel(new Date(status.lastChecked || 0))} at {app.fmt.time(new Date(status.lastChecked || 0))}</span>}
       {status.checking && <span>Checking for changes…</span>}
     </div>
     <div class="calendar-sync-actions">

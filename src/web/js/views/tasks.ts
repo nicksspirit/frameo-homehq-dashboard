@@ -2,16 +2,16 @@
 (function () {
   'use strict';
   var D = window.DATA;
-  var V = { el: null, routine: null, pending: {} };
+  var V: { el: HTMLElement | null; routine: string | null; pending: Record<string, boolean> } = { el: null, routine: null, pending: {} };
   var LANES = ['alex', 'jordan', 'maya', 'otto', 'any'];
 
-  function routine() { return V.routine ? D.routines.filter(function (r) { return r.id === V.routine; })[0] : App.currentRoutine(); }
-  function listFor(who, r) {
+  function routine(): import('../globals').LegacyRoutine { return V.routine ? D.routines.find(function (r) { return r.id === V.routine; }) || App.currentRoutine() : App.currentRoutine(); }
+  function listFor(who: string, r: import('../globals').LegacyRoutine) {
     return D.chores.filter(function (c) { return c.r === r.id && c.who === who; })
-      .sort(function (a, b) { return (a.done - b.done) || ((b.overdue ? 1 : 0) - (a.overdue ? 1 : 0)); });
+      .sort(function (a, b) { return (Number(a.done) - Number(b.done)) || ((b.overdue ? 1 : 0) - (a.overdue ? 1 : 0)); });
   }
 
-  function row(c, p) {
+  function row(c: import('../globals').LegacyChore, p: import('../globals').LegacyPerson) {
     var pend = V.pending[c.id];
     return '<button class="ch' + (c.done ? ' is-done' : '') + (pend ? ' is-checking' : '') + (c.overdue && !c.done ? ' is-overdue' : '') + '" data-ch="' + c.id + '">' +
       '<span class="ch-emoji">' + c.emoji + '<span class="ch-check"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span></span>' +
@@ -21,7 +21,7 @@
       '</button>';
   }
 
-  function weekGrid(id) {
+  function weekGrid(id: string) {
     var w = D.week[id];
     if (!w) return '';
     var today = (App.now().getDay() + 6) % 7;
@@ -39,7 +39,7 @@
       'stroke-dasharray="' + progress + ' 100"/></svg>';
   }
 
-  function lane(who, r) {
+  function lane(who: string, r: import('../globals').LegacyRoutine) {
     var p = App.person(who), list = listFor(who, r);
     var done = list.filter(function (c) { return c.done; }).length;
     var all = list.length && done === list.length;
@@ -60,7 +60,7 @@
     var r = routine(), auto = App.currentRoutine();
     var inR = D.chores.filter(function (c) { return c.r === r.id; });
     var done = inR.filter(function (c) { return c.done; }).length;
-    V.el.innerHTML = '<div class="tasks">' +
+    V.el!.innerHTML = '<div class="tasks">' +
       '<header class="t-head">' +
       '<div class="t-title"><div class="label">' + (r.id === auto.id ? 'Right now · ' : '') + r.range + '</div><h1 class="serif">' + r.name + '</h1></div>' +
       '<div class="seg">' + D.routines.map(function (x) { return '<button class="' + (x.id === r.id ? 'is-on' : '') + '" data-r="' + x.id + '">' + x.name + '</button>'; }).join('') + '</div>' +
@@ -70,7 +70,7 @@
       '</div>';
   }
 
-  function complete(c, btn, by = undefined) {
+  function complete(c: import('../globals').LegacyChore, btn: HTMLElement, by?: string) {
     var r = routine();
     V.pending[c.id] = true;
     btn.classList.add('is-checking');
@@ -103,28 +103,31 @@
   }
 
   // "Anyone" chores ask who did it, so stars go to the right kid
-  function whoDidIt(c, btn) {
+  function whoDidIt(c: import('../globals').LegacyChore, btn: HTMLElement) {
     App.sheet('<div class="sheet-pad"><div class="label">' + c.emoji + ' ' + App.esc(c.title) + '</div><h2 class="serif sheet-h">Who did it?</h2>' +
       '<div class="add-who add-who--big">' + D.people.map(function (p) {
         return '<button class="who-btn" data-by="' + p.id + '" style="' + App.pstyle(p) + '">' + App.avatar(p, 88) + '<span>' + p.name + '</span></button>';
       }).join('') + '</div></div>', {
       onMount: function (s, close) {
-        s.addEventListener('click', function (e) {
-          var b = e.target.closest('[data-by]');
+        s.addEventListener('click', function (e: MouseEvent) {
+          var target = e.target instanceof Element ? e.target : null;
+          var b = target?.closest<HTMLElement>('[data-by]');
           if (!b) return;
           close();
-          var fresh = V.el.querySelector('[data-ch="' + c.id + '"]');
+          var fresh = V.el?.querySelector<HTMLElement>('[data-ch="' + c.id + '"]');
           complete(c, fresh || btn, b.dataset.by);
         });
       }
     });
   }
 
-  function onClick(e) {
-    var t;
-    if ((t = e.target.closest('[data-r]'))) { V.routine = t.dataset.r === App.currentRoutine().id ? null : t.dataset.r; return render(); }
-    if ((t = e.target.closest('[data-ch]'))) {
-      var c = D.chores.filter(function (x) { return x.id === t.dataset.ch; })[0];
+  function onClick(e: MouseEvent) {
+    var t: HTMLElement | null;
+    var target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    if ((t = target.closest<HTMLElement>('[data-r]'))) { V.routine = t.dataset.r === App.currentRoutine().id ? null : t.dataset.r || null; return render(); }
+    if ((t = target.closest<HTMLElement>('[data-ch]'))) {
+      var c = D.chores.find(function (x) { return x.id === t?.dataset.ch; });
       if (!c || V.pending[c.id]) return;
       if (c.done) {
         c.done = false;

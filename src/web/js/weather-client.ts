@@ -1,5 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
+import { frameApi } from './frame-api';
+import { CALENDAR_READY_EVENT, FRAME_ORIGIN, readHostSession } from './host-session';
 import {
   initialWeatherState,
   type TemperatureUnit,
@@ -7,7 +9,6 @@ import {
   type WeatherState,
 } from './weather-types';
 
-const origin = 'http://127.0.0.1:8765';
 let app: Dashboard | undefined;
 let started = false;
 let connected = false;
@@ -68,28 +69,19 @@ function unavailable(category: string, diagnostics: string) {
 }
 
 async function api(path: string, method = 'GET'): Promise<unknown> {
-  const token = window.homeHQCalendarSession;
-  if (!token) throw new WeatherRequestError('Weather session is unavailable.', 'weather-service');
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method,
-      headers: { 'X-Home-HQ-Session': token },
-      cache: 'no-store',
-    });
-  } catch {
-    throw new WeatherRequestError('No internet connection.', 'network');
-  }
+  const response = await frameApi<unknown>(path, { method: method as 'GET' | 'POST' });
   if (!response.ok) {
-    throw new WeatherRequestError('Weather service is unavailable.', 'weather-service');
+    const network = response.error.kind === 'network';
+    throw new WeatherRequestError(
+      network ? 'No internet connection.' : 'Weather service is unavailable.',
+      network ? 'network' : 'weather-service',
+    );
   }
-  if (response.status === 204) return null;
-  const payload = await response.json();
+  const payload = response.value;
   if (payload && typeof payload === 'object' && 'actionError' in payload) {
     throw new WeatherRequestError(String(payload.actionError), 'weather-service');
   }
   return payload;
-  return response.json();
 }
 
 async function readWeatherState() {
@@ -203,13 +195,13 @@ export function startWeatherClient(dashboard: Dashboard) {
   started = true;
   app = dashboard;
   dashboard.openWeatherDetails = () => window.dispatchEvent(new Event('homehq-open-weather-details'));
-  if (location.origin !== origin) {
+  if (readHostSession().origin !== FRAME_ORIGIN) {
     unavailable(
       'weather-service',
       'Weather is unavailable in browser development mode. Open HomeHQ on the Frameo to load weather.',
     );
     return;
   }
-  window.addEventListener('homehq-calendar-ready', connect);
+  window.addEventListener(CALENDAR_READY_EVENT, connect);
   connect();
 }

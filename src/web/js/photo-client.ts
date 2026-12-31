@@ -1,5 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
+import { frameApi } from './frame-api';
+import { CALENDAR_READY_EVENT, FRAME_ORIGIN, readHostSession } from './host-session';
 
 export interface PhotoRecord {
   id: string;
@@ -30,15 +32,9 @@ export const photos = signal<PhotoRecord[]>([]);
 export const photoStatus = signal<{ loading: boolean; error?: string | null }>({ loading: true });
 
 async function api(path = '', method = 'GET'): Promise<PhotoResponse> {
-  const token = window.homeHQCalendarSession;
-  if (!token) throw new Error('Photo session is unavailable.');
-  const response = await fetch('/api/photos' + path, {
-    method,
-    headers: { 'X-Home-HQ-Session': token },
-    cache: 'no-store',
-  });
+  const response = await frameApi<PhotoResponse>('/api/photos' + path, { method: method as 'GET' | 'POST' });
   if (!response.ok) throw new Error('Photo request failed.');
-  return response.json();
+  return response.value;
 }
 
 function apply(response: PhotoResponse) {
@@ -92,11 +88,11 @@ export async function deletePhoto(id: string) {
 export function startPhotoClient(dashboard: Dashboard) {
   if (app) return;
   app = dashboard;
-  if (location.origin !== 'http://127.0.0.1:8765') {
+  if (readHostSession().origin !== FRAME_ORIGIN) {
     photoStatus.value = { loading: false };
     return;
   }
   const connect = () => { if (window.homeHQCalendarSession) void load(); };
-  window.addEventListener('homehq-calendar-ready', connect);
+  window.addEventListener(CALENDAR_READY_EVENT, connect);
   connect();
 }

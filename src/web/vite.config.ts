@@ -4,10 +4,20 @@ import { defineConfig } from 'vite';
 // CSS targets chrome61 on purpose: the tablet's WebView rejects 4/8-digit hex colours (#0000,
 // #ffffffbf) even though Chrome 106 should support them, and a newer target lets the minifier
 // rewrite transparent/rgba() into that form. Verified on-device with CSS.supports().
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  css: {
+    transformer: 'lightningcss',
+    lightningcss: {
+      targets: { chrome: 61 << 16 },
+      cssModules: {
+        pattern: mode === 'production' ? '[hash]' : '[name]_[local]_[hash]',
+      },
+    },
+  },
   build: {
     target: 'chrome106',
     cssTarget: 'chrome61',
+    cssMinify: 'lightningcss',
   },
   server: { host: true },
-});
+}));
