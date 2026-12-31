@@ -3,7 +3,8 @@ package com.amoah.homehq.weather;
 public final class WeatherLifecyclePolicyTest {
   public static void main(String[] arguments) {
     lookupOwnsWritesOnlyWhileActiveAndCurrent();
-    clearedCurrentErrorHidesPersistedFailureDetails();
+    manualSelectionCannotPersistAfterShutdown();
+    refreshClearsPersistedWeatherFailureFields();
   }
 
   private static void lookupOwnsWritesOnlyWhileActiveAndCurrent() {
@@ -19,12 +20,23 @@ public final class WeatherLifecyclePolicyTest {
         "newer lookup supersedes old lookup");
   }
 
-  private static void clearedCurrentErrorHidesPersistedFailureDetails() {
-    equal("connection timed out",
-        WeatherStatusProjection.diagnostics("Weather service unavailable.", "connection timed out"),
-        "current failure keeps technical detail");
-    equal(null, WeatherStatusProjection.diagnostics(null, "connection timed out"),
-        "successful refresh clears stale technical detail");
+  private static void manualSelectionCannotPersistAfterShutdown() {
+    equal(true, WeatherLocationPolicy.ownsUpdate(true, false, true, 12, 12),
+        "manual selection owns write before shutdown");
+    equal(false, WeatherLocationPolicy.ownsUpdate(false, true, false, 12, 13),
+        "shutdown cancels manual selection before persistence");
+  }
+
+  private static void refreshClearsPersistedWeatherFailureFields() {
+    WeatherStatusProjection.Failure failed = WeatherStatusProjection.failure(
+        "Weather service unavailable.", "weather_unavailable", "connection timed out");
+    equal("weather_unavailable", failed.category, "current failure category");
+    equal("connection timed out", failed.diagnostics, "current failure diagnostics");
+
+    WeatherStatusProjection.Failure refreshed = WeatherStatusProjection.failure(
+        null, "weather_unavailable", "connection timed out");
+    equal(null, refreshed.category, "successful refresh clears stale failure category");
+    equal(null, refreshed.diagnostics, "successful refresh clears stale diagnostics");
   }
 
   private static void equal(Object expected, Object actual, String label) {

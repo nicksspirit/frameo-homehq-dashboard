@@ -245,21 +245,42 @@ public final class WeatherRepository implements AutoCloseable {
       callback.complete("Select a place from the search results.");
       return;
     }
+    if (updatingLocation || requesting) {
+      callback.complete("Weather is busy. Try again in a moment.");
+      return;
+    }
+    updatingLocation = true;
+    error = null;
+    schedule();
+    int operation = ++generation;
     worker.execute(() -> {
+      LocationRepository.Place place = null;
+      String timezone = null;
       String problem = null;
       try {
-        LocationRepository.Place place = findPlace(id);
-        if (place == null) problem = "That place is no longer available. Search again.";
-        else problem = savePlacedLocation("manual", place);
+        place = findPlace(id);
+        if (place != null) timezone = resolveLocationTimezone(place);
       } catch (RuntimeException failure) {
         problem = "Could not save that place. Try again.";
       }
       synchronized (WeatherRepository.this) {
+        if (!ownsLocationUpdate(operation)) return;
+        if (problem == null && place == null) problem = "That place is no longer available. Search again.";
+        else if (problem == null && timezone == null) problem = "Weather service did not return the location time zone.";
+        else if (problem == null) {
+          try {
+            problem = saveLocation("manual", place.label, place.latitude, place.longitude, timezone);
+          } catch (RuntimeException failure) {
+            problem = "Could not save that place. Try again.";
+          }
+        }
+        updatingLocation = false;
         if (problem != null) {
           snapshot = null;
           error = problem;
           recordFailure(UNAVAILABLE, problem);
         }
+        schedule();
       }
       callback.complete(problem);
       if (problem == null) refresh(true);
@@ -467,12 +488,6 @@ public final class WeatherRepository implements AutoCloseable {
 
   private boolean ownsLocationUpdate(int operation) {
     return WeatherLocationPolicy.ownsUpdate(active, closed, updatingLocation, operation, generation);
-  }
-
-  private String savePlacedLocation(String placeSource, LocationRepository.Place place) {
-    String timezone = resolveLocationTimezone(place);
-    if (timezone == null) return "Weather service did not return the location time zone.";
-    return saveLocation(placeSource, place.label, place.latitude, place.longitude, timezone);
   }
 
   private String resolveLocationTimezone(LocationRepository.Place place) {

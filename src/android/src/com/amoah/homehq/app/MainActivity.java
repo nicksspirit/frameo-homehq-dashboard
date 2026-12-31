@@ -520,11 +520,13 @@ public class MainActivity extends Activity {
       result.put("temperatureUnit", status.temperatureUnit);
       result.put("lastSuccess", status.lastSuccessAt == 0
           ? org.json.JSONObject.NULL : status.lastSuccessAt);
-      result.put("failureCategory", status.failureCategory == null
-          ? org.json.JSONObject.NULL : status.failureCategory);
-      String diagnostics = com.amoah.homehq.weather.WeatherStatusProjection.diagnostics(
-          status.error, status.failureDetail);
-      result.put("diagnostics", diagnostics == null ? org.json.JSONObject.NULL : diagnostics);
+      com.amoah.homehq.weather.WeatherStatusProjection.Failure failure =
+          com.amoah.homehq.weather.WeatherStatusProjection.failure(status.error,
+              status.failureCategory, status.failureDetail);
+      result.put("failureCategory", failure.category == null
+          ? org.json.JSONObject.NULL : failure.category);
+      result.put("diagnostics", failure.diagnostics == null
+          ? org.json.JSONObject.NULL : failure.diagnostics);
       if (status.snapshot == null) {
         result.put("current", org.json.JSONObject.NULL);
         result.put("hourly", new org.json.JSONArray());
