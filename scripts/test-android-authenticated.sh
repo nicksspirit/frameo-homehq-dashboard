@@ -18,6 +18,9 @@ TEST_APK="$TEST_BUILD/homehq-frameo-verification.apk"
 TEST_PACKAGE="com.amoah.homehq.frameoverification"
 TEST_RUNNER="android.test.InstrumentationTestRunner"
 TEST_CLASS="com.amoah.homehq.test.FrameoAuthenticatedWebViewTest"
+if [[ -n "${HOMEHQ_AUTH_TEST_METHOD:-}" ]]; then
+  TEST_CLASS="$TEST_CLASS#${HOMEHQ_AUTH_TEST_METHOD}"
+fi
 MAIN_ACTIVITY="com.amoah.homehq/.MainActivity"
 REMOTE_APK="$TEST_BUILD/installed-homehq.apk"
 
@@ -99,10 +102,17 @@ try:
 except subprocess.TimeoutExpired:
     print(f"TIMEOUT: authenticated Frameo check exceeded {timeout:g} seconds", file=sys.stderr)
     raise SystemExit(124)
-if result.returncode == 0 and "OK (1 test)" in result.stdout:
-    print("PASS: authenticated WebView routes, OpenAPI digest, and keyed image checks")
+if result.returncode == 0 and __import__("re").search(r"OK \([1-9][0-9]* tests?\)", result.stdout):
+    method = os.environ.get("HOMEHQ_AUTH_TEST_METHOD")
+    if method:
+        print(f"PASS: {method}")
+    else:
+        print("PASS: authenticated routes, To-do delete cleanup, Croissants Whole Foods persistence, and keyed images")
     raise SystemExit(0)
 print("FAIL: authenticated Frameo instrumentation did not pass")
+for line in result.stdout.splitlines():
+    if line.startswith("CROISSANTS_CHECK="):
+        print(line)
 for line in result.stdout.splitlines():
     if line.startswith((
         "INSTRUMENTATION_STATUS: class=",
@@ -143,6 +153,12 @@ if failure_type:
             "wrongImageKey returned an unexpected status",
             "missingImageKey returned an unexpected status",
             "sessionAsImageKey returned an unexpected status",
+            "Whole Foods Store missing from Shopping API",
+            "Croissants item missing from Shopping API",
+            "Croissants is not assigned to Whole Foods",
+            "Croissants Whole Foods Store missing in Shopping UI",
+            "HomeHQ did not return to Today after Croissants verification",
+            "HomeHQ did not return to Today after To-do verification",
             "WebView script did not finish before timeout",
             "WebView script returned no result",
             "HomeHQ WebView was not created",
@@ -169,7 +185,19 @@ if failure_type:
             "missingImageKey result field was missing or invalid",
             "sessionAsImageKey result field was missing or invalid",
         }
-        if message in safe_messages:
+        safe_messages.update({
+            f"Croissants Store stage: {stage}"
+            for stage in (
+                "read-snapshot", "match-current-shopping-rows", "open-shopping", "open-store-manager", "enable-store-submit",
+                "submit-store", "wait-for-store", "close-store-manager", "wait-for-store-control",
+                "reassign-unassigned-croissants", "add-croissants-through-ui", "verify-api-and-ui", "complete",
+            )
+        })
+        safe_messages.update({
+            f"Croissants API read failed: {reason}"
+            for reason in ("shopping-http-401", "shopping-http-403", "shopping-http-404", "shopping-http-500", "shopping-invalid-shape", "shopping-json-error", "shopping-network-error", "ui-flow-failed")
+        })
+        if message in safe_messages or message.startswith("Croissants flow failed at "):
             print(f"Failure: {message}")
 raise SystemExit(result.returncode or 1)
 PY

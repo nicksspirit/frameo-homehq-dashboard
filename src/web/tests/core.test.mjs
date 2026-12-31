@@ -11,6 +11,7 @@ import { convertSnapshotTemperature, normalizeWeatherFailure } from '../js/core/
 import { LatestWinsQueue } from '../js/core/latest-wins-queue.ts';
 import { screensaverDelaySeconds, validDisplaySchedule } from '../js/core/display-schedule.ts';
 import { filterShoppingItems, isLocalDate, localDate, overdueDays, planQuantityChange, validateShoppingEntry, validateTodoTitle } from '../js/core/lists.ts';
+import { queryPath } from '../js/core/query-path.ts';
 import { parseWeatherSnapshot } from '../js/weather-api.ts';
 import { initialWeatherSnapshot } from '../js/weather-types.ts';
 import { calendarDateRange, calendarOverlapGroups, eventsForCalendarDay, shiftCalendarFocus } from '../js/core/calendar.ts';
@@ -52,6 +53,13 @@ test('Shopping entry validation and quantity plans return immutable typed result
   assert.deepEqual(planQuantityChange(item, 1000), { ok: false, error: 'invalid-quantity' });
   assert.equal(item.quantity, 2);
   assert.deepEqual(filterShoppingItems([item, { ...item, id: 'unassigned', storeId: null }], 'whole-foods'), [item]);
+});
+
+test('Shopping query paths encode spaces and preserve literal plus characters', () => {
+  assert.equal(queryPath('/api/shopping/stores', { name: 'Whole Foods' }),
+    '/api/shopping/stores?name=Whole%20Foods');
+  assert.equal(queryPath('/api/shopping/stores', { name: 'A+B Market' }),
+    '/api/shopping/stores?name=A%2BB%20Market');
 });
 
 test('slideshow deck prioritizes On-this-day photos and weights favourites', () => {

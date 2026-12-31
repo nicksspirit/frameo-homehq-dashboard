@@ -3,6 +3,7 @@ import { err, ok, type Result } from './result';
 import { frameApi } from './frame-api';
 import type { ListStoreError } from './tasks-store';
 import { planQuantityChange, validateShoppingEntry } from './core/lists';
+import { queryPath } from './core/query-path';
 
 export interface GroceryItem {
   readonly id: string;
@@ -53,13 +54,6 @@ function validSnapshot(value: unknown): value is ShoppingSnapshot {
     && Array.isArray(snapshot.usuals) && snapshot.usuals.every(usual => usual && typeof usual.id === 'string'
       && typeof usual.name === 'string' && typeof usual.category === 'string'
       && (typeof usual.preferredStoreId === 'string' || usual.preferredStoreId === null));
-}
-
-function queryPath(path: string, values: Record<string, string | null | undefined> = {}): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(values)) if (value !== undefined) query.set(key, value ?? '');
-  const encoded = query.toString();
-  return encoded ? `${path}?${encoded}` : path;
 }
 
 async function readSnapshot(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Result<ShoppingSnapshot, ListStoreError>> {

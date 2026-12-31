@@ -220,6 +220,7 @@ class DashboardHttpContractTests(unittest.TestCase):
             self.server.api_headers())
         usual = json.loads(body)["usuals"][0]
         self.server.validate_response("POST", "/api/shopping/usuals", status, headers, body)
+
         status, headers, body = self.server.request(
             "POST", f"/api/shopping/usuals/update?id={usual['id']}&name=Pastries&category=Bakery"
             f"&preferredStoreId={store['id']}", self.server.api_headers())
@@ -262,6 +263,12 @@ class DashboardHttpContractTests(unittest.TestCase):
             "POST", f"/api/shopping/items/check?id={catalog_id}", self.server.api_headers())
         self.assertEqual(json.loads(body)["items"], [])
         self.assertEqual(len(json.loads(body)["recyclable"]), 1)
+
+    def test_shopping_store_query_preserves_encoded_literal_plus(self):
+        status, _, body = self.server.request(
+            "POST", "/api/shopping/stores?name=A%2BB%20Market", self.server.api_headers())
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["stores"][0]["name"], "A+B Market")
 
     def test_shopping_rejects_invalid_quantity_and_unknown_records(self):
         cases = (
