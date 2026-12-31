@@ -148,7 +148,7 @@ import type { PageView, DisplayMode } from './core/shell-state';
   function build(name: string, opts: { rerender?: boolean } = {}) {
     var view = App.views[name];
     if (!view) return;
-    view.show($('#view-' + name), opts || {});
+    view.show($('#view-' + name + ' [data-page-content]'), opts || {});
     view._built = true; view._dirty = false; view._min = minuteKey();
   }
   App.go = function (name: string, opts: { rerender?: boolean } = {}) {
@@ -160,11 +160,11 @@ import type { PageView, DisplayMode } from './core/shell-state';
     dispatchShell({ type: 'select-page', page });
     var view = App.views[name];
     if (!view._built || view._dirty || opts.rerender || (view.minutely && view._min !== minuteKey())) build(name, opts);
-    else if (view.resume) view.resume($('#view-' + name));
+    else if (view.resume) view.resume($('#view-' + name + ' [data-page-content]'));
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   };
   App.rerender = function () {
-    if (App.current) App.views[App.current].show($('#view-' + App.current), { rerender: true });
+    if (App.current) App.views[App.current].show($('#view-' + App.current + ' [data-page-content]'), { rerender: true });
   };
 
   // ------------------------------------------------------------ toasts (single, with undo)
@@ -181,21 +181,22 @@ import type { PageView, DisplayMode } from './core/shell-state';
   var sheetClose: (() => void) | null = null;
   App.sheet = function (html: string, opts: { cls?: string; onClose?: () => void; onMount?: (root: HTMLElement, close: () => void) => void } = {}) {
     var dialog = $('#floating-dialog') as HTMLDialogElement;
+    if (shellState.value.floatingView.kind !== 'none') App.closeSheet();
     sheetClose = opts.onClose || null;
     dispatchShell({ type: 'open-floating', view: { kind: 'legacy', content: html, className: opts.cls || '' } });
     function close() { App.closeSheet(); }
-    var sheet = dialog.querySelector<HTMLElement>('.sheet');
+    var sheet = dialog.querySelector<HTMLElement>('[data-legacy-floating]');
     if (opts.onMount && sheet) opts.onMount(sheet, close);
     return close;
   };
   App.closeSheet = function () {
-    if (shellState.value.floatingView.kind === 'none') return;
     const onClose = sheetClose;
     sheetClose = null;
-    dispatchShell({ type: 'close-floating' });
+    if (shellState.value.floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' });
     onClose?.();
   };
   App.openFloatingView = function (view: import('./core/shell-state').FloatingView) {
+    if (shellState.value.floatingView.kind !== 'none') App.closeSheet();
     dispatchShell({ type: 'open-floating', view });
   };
 
@@ -228,8 +229,10 @@ import type { PageView, DisplayMode } from './core/shell-state';
   // ------------------------------------------------------------ modes: day / ambient / night
   App.setMode = function (m: DisplayMode) {
     if ((m === 'ambient' || m === 'night') && shellState.value.floatingView.kind !== 'none') App.closeSheet();
-    App.mode = m;
     dispatchShell({ type: 'set-display', mode: m });
+    if ((m === 'ambient' || m === 'night') && App.current !== 'home') App.go('home');
+    App.mode = shellState.value.displayMode;
+    App.current = shellState.value.pageView;
     App.emit('mode', m);
   };
 

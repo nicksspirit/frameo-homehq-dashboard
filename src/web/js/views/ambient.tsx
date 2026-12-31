@@ -4,6 +4,7 @@ import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import { nextAmbientStart, scheduledMode } from '../display-settings';
 import type { Dashboard } from '../calendar-types';
 import { AmbientWeather, ClockWarning, NightWeather } from '../weather-ui';
+import styles from './ambient.module.css';
 
 const clock = signal<Date | null>(null);
 
@@ -36,17 +37,17 @@ function AmbientScreen({ app }: { app: Dashboard }) {
   }, [app]);
 
   return <>
-    <div class="amb-stage" ref={stage} />
-    <div class="amb-scrim" />
-    <div class="amb-info" ref={panel}>
-      <div class="amb-clock">
-        <div class="amb-time num">{app.fmt.time(now, false)}</div>
-        <div class="amb-date">{app.fmt.day(now)}, {app.fmt.month(now)} {now.getDate()}</div>
+    <div class={styles.ambientStage} ref={stage} />
+    <div class={styles.ambientScrim} />
+    <div class={styles.ambientInfo} ref={panel}>
+      <div class={styles.ambientClock}>
+        <div class={`${styles.ambientTime} num`}>{app.fmt.time(now, false)}</div>
+        <div class={styles.ambientDate}>{app.fmt.day(now)}, {app.fmt.month(now)} {now.getDate()}</div>
       </div>
-      <div class="amb-right">
+      <div class={styles.ambientRight}>
         <AmbientWeather />
         <ClockWarning />
-        {next && <div class="amb-next" style={{ '--c': color }}>
+        {next && <div class={styles.ambientNext} style={{ '--c': color }}>
           <i />{next.title} · {app.fmt.time(next.start)}
         </div>}
       </div>
@@ -59,8 +60,8 @@ function NightScreen({ app }: { app: Dashboard }) {
   const now = clock.value ?? app.now();
   const start = nextAmbientStart(now);
   const next = nextTimedEvent(calendarSnapshot.value.events, start, app.sameDay, true);
-  return <div class="nt-inner" ref={panel}>
-    <div class="nt-time num">{app.fmt.time(now)}</div>
+  return <div class={styles.nightInner} ref={panel}>
+    <div class={`${styles.nightTime} num`}>{app.fmt.time(now)}</div>
     <NightWeather />
     <ClockWarning />
     {next && <div class="nt-next">{app.fmt.time(next.start)} {next.title}</div>}

@@ -3,7 +3,6 @@ import '../css/base.css';
 import '../css/views/tasks.css';
 import '../css/views/shopping.css';
 import '../css/views/photos.css';
-import '../css/views/ambient.css';
 import '../css/views/components.css';
 import './icons';
 import './data';

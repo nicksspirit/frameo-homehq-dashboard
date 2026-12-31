@@ -1,0 +1,31 @@
+.ambientStage { position: absolute; inset: 0; }
+.ambientScrim {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 60%;
+  background: linear-gradient(0deg, rgba(0, 0, 0, .75), rgba(0, 0, 0, 0));
+  pointer-events: none;
+}
+.ambientInfo { position: absolute; right: 60px; bottom: 48px; left: 60px; display: flex; justify-content: space-between; align-items: flex-end; }
+.ambientClock { display: block; }
+.ambientTime { font-size: 230px; line-height: .78; letter-spacing: -.04em; }
+.ambientDate { margin-top: 16px; font-family: var(--serif); font-size: 38px; }
+.ambientRight { display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
+.ambientNext { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 20px; font-weight: 700; }
+.ambientNext i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px #fff; }
+.nightInner { text-align: center; color: #B8281A; }
+.nightTime { font-size: 260px; line-height: .8; letter-spacing: -.04em; color: #C22C1C; }
+.nightLine { margin-top: 34px; font-size: 26px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #A02618; }
+.nightLine b { color: #C22C1C; }
+.nightLock { margin-top: 18px; font-size: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #7A1D12; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.ambientWeather { display: flex; align-items: center; gap: 12px; }
+.ambientWeather .num { font-size: 72px; line-height: .8; }
+.ambientWeather small { max-width: 220px; font-family: var(--serif); font-size: 26px; font-style: italic; line-height: 1.05; }
+.nightLine :global(.weather-icon) { display: inline-flex; }
+.nightLine :global(.weather-night-location) { font-size: 18px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambientInfo, .nightInner { animation: none; transition: none; }
+}

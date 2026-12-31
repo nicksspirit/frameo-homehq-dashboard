@@ -106,7 +106,8 @@ function NextEvent({ app, event, today, active }: { app: Dashboard; event?: Cale
   </div>;
 }
 
-function ListPreviews({ app, lists }: { app: Dashboard; lists: NoticeboardLists }) {
+function ListPreviews({ app, lists, revision }: { app: Dashboard; lists: NoticeboardLists; revision: number }) {
+  void revision;
   const tasks = lists.chores.filter(task => !task.done);
   const groceries = lists.groceries.filter(item => !item.done);
   return <section class="p-nb-register">
@@ -154,7 +155,7 @@ function Noticeboard({ app, lists, active }: { app: Dashboard; lists: Noticeboar
         <ClockWarning onOpen={() => app.openWeatherDetails?.()} />
         <NoticeboardWeather onOpen={() => app.openWeatherDetails?.()} />
       </section>
-      <ListPreviews key={listRevision.value} app={app} lists={lists} />
+      <ListPreviews revision={listRevision.value} app={app} lists={lists} />
     </div>
   </>;
 }
@@ -168,7 +169,7 @@ export function installNoticeboard(app: Dashboard) {
   app.register('home', {
     show,
     resume: show,
-    hide() { render(<Noticeboard app={app} lists={lists} active={false} />, app.$('#view-home')); },
+    hide() { render(<Noticeboard app={app} lists={lists} active={false} />, app.$('#view-home [data-page-content]')); },
   });
   app.on('minute', date => { if (app.current === 'home') clock.value = date; });
   app.on('data', () => { if (app.current === 'home') listRevision.value++; });

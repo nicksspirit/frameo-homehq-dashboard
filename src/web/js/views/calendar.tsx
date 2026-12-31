@@ -300,7 +300,7 @@ export function installCalendarView(dashboard: Dashboard) {
   function show(root: HTMLElement) {
     if (app.current === 'calendar') render(<CalendarView active />, root);
   }
-  function hide() { render(<CalendarView active={false} />, app.$('#view-calendar')); }
+  function hide() { render(<CalendarView active={false} />, app.$('#view-calendar [data-page-content]')); }
   app.register('calendar', {
     show,
     resume: show,

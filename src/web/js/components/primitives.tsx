@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import styles from './primitives.module.css';
 
-export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo';
+export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders';
 
 const iconPaths: Record<IconName, string[]> = {
   home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],
@@ -12,6 +12,8 @@ const iconPaths: Record<IconName, string[]> = {
   minus: ['M5 12h14'],
   heart: ['M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z'],
   photo: ['M3 5h18v14H3z', 'M21 16l-5-5-8 8'],
+  cart: ['M3 4h2.2l2.3 11h10.8L21 8H6.5', 'M10 19.5a1.5 1.5 0 1 0 .01 0', 'M17 19.5a1.5 1.5 0 1 0 .01 0'],
+  sliders: ['M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1', 'M15 6a2 2 0 1 0 .01 0', 'M9 12a2 2 0 1 0 .01 0', 'M17 18a2 2 0 1 0 .01 0'],
 };
 
 export function Icon({ name, size = 24, label }: { name: IconName; size?: number; label?: string }) {

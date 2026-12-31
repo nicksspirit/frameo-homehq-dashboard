@@ -197,6 +197,6 @@ function PhotosView({ active }: { active: boolean }) {
 export function installPhotosView(dashboard: Dashboard) {
   app = dashboard;
   const show = (root: HTMLElement) => { render(<PhotosView active />, root); };
-  const hide = () => { render(<PhotosView active={false} />, app.$('#view-photos')); };
+  const hide = () => { render(<PhotosView active={false} />, app.$('#view-photos [data-page-content]')); };
   app.register('photos', { show, resume: show, hide });
 }

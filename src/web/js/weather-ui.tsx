@@ -10,6 +10,7 @@ import {
 } from './weather-client';
 import type { TemperatureUnit, WeatherHour, WeatherPlace, WeatherState } from './weather-types';
 import '../css/views/weather.css';
+import ambientStyles from './views/ambient.module.css';
 
 const conditionLabels: Record<number, string> = {
   0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast',
@@ -183,7 +184,7 @@ export function ClockWarning({ onOpen }: { onOpen?: () => void }) {
 export function AmbientWeather() {
   const state = weatherState.value;
   if (state.status !== 'available' || !state.current) return null;
-  return <div class="amb-wx weather-screen-weather">
+  return <div class={`${ambientStyles.ambientWeather} weather-screen-weather`}>
     <WeatherIcon code={state.current.conditionCode} isDay={state.current.isDay} size={44} />
     <span class="num">{formatTemperature(state.current.temperature, state.temperatureUnit)}</span>
     <div class="weather-screen-details"><small>{conditionLabel(state.current.conditionCode)}</small>
@@ -194,7 +195,7 @@ export function AmbientWeather() {
 export function NightWeather() {
   const state = weatherState.value;
   if (state.status !== 'available' || !state.current) return null;
-  return <div class="nt-line weather-night-weather">
+  return <div class={`${ambientStyles.nightLine} weather-night-weather`}>
     <WeatherIcon code={state.current.conditionCode} isDay={state.current.isDay} size={24} />
     <span>{formatTemperature(state.current.temperature, state.temperatureUnit)}</span>
     <span class="weather-night-location">{compactLocationLabel(state)}</span>

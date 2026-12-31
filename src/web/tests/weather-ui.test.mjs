@@ -410,6 +410,43 @@ async function withFixtureDashboard(fixture, check) {
   }
 }
 
+async function enterAmbientThenScheduledNight(browser) {
+  await browser.clickText('Settings', 'nav');
+  await browser.evaluate(`(() => {
+    for (const [id, value] of [['ambient-start', '20:00'], ['night-start', '21:00']]) {
+      const input = document.querySelector('#' + id);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  })()`);
+  await browser.clickText('Save display', '#view-settings');
+  await browser.evaluate(`(() => {
+    window.homeHQTestNow = new Date(2026, 11, 30, 20, 59, 0);
+    window.homeHQTestIdleTick = null;
+    App.configureRuntime({
+      now: () => window.homeHQTestNow,
+      idleScheduler: {
+        setInterval(callback) { window.homeHQTestIdleTick = callback; return 1; },
+        clearInterval() { window.homeHQTestIdleTick = null; },
+      },
+    });
+    window.homeHQTestIdleTick();
+  })()`);
+  await browser.clickText('Today', 'nav');
+  await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
+  await browser.waitFor("document.querySelector('#ambient')");
+  const ambient = await browser.evaluate("document.querySelector('#ambient').textContent");
+  await browser.evaluate(`(() => {
+    window.homeHQTestNow = new Date(2026, 11, 30, 21, 0, 0);
+    window.homeHQTestIdleTick();
+  })()`);
+  await browser.waitFor("document.querySelector('#night')");
+  return {
+    ambient,
+    night: await browser.evaluate("document.querySelector('#night').textContent"),
+  };
+}
+
 test('shared primitives expose keyboard-safe controls and frameApi session requests', async () => {
   const fixture = await startFixture();
   const browser = await Browser.launch();
@@ -468,10 +505,8 @@ test('retained shell uses the injected idle scheduler and clock', async () => {
           clearInterval() { window.homeHQTestIdleTick = null; },
         },
       });
-      App.setMode('day');
-      App.go('calendar');
-      App.resetIdle();
     })()`);
+    await browser.clickText('Calendar', 'nav');
     await browser.evaluate(`for (let second = 0; second < 60; second++) window.homeHQTestIdleTick()`);
     assert.equal(await browser.evaluate('App.current'), 'home');
     assert.equal(await browser.evaluate('App.mode'), 'day');
@@ -481,10 +516,10 @@ test('retained shell uses the injected idle scheduler and clock', async () => {
 test('production dashboard does not display legacy development fixtures', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate(`App.go('tasks')`);
+    await browser.clickText('To-do', 'nav');
     await browser.waitFor("document.querySelector('#view-tasks')?.textContent.includes('Tasks')");
     const tasks = await browser.evaluate("document.querySelector('#view-tasks').textContent");
-    await browser.evaluate(`App.go('shopping')`);
+    await browser.clickText('Shopping', 'nav');
     await browser.waitFor("document.querySelector('#view-shopping')?.textContent.includes('Groceries')");
     const shopping = await browser.evaluate("document.querySelector('#view-shopping').textContent");
     assert.doesNotMatch(tasks, /Make bed|Feed Biscuit|Wes|Claudia/);
@@ -537,10 +572,48 @@ test('native navigation routes through the typed interface and survives reload',
   }
 });
 
+test('rail navigation retains page state and the FloatingView host uses one dialog', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#view-calendar:not([hidden])')");
+    await browser.clickText('Week', '#view-calendar');
+    await browser.clickText('Settings', 'nav');
+    await browser.clickText('Calendar', 'nav');
+    assert.equal(await browser.evaluate("document.querySelector('#view-calendar [aria-pressed=true]')?.textContent"), 'Week');
+
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Gallery', '#view-photos');
+    await browser.waitFor("document.querySelector('#floating-dialog')?.open");
+    const dialog = await browser.evaluate(`(() => ({
+      count: document.querySelectorAll('dialog').length,
+      title: document.querySelector('#floating-dialog').textContent,
+    }))()`);
+    assert.equal(dialog.count, 1);
+    assert.match(dialog.title, /Photo library/);
+
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await browser.waitFor("!document.querySelector('#floating-dialog').open");
+  });
+});
+
+test('Today clock enters Ambient and the Ambient surface wakes to Today', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("document.querySelector('#view-home .p-nb-clock-time').click()");
+    await browser.waitFor("document.querySelector('#ambient')");
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'ambient');
+    await browser.evaluate("document.querySelector('#ambient').click()");
+    await browser.waitFor("document.querySelector('#stage').dataset.mode === 'day'");
+    assert.equal(await browser.evaluate("document.querySelector('#view-home').hidden"), false);
+  });
+});
+
 test('brightness applies without saving the display schedule', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate(`App.go('settings')`);
+    await browser.clickText('Settings', 'nav');
     await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
 
     await browser.evaluate(`document.querySelector('#homehq-brightness').focus()`);
@@ -590,54 +663,30 @@ test('available weather renders on Noticeboard with four forecast rows and the 1
 test('available weather renders in Ambient and Night screensavers', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-      // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+    await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+    const screens = await enterAmbientThenScheduledNight(browser);
 
-      // Act
-      const screens = await browser.evaluate(`(async () => {
-        App.setMode('ambient');
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const ambient = document.querySelector('#ambient').textContent;
-        App.setMode('night');
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const night = document.querySelector('#night').textContent;
-        return { ambient, night };
-      })()`);
-
-      // Assert
-      assert.match(screens.ambient, /68°/);
-      assert.match(screens.ambient, /Philadelphia, PA/);
-      assert.match(screens.night, /Philadelphia, PA/);
-      assert.match(screens.night, /68°/);
-      assert.doesNotMatch(screens.ambient + screens.night, /Weather unavailable|Why unavailable\?/);
-    });
+    assert.match(screens.ambient, /68°/);
+    assert.match(screens.ambient, /Philadelphia, PA/);
+    assert.match(screens.night, /Philadelphia, PA/);
+    assert.match(screens.night, /68°/);
+    assert.doesNotMatch(screens.ambient + screens.night, /Weather unavailable|Why unavailable\?/);
+  });
 });
 
 test('unavailable weather replaces Noticeboard weather and is omitted from screensavers', async () => {
   const fixture = await startFixture();
   fixture.setMode('error');
   await withFixtureDashboard(fixture, async browser => {
-      // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+    await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+    const noticeboard = await browser.evaluate("document.querySelector('#view-home').textContent");
+    const screens = await enterAmbientThenScheduledNight(browser);
 
-      // Act
-      const screens = await browser.evaluate(`(async () => {
-        const noticeboard = document.querySelector('#view-home').textContent;
-        App.setMode('ambient');
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const ambient = document.querySelector('#ambient').textContent;
-        App.setMode('night');
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const night = document.querySelector('#night').textContent;
-        return { noticeboard, ambient, night };
-      })()`);
-
-      // Assert
-      assert.match(screens.noticeboard, /Weather unavailable/);
-      assert.match(screens.noticeboard, /Why unavailable\?/);
-      assert.doesNotMatch(screens.noticeboard, /68°|69°|70°/);
-      assert.doesNotMatch(screens.ambient + screens.night, /Weather unavailable|Why unavailable\?|68°|69°|70°/);
-    });
+    assert.match(noticeboard, /Weather unavailable/);
+    assert.match(noticeboard, /Why unavailable\?/);
+    assert.doesNotMatch(noticeboard, /68°|69°|70°/);
+    assert.doesNotMatch(screens.ambient + screens.night, /Weather unavailable|Why unavailable\?|68°|69°|70°/);
+  });
 });
 
 test('Weather Details exposes failure explanation, retry, location update, and diagnostics', async () => {
@@ -775,13 +824,13 @@ test('Settings applies and persists Fahrenheit to Celsius through the API', asyn
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
       await browser.waitFor(() => window.App.current === 'home');
-      await browser.evaluate(`App.go('settings')`);
+      await browser.clickText('Settings', 'nav');
       await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit'));
 
       // Act
       await browser.clickText('Celsius', '#view-settings');
       await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/unit'));
-      await browser.evaluate(`App.go('home')`);
+      await browser.clickText('Today', 'nav');
       await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
 
       // Assert
@@ -795,13 +844,13 @@ test('Celsius keeps four Noticeboard forecast rows and converts the temperatures
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
       await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
-      await browser.evaluate(`App.go('settings')`);
+      await browser.clickText('Settings', 'nav');
       await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit'));
 
       // Act
       await browser.clickText('Celsius', '#view-settings');
       await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/unit'));
-      await browser.evaluate(`App.go('home')`);
+      await browser.clickText('Today', 'nav');
       await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
       const snapshot = await browser.evaluate(`(() => ({
         text: document.querySelector('#view-home').textContent,
