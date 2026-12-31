@@ -13,10 +13,17 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class HomeHQDatabase extends SQLiteOpenHelper {
-  public static final int VERSION = 6;
+  public static final int VERSION = 7;
   public static final String FAHRENHEIT = "fahrenheit";
   public static final String CELSIUS = "celsius";
   private static final String DELETED_KEY = "deleted_photo_ids";
+  private static final String CANONICAL_LOWER_UUID =
+      "[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+      + "-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+      + "-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+      + "-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+      + "-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+      + "[0-9a-f][0-9a-f][0-9a-f][0-9a-f]";
   private final Context context;
 
   public HomeHQDatabase(Context context) {
@@ -44,6 +51,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     if (oldVersion < 4) createTodoTasks(db);
     if (oldVersion < 5) createShopping(db);
     if (oldVersion < 6) seedShoppingUsuals(db);
+    if (oldVersion < 7) repairSyntheticShoppingRows(db);
     if (newVersion > VERSION) throw new IllegalStateException("Unsupported database migration");
   }
 
@@ -132,6 +140,20 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     values.put("name", name);
     values.put("category", category);
     db.insertWithOnConflict("shopping_usuals", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+  }
+
+  private static void repairSyntheticShoppingRows(SQLiteDatabase db) {
+    String syntheticCatalog = "c.name COLLATE BINARY = c.category COLLATE BINARY "
+        + "AND c.name GLOB '" + CANONICAL_LOWER_UUID + "' "
+        + "AND c.category GLOB '" + CANONICAL_LOWER_UUID + "' "
+        + "AND NOT EXISTS (SELECT 1 FROM shopping_usuals u "
+        + "WHERE u.name = c.name COLLATE NOCASE "
+        + "AND u.category = c.category COLLATE NOCASE)";
+    db.execSQL("DELETE FROM shopping_items WHERE quantity = 1 AND catalog_id IN ("
+        + "SELECT c.id FROM shopping_catalog c WHERE " + syntheticCatalog + ")");
+    db.execSQL("DELETE FROM shopping_catalog WHERE id IN ("
+        + "SELECT c.id FROM shopping_catalog c WHERE " + syntheticCatalog
+        + " AND NOT EXISTS (SELECT 1 FROM shopping_items i WHERE i.catalog_id = c.id))");
   }
 
   private void migrateDeletedPhotoPreferences(SQLiteDatabase db) {

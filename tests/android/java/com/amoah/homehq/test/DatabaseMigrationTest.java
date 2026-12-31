@@ -33,8 +33,10 @@ import java.util.Set;
 public final class DatabaseMigrationTest extends AndroidTestCase {
   private static final String V2_DATABASE = "homehq-migration-v2-test.db";
   private static final String FRESH_DATABASE = "homehq-migration-fresh-test.db";
+  private static final String V7_ROLLBACK_DATABASE = "homehq-migration-v7-rollback-test.db";
   private static final String V2_PREFERENCES = "homehq-migration-v2-test";
   private static final String FRESH_PREFERENCES = "homehq-migration-fresh-test";
+  private static final String V7_ROLLBACK_PREFERENCES = "homehq-migration-v7-rollback-test";
   private static final String MIGRATED_ID =
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   private static final String INVALID_ID = "../invalid-photo-id";
@@ -329,6 +331,75 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     }
   }
 
+  public void testVersion7RemovesOnlyOwnerApprovedSyntheticUuidRows() throws Exception {
+    seedV6ShoppingRepairDatabase(fresh, FRESH_DATABASE, false);
+
+    HomeHQDatabase database = new HomeHQDatabase(fresh);
+    SQLiteDatabase upgraded = database.getWritableDatabase();
+    try {
+      assertEquals("Shopping repair must finish at the current schema version",
+          HomeHQDatabase.VERSION, upgraded.getVersion());
+      assertShoppingRepairResult(upgraded);
+    } finally {
+      database.close();
+    }
+
+    HomeHQDatabase restarted = new HomeHQDatabase(fresh);
+    SQLiteDatabase reopened = restarted.getWritableDatabase();
+    try {
+      assertEquals("Reopening a repaired database must keep version 7",
+          HomeHQDatabase.VERSION, reopened.getVersion());
+      assertShoppingRepairResult(reopened);
+    } finally {
+      restarted.close();
+    }
+  }
+
+  public void testVersion7RollbackPreservesAllRowsBeforeRetry() throws Exception {
+    Context rollback = new IsolatedContext(
+        getContext(), V7_ROLLBACK_DATABASE, V7_ROLLBACK_PREFERENCES);
+    resetContext(rollback, V7_ROLLBACK_DATABASE, V7_ROLLBACK_PREFERENCES);
+    try {
+      seedV6ShoppingRepairDatabase(rollback, V7_ROLLBACK_DATABASE, true);
+      HomeHQDatabase database = new HomeHQDatabase(rollback);
+      boolean failed = false;
+      try {
+        database.getWritableDatabase();
+      } catch (RuntimeException expected) {
+        failed = true;
+      } finally {
+        database.close();
+      }
+      assertTrue("A blocked Shopping repair must fail the upgrade transaction", failed);
+
+      SQLiteDatabase rolledBack = rollback.openOrCreateDatabase(
+          V7_ROLLBACK_DATABASE, Context.MODE_PRIVATE, null);
+      try {
+        assertEquals("Failed repair must roll back the version", 6, rolledBack.getVersion());
+        assertEquals("Failed repair must retain every synthetic active row", 5,
+            scalarLong(rolledBack, "SELECT COUNT(*) FROM shopping_items WHERE catalog_id IN "
+                + "('synthetic-1','synthetic-2','synthetic-3','synthetic-4','synthetic-5')"));
+        assertEquals("Failed repair must retain every synthetic catalog row", 6,
+            syntheticCatalogCount(rolledBack));
+        rolledBack.execSQL("DROP TRIGGER block_shopping_repair");
+      } finally {
+        rolledBack.close();
+      }
+
+      HomeHQDatabase retry = new HomeHQDatabase(rollback);
+      SQLiteDatabase repaired = retry.getWritableDatabase();
+      try {
+        assertEquals("Retry must finish the Shopping repair", HomeHQDatabase.VERSION,
+            repaired.getVersion());
+        assertShoppingRepairResult(repaired);
+      } finally {
+        retry.close();
+      }
+    } finally {
+      resetContext(rollback, V7_ROLLBACK_DATABASE, V7_ROLLBACK_PREFERENCES);
+    }
+  }
+
   private void seedV5ShoppingDatabaseWithCustomUsual() {
     SQLiteDatabase db = fresh.openOrCreateDatabase(FRESH_DATABASE, Context.MODE_PRIVATE, null);
     try {
@@ -371,6 +442,136 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     } finally {
       db.close();
     }
+  }
+
+  private static void seedV6ShoppingRepairDatabase(
+      Context context, String databaseName, boolean blockRepair) {
+    SQLiteDatabase db = context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null);
+    try {
+      db.execSQL("CREATE TABLE shopping_stores (id TEXT PRIMARY KEY NOT NULL, "
+          + "name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
+      db.execSQL("CREATE TABLE shopping_catalog (id TEXT PRIMARY KEY NOT NULL, "
+          + "name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL COLLATE NOCASE, "
+          + "UNIQUE(name, category))");
+      db.execSQL("CREATE TABLE shopping_items (catalog_id TEXT PRIMARY KEY NOT NULL, "
+          + "quantity INTEGER NOT NULL CHECK (quantity > 0), store_id TEXT)");
+      db.execSQL("CREATE TABLE shopping_usuals (id TEXT PRIMARY KEY NOT NULL, "
+          + "name TEXT NOT NULL COLLATE NOCASE, category TEXT NOT NULL COLLATE NOCASE, "
+          + "preferred_store_id TEXT, UNIQUE(name, category))");
+
+      insertStore(db, "whole-foods", "Whole Foods");
+      insertStore(db, "trader-joes", "Trader Joe's");
+      insertCatalogItem(db, "croissants", "Croissants", "Bakery", 2, "whole-foods");
+      insertCatalogItem(db, "milk", "Milk 2%", "Dairy & Eggs", 1, "trader-joes");
+      String[] syntheticIds = {
+          "synthetic-1", "synthetic-2", "synthetic-3", "synthetic-4", "synthetic-5"
+      };
+      String[] syntheticValues = {
+          "11111111-1111-4111-8111-111111111111",
+          "22222222-2222-4222-8222-222222222222",
+          "33333333-3333-4333-8333-333333333333",
+          "44444444-4444-4444-8444-444444444444",
+          "55555555-5555-4555-8555-555555555555"
+      };
+      for (int index = 0; index < syntheticIds.length; index++) {
+        insertCatalogItem(
+            db, syntheticIds[index], syntheticValues[index], syntheticValues[index], 1, null);
+      }
+      insertCatalog(db, "synthetic-orphan",
+          "66666666-6666-4666-8666-666666666666",
+          "66666666-6666-4666-8666-666666666666");
+      insertCatalogItem(db, "protected-quantity",
+          "77777777-7777-4777-8777-777777777777",
+          "77777777-7777-4777-8777-777777777777", 2, null);
+      insertCatalogItem(db, "usual-uuid",
+          "88888888-8888-4888-8888-888888888888",
+          "88888888-8888-4888-8888-888888888888", 1, null);
+      insertUsual(db, "usual-uuid-record",
+          "88888888-8888-4888-8888-888888888888",
+          "88888888-8888-4888-8888-888888888888", null);
+      insertUsual(db, "croissants-usual", "Croissants", "Bakery", "whole-foods");
+      insertUsual(db, "milk-usual", "Milk 2%", "Dairy & Eggs", "trader-joes");
+
+      if (blockRepair) {
+        db.execSQL("CREATE TRIGGER block_shopping_repair BEFORE DELETE ON shopping_items "
+            + "BEGIN SELECT RAISE(ABORT, 'blocked Shopping repair'); END");
+      }
+      db.setVersion(6);
+    } finally {
+      db.close();
+    }
+  }
+
+  private static void insertStore(SQLiteDatabase db, String id, String name) {
+    ContentValues values = new ContentValues();
+    values.put("id", id);
+    values.put("name", name);
+    assertTrue("Store seed failed", db.insertOrThrow("shopping_stores", null, values) > 0);
+  }
+
+  private static void insertCatalog(
+      SQLiteDatabase db, String id, String name, String category) {
+    ContentValues values = new ContentValues();
+    values.put("id", id);
+    values.put("name", name);
+    values.put("category", category);
+    assertTrue("Catalog seed failed", db.insertOrThrow("shopping_catalog", null, values) > 0);
+  }
+
+  private static void insertCatalogItem(SQLiteDatabase db, String id, String name,
+      String category, int quantity, String storeId) {
+    insertCatalog(db, id, name, category);
+    ContentValues item = new ContentValues();
+    item.put("catalog_id", id);
+    item.put("quantity", quantity);
+    if (storeId == null) item.putNull("store_id");
+    else item.put("store_id", storeId);
+    assertTrue("Shopping item seed failed", db.insertOrThrow("shopping_items", null, item) > 0);
+  }
+
+  private static void insertUsual(SQLiteDatabase db, String id, String name,
+      String category, String preferredStoreId) {
+    ContentValues values = new ContentValues();
+    values.put("id", id);
+    values.put("name", name);
+    values.put("category", category);
+    if (preferredStoreId == null) values.putNull("preferred_store_id");
+    else values.put("preferred_store_id", preferredStoreId);
+    assertTrue("Usual seed failed", db.insertOrThrow("shopping_usuals", null, values) > 0);
+  }
+
+  private static void assertShoppingRepairResult(SQLiteDatabase db) {
+    assertEquals("Only the owner-approved synthetic UUID rows may be removed", 0,
+        syntheticCatalogCount(db));
+    assertEquals("The repair must remove every approved synthetic active row", 0,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_items WHERE catalog_id IN "
+            + "('synthetic-1','synthetic-2','synthetic-3','synthetic-4','synthetic-5')"));
+    assertEquals("The repair must remove the synthetic orphan catalog row", 0,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_catalog WHERE id='synthetic-orphan'"));
+    assertEquals("Croissants must remain active", 1,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_items i JOIN shopping_catalog c "
+            + "ON c.id=i.catalog_id WHERE c.name='Croissants' AND c.category='Bakery'"));
+    assertEquals("Croissants must retain its Whole Foods Store", "whole-foods",
+        scalarText(db, "SELECT i.store_id FROM shopping_items i "
+            + "JOIN shopping_catalog c ON c.id=i.catalog_id WHERE c.name='Croissants'"));
+    assertEquals("The legitimate UUID Usual and its active item must remain", 1,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_usuals WHERE name="
+            + "'88888888-8888-4888-8888-888888888888' AND category="
+            + "'88888888-8888-4888-8888-888888888888'"));
+    assertEquals("The legitimate UUID item must remain active", 1,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_items WHERE catalog_id='usual-uuid'"));
+    assertEquals("A quantity-2 UUID pair must not match the quantity-1 repair",
+        1, scalarLong(db, "SELECT COUNT(*) FROM shopping_catalog WHERE id='protected-quantity'"));
+    assertEquals("All Stores must remain", 2,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_stores"));
+    assertEquals("All Usuals must remain", 3,
+        scalarLong(db, "SELECT COUNT(*) FROM shopping_usuals"));
+  }
+
+  private static long syntheticCatalogCount(SQLiteDatabase db) {
+    return scalarLong(db, "SELECT COUNT(*) FROM shopping_catalog WHERE id IN "
+        + "('synthetic-1','synthetic-2','synthetic-3','synthetic-4','synthetic-5',"
+        + "'synthetic-orphan')");
   }
 
   private static int usualIndex(JSONObject snapshot, String name) throws Exception {
