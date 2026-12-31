@@ -1,8 +1,8 @@
 {
   "skills": {
     "diagram-design": {
-      "commit": "023cd7ad047b234c92ce11c769406301f55d9db1",
-      "computedHash": "bc477983ce189a2e9510cc958678a07efbfe98025bdae3295491f06ed04826c8",
+      "commit": "faa9d4fdd6a57736fa5061c33e97e0e6ce86b16f",
+      "computedHash": "257ffece00e06a026f011e08a61b583b256419fd487ab2490f6f6979171b1bde",
       "skillPath": "skills/diagram-design/SKILL.md",
       "source": "cathrynlavery/diagram-design",
       "sourceType": "github"
@@ -13,6 +13,11 @@
       "skillPath": "plugins/frontend-design/skills/frontend-design/SKILL.md",
       "source": "anthropics/claude-plugins-official",
       "sourceType": "github"
+    },
+    "functional-java": {
+      "computedHash": "897f53dde0d0365d3428e8bb81f9a3a882bc2d7d26411f31deee1e715f7bdeba",
+      "source": "../dotfiles",
+      "sourceType": "local"
     },
     "unslop": {
       "commit": "86c7e48a902b3ebab404a79489efdf16ae068773",
