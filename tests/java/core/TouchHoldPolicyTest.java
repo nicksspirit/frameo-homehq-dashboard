@@ -4,6 +4,7 @@ public final class TouchHoldPolicyTest {
   public static void main(String[] args) {
     twoPointersMustStayStillForHoldDuration();
     liftingOrAddingPointerCancelsHold();
+    moveRejectsAThirdPointer();
   }
 
   private static void twoPointersMustStayStillForHoldDuration() {
@@ -26,6 +27,13 @@ public final class TouchHoldPolicyTest {
     TouchHoldPolicy third = new TouchHoldPolicy(60, 1500);
     third.pointerDown(2, 1, 0, 0, 2, 10, 10, 0);
     check(!third.pointerDown(3, 1, 0, 0, 2, 10, 10, 100),
+        "third pointer cancels hold");
+  }
+
+  private static void moveRejectsAThirdPointer() {
+    TouchHoldPolicy policy = new TouchHoldPolicy(60, 1500);
+    check(policy.pointerDown(2, 4, 10, 10, 9, 30, 30, 100), "two pointers arm hold");
+    check(!policy.move(new int[] {4, 9, 12}, new float[] {10, 30, 40}, new float[] {10, 30, 40}),
         "third pointer cancels hold");
   }
 

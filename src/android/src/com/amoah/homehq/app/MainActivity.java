@@ -128,6 +128,9 @@ public class MainActivity extends Activity {
   private final Runnable checkNavigationBinding = this::checkNavigationBinding;
   private final ExecutorService portalWorker = Executors.newSingleThreadExecutor();
   private final TouchHoldPolicy exitHold = new TouchHoldPolicy(EXIT_SLOP_PX, EXIT_HOLD_MS);
+  private final int[] touchPointerIds = new int[2];
+  private final float[] touchPointerXs = new float[2];
+  private final float[] touchPointerYs = new float[2];
   private String retryUrl;
   private String mainUrl;
   private boolean pageFailed;
@@ -1312,10 +1315,17 @@ public class MainActivity extends Activity {
         break;
       case MotionEvent.ACTION_POINTER_DOWN:
         {
-          int count = e.getPointerCount();
-          if (exitHold.pointerDown(count, e.getPointerId(0), e.getX(0), e.getY(0),
-              count > 1 ? e.getPointerId(1) : -1, count > 1 ? e.getX(1) : 0,
-              count > 1 ? e.getY(1) : 0, SystemClock.elapsedRealtime())) {
+          int pointerCount = e.getPointerCount();
+          int firstPointerId = e.getPointerId(0);
+          float firstPointerX = e.getX(0);
+          float firstPointerY = e.getY(0);
+          int secondPointerId = pointerCount > 1 ? e.getPointerId(1) : -1;
+          float secondPointerX = pointerCount > 1 ? e.getX(1) : 0;
+          float secondPointerY = pointerCount > 1 ? e.getY(1) : 0;
+          long eventTime = SystemClock.elapsedRealtime();
+
+          if (exitHold.pointerDown(pointerCount, firstPointerId, firstPointerX, firstPointerY,
+              secondPointerId, secondPointerX, secondPointerY, eventTime)) {
             handler.removeCallbacks(finishExitHold);
             handler.postDelayed(finishExitHold, EXIT_HOLD_MS);
           } else {
@@ -1326,16 +1336,14 @@ public class MainActivity extends Activity {
       case MotionEvent.ACTION_MOVE:
         {
           if (exitHold.armed()) {
-            int count = e.getPointerCount();
-            int[] ids = new int[count];
-            float[] xs = new float[count];
-            float[] ys = new float[count];
-            for (int i = 0; i < count; i++) {
-              ids[i] = e.getPointerId(i);
-              xs[i] = e.getX(i);
-              ys[i] = e.getY(i);
+            int pointerCount = e.getPointerCount();
+            for (int index = 0; index < pointerCount && index < touchPointerIds.length; index++) {
+              touchPointerIds[index] = e.getPointerId(index);
+              touchPointerXs[index] = e.getX(index);
+              touchPointerYs[index] = e.getY(index);
             }
-            if (!exitHold.move(ids, xs, ys)) cancelExit();
+
+            if (!exitHold.move(touchPointerIds, touchPointerXs, touchPointerYs)) cancelExit();
           }
         }
         break;

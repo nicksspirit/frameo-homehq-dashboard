@@ -34,6 +34,10 @@ public final class TouchHoldPolicy {
 
   public boolean move(int[] ids, float[] xs, float[] ys) {
     if (!armed) return false;
+    if (ids.length != 2 || xs.length != 2 || ys.length != 2) {
+      cancel();
+      return false;
+    }
     for (int tracked = 0; tracked < pointerIds.length; tracked++) {
       int index = indexOf(ids, pointerIds[tracked]);
       if (index < 0 || Math.hypot(xs[index] - startX[tracked], ys[index] - startY[tracked]) > movementSlop) {
