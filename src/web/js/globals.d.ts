@@ -165,11 +165,6 @@ export interface LegacyDashboard {
   toast(message: string, options?: { icon?: string; ms?: number; tone?: string; undo?: () => void }): void;
   closeSheet(): void;
   centerOf(element: HTMLElement): { x: number; y: number };
-  hold(element: HTMLElement, duration: number, callbacks: {
-    enabled?: () => boolean;
-    done: () => void;
-    cancel?: () => void;
-  }): void;
   resetIdle(): void;
   setMode(mode: LegacyDashboard['mode']): void;
   go(view: string, options?: { rerender?: boolean; preserveIdle?: boolean }): void;

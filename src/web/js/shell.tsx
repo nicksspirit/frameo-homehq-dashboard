@@ -29,8 +29,19 @@ function DashboardShell({ app }: { app: Dashboard }) {
   const ambientLayer = useRef<HTMLButtonElement>(null);
   const nightLayer = useRef<HTMLButtonElement>(null);
   const focusBeforeScreensaver = useRef<HTMLElement | null>(null);
+  const clockHold = useRef<ReturnType<typeof setTimeout> | null>(null);
   const state = shellState.value;
   const screensaverActive = state.displayMode === 'ambient' || state.displayMode === 'night';
+
+  function cancelClockHold() {
+    if (clockHold.current !== null) clearTimeout(clockHold.current);
+    clockHold.current = null;
+  }
+
+  function toggleNightDashboard() {
+    app.resetIdle();
+    app.setMode(app.mode === 'nightdash' ? 'day' : 'nightdash');
+  }
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -75,7 +86,23 @@ function DashboardShell({ app }: { app: Dashboard }) {
         <Icon name={page.icon} size={26} /><span>{page.label}</span>
       </button>)}
       <button type="button" class={styles.clock} id="railClock"
-        aria-label="Clock. Long press to toggle Night dashboard mode">
+        aria-label="Clock. Long press to toggle Night dashboard mode"
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          cancelClockHold();
+          clockHold.current = setTimeout(() => {
+            clockHold.current = null;
+            toggleNightDashboard();
+          }, 800);
+        }}
+        onPointerUp={cancelClockHold}
+        onPointerLeave={cancelClockHold}
+        onPointerCancel={cancelClockHold}
+        onKeyDown={event => {
+          if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
+          event.preventDefault();
+          toggleNightDashboard();
+        }}>
         <ClockReadout app={app} />
       </button>
       <button type="button" class={`${styles.railItem}${state.pageView === 'settings' ? ` ${styles.railItemActive}` : ''}`}
@@ -139,7 +166,7 @@ function TaskAttributionView({ app, choreId }: { app: Dashboard; choreId: string
           app.emit('task-attribution', { choreId, personId: person.id });
           app.closeSheet();
         }}>
-        <span class="avatar" style={app.pstyle(person)}>{person.name[0]}</span><span>{person.name}</span>
+        <span class="avatar" style={`${app.pstyle(person)}width:88px;height:88px;font-size:34px`}>{person.name[0]}</span><span>{person.name}</span>
       </button>)}
     </div>
     <button type="button" class={styles.dialogClose} onClick={() => app.closeSheet()} aria-label="Close">×</button>

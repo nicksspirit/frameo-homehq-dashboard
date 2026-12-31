@@ -191,26 +191,6 @@ import type { PageView, DisplayMode } from './core/shell-state';
     return { x: (r.left + r.width / 2 - stage.left) / k, y: (r.top + r.height / 2 - stage.top) / k };
   };
 
-  // ------------------------------------------------------------ press-and-hold
-  App.hold = function (el: HTMLElement, ms: number, cb: { enabled?: () => boolean; done: () => void; cancel?: () => void }) {
-    var t: ReturnType<typeof setTimeout> | null = null;
-    el.style.setProperty('--hold', ms + 'ms');
-    el.addEventListener('pointerdown', function () {
-      if (cb.enabled && !cb.enabled()) return;
-      el.classList.add('is-holding');
-      t = setTimeout(function () { t = null; el.classList.remove('is-holding'); cb.done(); }, ms);
-    });
-    function cancel(e: Event) {
-      if (!t) return;
-      clearTimeout(t); t = null;
-      el.classList.remove('is-holding');
-      if (cb.cancel && e.type === 'pointerup') cb.cancel();
-    }
-    el.addEventListener('pointerup', cancel);
-    el.addEventListener('pointerleave', cancel);
-    el.addEventListener('pointercancel', cancel);
-  };
-
   // ------------------------------------------------------------ modes: day / ambient / night
   App.setMode = function (m: DisplayMode) {
     if ((m === 'ambient' || m === 'night') && currentShellState().floatingView.kind !== 'none') App.closeSheet();
@@ -269,22 +249,6 @@ import type { PageView, DisplayMode } from './core/shell-state';
     mountDashboardShell(App, root);
     fit();
     window.addEventListener('resize', fit);
-    var railClock = $('#railClock');
-    App.hold(railClock, 800, {
-      done: function () {
-        App.resetIdle();
-        App.setMode(App.mode === 'nightdash' ? 'day' : 'nightdash');
-      },
-    });
-    railClock.addEventListener('keydown', function (event: KeyboardEvent) {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      event.preventDefault();
-      App.resetIdle();
-      App.setMode(App.mode === 'nightdash' ? 'day' : 'nightdash');
-    });
-    railClock.title = 'Long press to toggle Night dashboard mode';
-    railClock.setAttribute('aria-label', 'Clock. Long press to toggle Night dashboard mode');
-
     document.addEventListener('pointerdown', App.resetIdle, true);
     window.addEventListener('hashchange', function () { App.go(location.hash.slice(1)); });
     App.go(location.hash.slice(1) || 'home');
