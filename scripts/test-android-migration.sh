@@ -57,6 +57,8 @@ javac -nowarn --release 17 \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherOperation.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherOperationPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherUnitPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherOperationTicket.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherSnapshot.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/WeatherForecastPolicy.java" \
   "$ROOT/src/android/src/com/amoah/homehq/weather/LocationRepository.java" \
@@ -113,7 +115,7 @@ if [[ $INSTRUMENTATION_STATUS -ne 0 ]]; then
     | grep -E 'HomeHQMigrationTest|DatabaseMigrationTest|AndroidRuntime|SQLite' >&2 || true
   exit "$INSTRUMENTATION_STATUS"
 fi
-if ! grep -Fxq 'OK (3 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
+if ! grep -Fxq 'OK (4 tests)' <<<"$INSTRUMENTATION_OUTPUT"; then
   printf '%s\n' 'Migration instrumentation did not report a passing test.' >&2
   exit 1
 fi

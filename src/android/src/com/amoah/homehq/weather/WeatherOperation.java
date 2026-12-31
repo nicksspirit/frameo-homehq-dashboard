@@ -10,6 +10,7 @@ public final class WeatherOperation {
     NOT_FOUND,
     TIMEOUT,
     INTERRUPTED,
+    CANCELLED,
     STORAGE,
     UNAVAILABLE
   }

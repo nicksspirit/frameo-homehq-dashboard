@@ -8,6 +8,9 @@ public final class WeatherLifecyclePolicyTest {
     manualSelectionCannotPersistAfterShutdown();
     refreshClearsPersistedWeatherFailureFields();
     operationOutcomesAreTypedAndCompleteOnce();
+    temperatureUnitSaveOwnsLifecycle();
+    operationTicketCancelsAfterShutdown();
+    cancellationIsATypedFailure();
   }
 
   private static void lookupOwnsWritesOnlyWhileActiveAndCurrent() {
@@ -54,6 +57,31 @@ public final class WeatherLifecyclePolicyTest {
     AtomicBoolean answered = new AtomicBoolean();
     equal(true, WeatherOperationPolicy.finish(answered), "first completion wins");
     equal(false, WeatherOperationPolicy.finish(answered), "later completion is ignored");
+  }
+
+  private static void temperatureUnitSaveOwnsLifecycle() {
+    equal("celsius", WeatherUnitPolicy.normalize("celsius"), "Celsius is valid");
+    equal("fahrenheit", WeatherUnitPolicy.normalize("fahrenheit"), "Fahrenheit is valid");
+    equal(null, WeatherUnitPolicy.normalize("kelvin"), "other units are invalid");
+    equal(true, WeatherUnitPolicy.ownsSave(true, false), "active save is owned");
+    equal(false, WeatherUnitPolicy.ownsSave(true, true), "shutdown cancels save ownership");
+    equal(false, WeatherUnitPolicy.ownsSave(false, false), "inactive save is not owned");
+  }
+
+  private static void operationTicketCancelsAfterShutdown() {
+    WeatherOperationTicket ticket = new WeatherOperationTicket();
+    equal(true, ticket.isActive(), "new ticket is active");
+    ticket.cancel();
+    equal(false, ticket.isActive(), "shutdown cancels ticket");
+    equal(false, ticket.begin(), "cancelled ticket cannot begin");
+  }
+
+  private static void cancellationIsATypedFailure() {
+    WeatherOperation cancelled = WeatherOperation.failed(
+        WeatherOperation.Failure.CANCELLED, "Weather action cancelled.");
+    equal(false, cancelled.succeeded(), "cancellation is not success");
+    equal(WeatherOperation.Failure.CANCELLED, cancelled.failure,
+        "cancellation has a typed failure");
   }
 
   private static void equal(Object expected, Object actual, String label) {

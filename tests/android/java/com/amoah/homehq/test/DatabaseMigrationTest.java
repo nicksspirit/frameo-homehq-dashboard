@@ -99,6 +99,41 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     }
   }
 
+  public void testTemperatureUnitCannotPersistAfterShutdown() throws Exception {
+    Context context = getContext();
+    context.deleteDatabase("homehq.db");
+    WeatherRepository repository = new WeatherRepository(context);
+    try {
+      repository.start();
+      awaitNotChecking(repository, "weather restore");
+      repository.active(true);
+
+      AtomicBoolean callbackRan = new AtomicBoolean(false);
+      Thread worker = new Thread(
+          () -> repository.setTemperatureUnit("celsius", result -> callbackRan.set(true)),
+          "temperature-unit-test");
+      synchronized (repository) {
+        worker.start();
+        awaitBlockedUnitSave();
+        repository.close();
+      }
+
+      worker.join(5000);
+      assertFalse("unit save worker must stop after shutdown", worker.isAlive());
+      assertTrue("shutdown must report the cancelled unit operation", callbackRan.get());
+      SQLiteDatabase db = context.openOrCreateDatabase("homehq.db", Context.MODE_PRIVATE, null);
+      try {
+        assertEquals("temperature unit must not change after shutdown", "fahrenheit",
+            scalarText(db, "SELECT temperature_unit FROM weather_preferences WHERE id=1"));
+      } finally {
+        db.close();
+      }
+    } finally {
+      repository.close();
+      context.deleteDatabase("homehq.db");
+    }
+  }
+
   public void testManualLocationSelectionCannotPersistAfterShutdown() throws Exception {
     Context context = getContext();
     context.deleteDatabase("homehq.db");
@@ -217,6 +252,22 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     constructor.setAccessible(true);
     places.put("manual-test-place", constructor.newInstance(
         "manual-test-place", "Test Place", 51.5, -0.12, "Europe/London"));
+  }
+
+  private static void awaitBlockedUnitSave() throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+      for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+        Thread thread = entry.getKey();
+        if (thread.getState() != Thread.State.BLOCKED) continue;
+        for (StackTraceElement frame : entry.getValue()) {
+          if (frame.getClassName().equals(WeatherRepository.class.getName())
+              && frame.getMethodName().contains("setTemperatureUnit")) return;
+        }
+      }
+      Thread.yield();
+    }
+    throw new AssertionError("temperature-unit worker did not reach the save gate");
   }
 
   private static void deferScheduledRefresh(WeatherRepository repository) throws Exception {

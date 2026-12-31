@@ -66,6 +66,7 @@ public final class WeatherRepository implements AutoCloseable {
   private long nextRefreshAt;
   private int generation;
   private boolean closed;
+  private WeatherOperationTicket unitTicket;
 
   public WeatherRepository(Context context) {
     this.context = Objects.requireNonNull(context, "context").getApplicationContext();
@@ -328,36 +329,50 @@ public final class WeatherRepository implements AutoCloseable {
 
   public synchronized void setTemperatureUnit(String unit,
       OperationCallback callback) {
-    String value = HomeHQDatabase.CELSIUS.equals(unit) ? HomeHQDatabase.CELSIUS
-        : HomeHQDatabase.FAHRENHEIT.equals(unit) ? HomeHQDatabase.FAHRENHEIT : null;
+    String value = WeatherUnitPolicy.normalize(unit);
     if (value == null) {
       callback.complete(WeatherOperation.failed(WeatherOperation.Failure.INVALID_UNIT,
           "Choose Fahrenheit or Celsius."));
       return;
     }
+    if (closed) {
+      callback.complete(WeatherOperation.failed(WeatherOperation.Failure.UNAVAILABLE,
+          "Weather is unavailable."));
+      return;
+    }
+    WeatherOperationTicket ticket = new WeatherOperationTicket();
+    unitTicket = ticket;
     AtomicBoolean answered = new AtomicBoolean();
     Runnable timeout = () -> {
-      if (!WeatherOperationPolicy.finish(answered)) return;
+      if (!ticket.begin() || !WeatherOperationPolicy.finish(answered)) return;
       callback.complete(WeatherOperation.failed(WeatherOperation.Failure.TIMEOUT,
           "Saving the temperature unit took too long. Try again."));
     };
     worker.schedule(timeout, OPERATION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     worker.execute(() -> {
-      WeatherOperation result = WeatherOperation.success();
-      try {
-        ContentValues values = new ContentValues();
-        values.put("temperature_unit", value);
-        database.getWritableDatabase().update("weather_preferences", values, "id=1", null);
-        published = new State(value, published.lastSuccessAt, published.lastAttemptAt,
-            published.failureCategory, published.failureDetail, published.location);
-      } catch (RuntimeException failure) {
-        result = WeatherOperation.failed(WeatherOperation.Failure.STORAGE,
-            "Could not save the temperature unit.");
-      }
+      WeatherOperation result;
       synchronized (WeatherRepository.this) {
+        if (!ticket.begin()) {
+          if (WeatherOperationPolicy.finish(answered)) {
+            callback.complete(WeatherOperation.failed(WeatherOperation.Failure.CANCELLED,
+                "Weather action cancelled."));
+          }
+          return;
+        }
         if (!WeatherOperationPolicy.finish(answered)) return;
-        if (!result.succeeded()) error = result.message;
-        else schedule();
+        result = WeatherOperation.success();
+        try {
+          ContentValues values = new ContentValues();
+          values.put("temperature_unit", value);
+          database.getWritableDatabase().update("weather_preferences", values, "id=1", null);
+          published = new State(value, published.lastSuccessAt, published.lastAttemptAt,
+              published.failureCategory, published.failureDetail, published.location);
+          schedule();
+        } catch (RuntimeException failure) {
+          result = WeatherOperation.failed(WeatherOperation.Failure.STORAGE,
+              "Could not save the temperature unit.");
+          error = result.message;
+        }
       }
       callback.complete(result);
       if (result.succeeded()) refresh(true);
@@ -634,6 +649,7 @@ public final class WeatherRepository implements AutoCloseable {
     ++generation;
     updatingLocation = false;
     searching = false;
+    if (unitTicket != null) unitTicket.cancel();
     if (scheduled != null) scheduled.cancel(false);
     worker.shutdownNow();
     locations.close();
