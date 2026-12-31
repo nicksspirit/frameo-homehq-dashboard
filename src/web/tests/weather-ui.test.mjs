@@ -1119,7 +1119,7 @@ test('a failed slideshow image becomes visible after returning to its source', a
     await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').dispatchEvent(new Event('error'))");
     await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility === 'hidden'");
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\\\"Next photo\\\"]').click()");
-    await browser.waitFor("(() => { const slide = document.querySelector('#view-photos [data-testid=slideshow-slide]'); const image = slide?.querySelector('[data-primary-image=true]'); return slide?.dataset.layout === 'cover' && image?.complete && image.naturalWidth === 160 && image.currentSrc === image.src; })()");
+    await browser.waitFor(`(() => { const slide = document.querySelector('#view-photos [data-testid=slideshow-slide]'); const image = slide?.querySelector('[data-primary-image=true]'); return slide?.dataset.layout === 'cover' && image?.getAttribute('src') !== ${JSON.stringify(firstSource)} && image?.complete && image.naturalWidth === 160 && image.currentSrc === image.src; })()`);
     await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'");
     assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'"), true);
 
