@@ -8,13 +8,15 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 ANDROID_HOME = pathlib.Path(os.environ.get("ANDROID_HOME", "/opt/homebrew/share/android-commandlinetools"))
 JSON_JAR = ROOT / "src/android/.deps/json-20240303.jar"
 ANDROID_JAR = ANDROID_HOME / "platforms/android-34/android.jar"
+OPENAPI_CLASSPATH = ROOT / "src/android/.deps/openapi/classpath"
 
 
 class JavaHttpFixture:
     def __enter__(self):
         self.directory = tempfile.TemporaryDirectory(prefix="homehq-http-contract-")
         output = pathlib.Path(self.directory.name)
-        classpath = os.pathsep.join((str(JSON_JAR), str(ANDROID_JAR)))
+        classpath = os.pathsep.join((str(JSON_JAR), str(ANDROID_JAR), OPENAPI_CLASSPATH.read_text().strip()))
+        self.classpath = os.pathsep.join((str(output), classpath))
         subprocess.run(
             ["javac", "-source", "8", "-target", "8", "-classpath", classpath,
              "-d", str(output),
@@ -24,6 +26,7 @@ class JavaHttpFixture:
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardApiDispatcher.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/Result.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java"),
+             str(ROOT / "tools/openapi/OpenApiResponseValidator.java"),
              str(pathlib.Path(__file__).parent / "android/database/SQLException.java"),
              str(pathlib.Path(__file__).with_name("DashboardServerFixture.java"))],
             check=True,
@@ -33,7 +36,7 @@ class JavaHttpFixture:
         )
         self.log_file = open(pathlib.Path(self.directory.name) / "server.log", "w")
         self.process = subprocess.Popen(
-            ["java", "-classpath", os.pathsep.join((str(output), classpath)),
+            ["java", "-classpath", self.classpath,
              "com.amoah.homehq.DashboardServerFixture"],
             cwd=ROOT,
             stdout=subprocess.PIPE,
@@ -96,3 +99,19 @@ class JavaHttpFixture:
         headers = {"X-Home-HQ-Session": self.session}
         headers.update(overrides)
         return headers
+
+    def validate_response(self, method, path, status, headers, body, expected_valid=True):
+        from urllib.parse import urlsplit
+
+        route = urlsplit(path).path
+        result = subprocess.run(
+            ["java", "-classpath", self.classpath, "com.amoah.homehq.http.OpenApiResponseValidator",
+             str(ROOT / "src/android/openapi.json"), method, route, str(status), headers["content-type"]],
+            input=body,
+            capture_output=True,
+            cwd=ROOT,
+        )
+        if expected_valid and result.returncode != 0:
+            raise AssertionError(result.stderr.decode("utf-8", errors="replace"))
+        if not expected_valid and result.returncode == 0:
+            raise AssertionError("OpenAPI response validator accepted an invalid response")

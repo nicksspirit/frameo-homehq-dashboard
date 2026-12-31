@@ -123,6 +123,9 @@ public final class OpenApiGenerator {
     } else if ("JpegImage".equals(schema)) {
       description = "JPEG image bytes";
       content.addMediaType("image/jpeg", new MediaType().schema(ref(schema)));
+    } else if ("OpenApiDocument".equals(schema)) {
+      description = "Generated OpenAPI 3.1 JSON document";
+      content.addMediaType("application/json", new MediaType().schema(ref(schema)));
     } else {
       description = "Successful JSON response";
       content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref(schema)));
@@ -153,11 +156,11 @@ public final class OpenApiGenerator {
     components.addSchemas("WeatherLocation", required(object(property("source", string()._enum(Arrays.asList("automatic", "manual"))), property("label", string()),
         property("latitude", number()), property("longitude", number()), property("timezone", string()),
         property("updatedAt", nullableLong())), "source", "label", "latitude", "longitude", "timezone", "updatedAt"));
-    components.addSchemas("CurrentWeather", object(property("time", string()), property("temperature", number()),
+    components.addSchemas("CurrentWeather", object(property("time", longInteger()), property("temperature", number()),
         property("apparentTemperature", number()), property("weatherCode", integer()),
         property("conditionCode", integer()), property("isDay", bool()), property("windSpeed", number()),
         property("windDirection", number()), property("precipitation", number())));
-    components.addSchemas("HourlyWeather", object(property("time", string()), property("temperature", number()),
+    components.addSchemas("HourlyWeather", object(property("time", longInteger()), property("temperature", number()),
         property("precipitationProbability", number()), property("weatherCode", integer()),
         property("conditionCode", integer()), property("windSpeed", number())));
     components.addSchemas("ClockStatus", object(property("warning", bool()), property("category", nullableString()),
@@ -167,6 +170,10 @@ public final class OpenApiGenerator {
         property("secureSettingsGranted", bool()), property("wifiConnected", bool()),
         property("timeZoneId", string()), property("detail", nullableString())));
     components.addSchemas("WeatherState", weatherState());
+    components.addSchemas("WeatherStateActionError", weatherState(true));
+    components.addSchemas("ActionError", required(closed(object(property("actionError", string()))), "actionError"));
+    components.addSchemas("WeatherMutationResult", oneOf(ref("WeatherState"),
+        ref("WeatherStateActionError"), ref("ActionError")));
     components.addSchemas("PlacesResponse", required(object(
         property("places", array(ref("Place"))), property("error", nullableString())), "places"));
     components.addSchemas("Place", required(object(property("id", string()), property("label", string()),
@@ -182,24 +189,33 @@ public final class OpenApiGenerator {
         property("start", oneOf(string(), longInteger())), property("end", oneOf(string(), longInteger())),
         property("allDay", bool()), property("color", nullableString()), property("location", nullableString()),
         property("notes", nullableString())), "id", "title", "start", "end", "allDay", "color", "location", "notes"));
-    components.addSchemas("PhotosResponse", required(object(property("photos", array(ref("Photo"))),
-        property("loading", bool()), property("error", nullableString()), property("actionError", nullableString())),
+    components.addSchemas("PhotosResponse", required(closed(object(property("photos", array(ref("Photo"))),
+        property("loading", bool()), property("error", nullableString()))),
         "photos", "loading", "error"));
-    components.addSchemas("Photo", required(object(property("id", string()), property("url", string().format("uri")),
-        property("thumbnailUrl", string().format("uri")), property("date", nullableString()), property("place", nullableString()),
+    components.addSchemas("PhotoMutationResult", oneOf(ref("PhotosResponse"), ref("ActionError")));
+    components.addSchemas("Photo", required(object(property("id", string()), property("url", string().format("uri-reference")),
+        property("thumbnailUrl", string().format("uri-reference")), property("date", nullableString()), property("place", nullableString()),
         property("title", nullableString()), property("width", integer()), property("height", integer()), property("fav", bool())),
         "id", "url", "thumbnailUrl", "date", "place", "title", "width", "height", "fav"));
     components.addSchemas("BrightnessResponse", required(object(property("brightness", integer())), "brightness"));
-    components.addSchemas("SettingsActionResponse", object(property("error", nullableString())));
+    components.addSchemas("SettingsActionSuccess", new ObjectSchema().maxProperties(0));
+    components.addSchemas("SettingsActionFailure", required(closed(object(property("error", string()))), "error"));
+    components.addSchemas("SettingsActionResult", oneOf(ref("SettingsActionSuccess"), ref("SettingsActionFailure")));
   }
 
   private static ObjectSchema weatherState() {
-    return required(object(property("status", string()._enum(Arrays.asList("available", "loading", "unavailable"))),
+    return weatherState(false);
+  }
+
+  private static ObjectSchema weatherState(boolean actionError) {
+    ObjectSchema schema = closed(object(property("status", string()._enum(Arrays.asList("available", "loading", "unavailable"))),
         property("location", nullable(ref("WeatherLocation"))), property("temperatureUnit", string()),
         property("lastSuccess", nullableLong()), property("failureCategory", nullableString()),
         property("diagnostics", nullableString()), property("current", nullable(ref("CurrentWeather"))),
-        property("hourly", array(ref("HourlyWeather"))), property("clock", ref("ClockStatus")),
-        property("actionError", nullableString())), "status", "temperatureUnit", "hourly");
+        property("hourly", array(ref("HourlyWeather"))), property("clock", ref("ClockStatus"))));
+    if (actionError) schema.addProperties("actionError", string());
+    return required(schema, actionError ? new String[]{"status", "temperatureUnit", "hourly", "actionError"}
+        : new String[]{"status", "temperatureUnit", "hourly"});
   }
 
   private static ObjectSchema object(Map.Entry<String, Schema<?>>... properties) {
@@ -210,6 +226,11 @@ public final class OpenApiGenerator {
 
   private static ObjectSchema required(ObjectSchema schema, String... names) {
     for (String name : names) schema.addRequiredItem(name);
+    return schema;
+  }
+
+  private static ObjectSchema closed(ObjectSchema schema) {
+    schema.additionalProperties(false);
     return schema;
   }
 

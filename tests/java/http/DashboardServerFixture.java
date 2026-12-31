@@ -94,14 +94,21 @@ public final class DashboardServerFixture {
         new DashboardServer.WeatherActions() {
           @Override public String state() { return weatherJson("available", "Oslo", "celsius"); }
           @Override public String refresh() { return weatherJson("loading", "Oslo", "celsius"); }
-          @Override public String unit(String value) { return weatherJson("available", "Oslo", value); }
+          @Override public String unit(String value) {
+            if ("action-error".equals(value)) return "{\"actionError\":\"Fixture weather action failed.\"}";
+            if ("state-error".equals(value)) return weatherActionError("Fixture weather action failed.");
+            return weatherJson("available", "Oslo", value);
+          }
           @Override public String automaticLocation() { return weatherJson("available", "Bergen", "celsius"); }
           @Override public String places(String query) {
             if (query == null) return "{\"places\":[]}";
             return "{\"places\":[{\"id\":\"fixture-place\",\"label\":" + quote(query)
                 + ",\"latitude\":59.9,\"longitude\":10.7,\"timezone\":\"Europe/Oslo\"}]}";
           }
-          @Override public String selectPlace(String id) { return weatherJson("available", id, "celsius"); }
+          @Override public String selectPlace(String id) {
+            if ("action-error".equals(id)) return "{\"actionError\":\"Fixture place selection failed.\"}";
+            return weatherJson("available", id, "celsius");
+          }
         }, 0, SESSION, IMAGE);
     server.start();
     Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -126,8 +133,8 @@ public final class DashboardServerFixture {
         + ",\"label\":" + quote(label) + ",\"latitude\":59.9,\"longitude\":10.7,"
         + "\"timezone\":\"Europe/Oslo\",\"updatedAt\":1743670000},\"temperatureUnit\":" + quote(unit)
         + ",\"lastSuccess\":1743670000,\"failureCategory\":null,\"diagnostics\":null,"
-        + "\"current\":{\"temperature\":18.5,\"weatherCode\":2,\"conditionCode\":2,"
-        + "\"precipitation\":0},\"hourly\":[{\"time\":\"2025-04-03T12:00\","
+        + "\"current\":{\"time\":1743670000000,\"temperature\":18.5,\"weatherCode\":2,\"conditionCode\":2,"
+        + "\"precipitation\":0},\"hourly\":[{\"time\":1743673600000,"
         + "\"temperature\":19.0,\"weatherCode\":2,\"conditionCode\":2}],"
         + "\"clock\":{\"warning\":false,\"category\":null,\"lastChecked\":1743670000,"
         + "\"verification\":\"available\",\"verificationDetail\":\"Trusted time checked.\","
@@ -135,6 +142,15 @@ public final class DashboardServerFixture {
         + "\"automaticTimeZoneEnabled\":true,\"secureSettingsGranted\":true,"
         + "\"wifiConnected\":true,\"timeZoneId\":\"Europe/Oslo\","
         + "\"detail\":\"HomeHQ uses the Frameo's Android time and time zone.\"}}";
+  }
+
+  private static String weatherActionError(String message) {
+    try {
+      return new org.json.JSONObject(weatherJson("available", "Oslo", "celsius"))
+          .put("actionError", message).toString();
+    } catch (org.json.JSONException failure) {
+      return "{\"actionError\":\"Fixture weather action failed.\"}";
+    }
   }
 
   private static File photoFile(String name, byte[] contents) throws IOException {

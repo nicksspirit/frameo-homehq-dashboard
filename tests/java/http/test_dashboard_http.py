@@ -23,48 +23,6 @@ API_OPERATIONS = (
 )
 
 
-def validate_schema(value, schema, components, location="$response"):
-    if "$ref" in schema:
-        name = schema["$ref"].rsplit("/", 1)[1]
-        return validate_schema(value, components[name], components, location)
-    if "oneOf" in schema:
-        failures = []
-        for candidate in schema["oneOf"]:
-            try:
-                validate_schema(value, candidate, components, location)
-                return
-            except AssertionError as failure:
-                failures.append(str(failure))
-        raise AssertionError(f"{location} did not match any oneOf schema: {failures}")
-    if value is None and schema.get("nullable"):
-        return
-    expected = schema.get("type")
-    if expected == "object":
-        if not isinstance(value, dict):
-            raise AssertionError(f"{location} must be an object")
-        for name in schema.get("required", []):
-            if name not in value:
-                raise AssertionError(f"{location}.{name} is required")
-        for name, child in schema.get("properties", {}).items():
-            if name in value:
-                validate_schema(value[name], child, components, f"{location}.{name}")
-    elif expected == "array":
-        if not isinstance(value, list):
-            raise AssertionError(f"{location} must be an array")
-        for index, child in enumerate(value):
-            validate_schema(child, schema["items"], components, f"{location}[{index}]")
-    elif expected == "string" and not isinstance(value, str):
-        raise AssertionError(f"{location} must be a string")
-    elif expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-        raise AssertionError(f"{location} must be an integer")
-    elif expected == "number" and (not isinstance(value, (int, float)) or isinstance(value, bool)):
-        raise AssertionError(f"{location} must be a number")
-    elif expected == "boolean" and not isinstance(value, bool):
-        raise AssertionError(f"{location} must be a boolean")
-    if "enum" in schema and value not in schema["enum"]:
-        raise AssertionError(f"{location} is outside its enum")
-
-
 class DashboardHttpContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -94,9 +52,10 @@ class DashboardHttpContractTests(unittest.TestCase):
 
         for method, path, expected in requests:
             with self.subTest(method=method, path=path):
-                status, _, body = self.server.request(method, path, self.server.api_headers())
+                status, headers, body = self.server.request(method, path, self.server.api_headers())
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body), expected)
+                self.server.validate_response(method, path, status, headers, body)
 
     def test_openapi_operations_match_the_live_route_catalog(self):
         document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
@@ -140,23 +99,38 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers["content-type"], "application/json")
         self.assertEqual(body, pathlib.Path("src/android/openapi.json").read_bytes())
+        self.server.validate_response("GET", "/openapi.json", status, headers, body)
 
-    def test_representative_json_responses_match_generated_schemas(self):
-        document = json.loads(pathlib.Path("src/android/openapi.json").read_text())
-        components = document["components"]["schemas"]
+    def test_operation_specific_mutation_failures_match_real_json_schemas(self):
         cases = (
-            ("GET", "/api/weather", "WeatherState"),
-            ("GET", "/api/weather/places?query=Oslo", "PlacesResponse"),
-            ("GET", "/api/calendar", "CalendarResponse"),
-            ("GET", "/api/photos", "PhotosResponse"),
-            ("GET", "/api/settings/brightness", "BrightnessResponse"),
-            ("POST", "/api/settings/action?action=brightness&level=101", "SettingsActionResponse"),
+            ("POST", "/api/weather/unit?value=action-error", {"actionError": "Fixture weather action failed."}),
+            ("POST", "/api/weather/unit?value=state-error",
+             dict(self.weather_shape(), actionError="Fixture weather action failed.")),
+            ("POST", "/api/weather/location/select?id=action-error", {"actionError": "Fixture place selection failed."}),
+            ("POST", "/api/photos/favourite?id=missing&value=1", {"actionError": "Photo not found."}),
+            ("POST", "/api/photos/delete?id=missing", {"actionError": "Photo not found."}),
+            ("POST", "/api/settings/action?action=brightness&level=101", {"error": "Invalid brightness."}),
         )
-        for method, path, schema_name in cases:
-            with self.subTest(path=path, schema=schema_name):
-                status, _, body = self.server.request(method, path, self.server.api_headers())
+        for method, path, expected in cases:
+            with self.subTest(path=path):
+                status, headers, body = self.server.request(method, path, self.server.api_headers())
                 self.assertEqual(status, 200)
-                validate_schema(json.loads(body), {"$ref": f"#/components/schemas/{schema_name}"}, components)
+                self.assertEqual(json.loads(body), expected)
+                self.server.validate_response(method, path, status, headers, body)
+
+    def test_json_schema_validator_rejects_bad_timestamp_nulls_and_overlapping_union_shapes(self):
+        headers = {"content-type": "application/json; charset=utf-8"}
+        bad_weather = self.weather_shape()
+        bad_weather["current"]["time"] = "2025-04-03T12:00"
+        self.server.validate_response("GET", "/api/weather", 200, headers,
+                                      json.dumps(bad_weather).encode(), expected_valid=False)
+        bad_calendar = self.calendar_shape(False)
+        bad_calendar["revision"] = None
+        self.server.validate_response("GET", "/api/calendar", 200, headers,
+                                      json.dumps(bad_calendar).encode(), expected_valid=False)
+        ambiguous_photo_error = {"actionError": "Photo not found.", "photos": [], "loading": False, "error": None}
+        self.server.validate_response("POST", "/api/photos/delete", 200, headers,
+                                      json.dumps(ambiguous_photo_error).encode(), expected_valid=False)
 
     def test_every_json_route_returns_not_found_for_the_wrong_method(self):
         for method, path in API_OPERATIONS:
@@ -195,10 +169,11 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(json.loads(body), self.weather_shape())
 
     def test_api_requires_a_valid_session(self):
-        status, _, body = self.server.request("GET", "/api/weather")
+        status, headers, body = self.server.request("GET", "/api/weather")
 
         self.assertEqual(status, 403)
         self.assertEqual(body, b"")
+        self.server.validate_response("GET", "/api/weather", status, headers, body)
 
     def test_api_rejects_a_wrong_session(self):
         status, _, body = self.server.request("GET", "/api/weather", {"X-Home-HQ-Session": "wrong"})
@@ -281,24 +256,27 @@ class DashboardHttpContractTests(unittest.TestCase):
     def test_favourite_requires_a_valid_value(self):
         for query in ("id=" + PHOTO_ID, "id=" + PHOTO_ID + "&value=yes"):
             with self.subTest(query=query):
-                status, _, body = self.server.request(
+                status, headers, body = self.server.request(
                     "POST", "/api/photos/favourite?" + query, self.server.api_headers())
                 self.assertEqual(status, 400)
                 self.assertEqual(body, b"")
+                self.server.validate_response("POST", "/api/photos/favourite", status, headers, body)
 
     def test_calendar_io_failure_is_an_empty_bad_request(self):
-        status, _, body = self.server.request(
+        status, headers, body = self.server.request(
             "GET", "/api/calendar?from=io-failure", self.server.api_headers())
 
         self.assertEqual(status, 400)
         self.assertEqual(body, b"")
+        self.server.validate_response("GET", "/api/calendar", status, headers, body)
 
     def test_calendar_database_failure_is_an_empty_internal_error(self):
-        status, _, body = self.server.request(
+        status, headers, body = self.server.request(
             "GET", "/api/calendar?database=1", self.server.api_headers())
 
         self.assertEqual(status, 500)
         self.assertEqual(body, b"")
+        self.server.validate_response("GET", "/api/calendar", status, headers, body)
 
     def test_static_index_and_javascript_assets_keep_their_mime_types(self):
         html_status, html_headers, html = self.server.request("GET", "/")
@@ -417,8 +395,9 @@ class DashboardHttpContractTests(unittest.TestCase):
                          "updatedAt": 1743670000},
             "temperatureUnit": unit,
             "lastSuccess": 1743670000, "failureCategory": None, "diagnostics": None,
-            "current": {"temperature": 18.5, "weatherCode": 2, "conditionCode": 2, "precipitation": 0},
-            "hourly": [{"time": "2025-04-03T12:00", "temperature": 19.0,
+            "current": {"time": 1743670000000, "temperature": 18.5, "weatherCode": 2,
+                        "conditionCode": 2, "precipitation": 0},
+            "hourly": [{"time": 1743673600000, "temperature": 19.0,
                         "weatherCode": 2, "conditionCode": 2}],
             "clock": {"warning": False, "category": None, "lastChecked": 1743670000,
                       "verification": "available", "verificationDetail": "Trusted time checked.",

@@ -82,7 +82,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/WeatherState"
+                  "$ref" : "#/components/schemas/WeatherMutationResult"
                 }
               }
             }
@@ -154,7 +154,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/WeatherState"
+                  "$ref" : "#/components/schemas/WeatherMutationResult"
                 }
               }
             }
@@ -216,7 +216,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/WeatherState"
+                  "$ref" : "#/components/schemas/WeatherMutationResult"
                 }
               }
             }
@@ -358,7 +358,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/WeatherState"
+                  "$ref" : "#/components/schemas/WeatherMutationResult"
                 }
               }
             }
@@ -679,7 +679,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/PhotosResponse"
+                  "$ref" : "#/components/schemas/PhotoMutationResult"
                 }
               }
             }
@@ -750,7 +750,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/PhotosResponse"
+                  "$ref" : "#/components/schemas/PhotoMutationResult"
                 }
               }
             }
@@ -892,7 +892,7 @@
             "content" : {
               "application/json; charset=utf-8" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SettingsActionResponse"
+                  "$ref" : "#/components/schemas/SettingsActionResult"
                 }
               }
             }
@@ -950,9 +950,9 @@
         "operationId" : "getOpenApiDocument",
         "responses" : {
           "200" : {
-            "description" : "Successful JSON response",
+            "description" : "Generated OpenAPI 3.1 JSON document",
             "content" : {
-              "application/json; charset=utf-8" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/OpenApiDocument"
                 }
@@ -1209,7 +1209,8 @@
         "type" : "object",
         "properties" : {
           "time" : {
-            "type" : "string"
+            "type" : "integer",
+            "format" : "int64"
           },
           "temperature" : {
             "type" : "number"
@@ -1243,7 +1244,8 @@
         "type" : "object",
         "properties" : {
           "time" : {
-            "type" : "string"
+            "type" : "integer",
+            "format" : "int64"
           },
           "temperature" : {
             "type" : "number"
@@ -1381,15 +1383,90 @@
           },
           "clock" : {
             "$ref" : "#/components/schemas/ClockStatus"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "WeatherStateActionError" : {
+        "required" : [ "actionError", "hourly", "status", "temperatureUnit" ],
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "available", "loading", "unavailable" ]
           },
-          "actionError" : {
+          "location" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/WeatherLocation"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "temperatureUnit" : {
+            "type" : "string"
+          },
+          "lastSuccess" : {
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int64"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "failureCategory" : {
             "oneOf" : [ {
               "type" : "string"
             }, {
               "type" : "null"
             } ]
+          },
+          "diagnostics" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "current" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/CurrentWeather"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "hourly" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/HourlyWeather"
+            }
+          },
+          "clock" : {
+            "$ref" : "#/components/schemas/ClockStatus"
+          },
+          "actionError" : {
+            "type" : "string"
           }
-        }
+        },
+        "additionalProperties" : false
+      },
+      "ActionError" : {
+        "required" : [ "actionError" ],
+        "type" : "object",
+        "properties" : {
+          "actionError" : {
+            "type" : "string"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "WeatherMutationResult" : {
+        "oneOf" : [ {
+          "$ref" : "#/components/schemas/WeatherState"
+        }, {
+          "$ref" : "#/components/schemas/WeatherStateActionError"
+        }, {
+          "$ref" : "#/components/schemas/ActionError"
+        } ]
       },
       "PlacesResponse" : {
         "required" : [ "places" ],
@@ -1560,15 +1637,16 @@
             }, {
               "type" : "null"
             } ]
-          },
-          "actionError" : {
-            "oneOf" : [ {
-              "type" : "string"
-            }, {
-              "type" : "null"
-            } ]
           }
-        }
+        },
+        "additionalProperties" : false
+      },
+      "PhotoMutationResult" : {
+        "oneOf" : [ {
+          "$ref" : "#/components/schemas/PhotosResponse"
+        }, {
+          "$ref" : "#/components/schemas/ActionError"
+        } ]
       },
       "Photo" : {
         "required" : [ "date", "fav", "height", "id", "place", "thumbnailUrl", "title", "url", "width" ],
@@ -1579,11 +1657,11 @@
           },
           "url" : {
             "type" : "string",
-            "format" : "uri"
+            "format" : "uri-reference"
           },
           "thumbnailUrl" : {
             "type" : "string",
-            "format" : "uri"
+            "format" : "uri-reference"
           },
           "date" : {
             "oneOf" : [ {
@@ -1629,17 +1707,26 @@
           }
         }
       },
-      "SettingsActionResponse" : {
+      "SettingsActionSuccess" : {
+        "maxProperties" : 0,
+        "type" : "object"
+      },
+      "SettingsActionFailure" : {
+        "required" : [ "error" ],
         "type" : "object",
         "properties" : {
           "error" : {
-            "oneOf" : [ {
-              "type" : "string"
-            }, {
-              "type" : "null"
-            } ]
+            "type" : "string"
           }
-        }
+        },
+        "additionalProperties" : false
+      },
+      "SettingsActionResult" : {
+        "oneOf" : [ {
+          "$ref" : "#/components/schemas/SettingsActionSuccess"
+        }, {
+          "$ref" : "#/components/schemas/SettingsActionFailure"
+        } ]
       }
     },
     "securitySchemes" : {
