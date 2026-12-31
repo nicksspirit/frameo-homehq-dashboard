@@ -37,7 +37,7 @@ class WeatherForecastPolicyTest(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory(prefix="homehq-weather-") as output:
             subprocess.run(
-                ["javac", "-source", "8", "-target", "8", "-Xlint:-options", "-d", output,
+                ["javac", "--release", "17", "-d", output,
                  *map(str, sources)],
                 cwd=ROOT,
                 check=True,

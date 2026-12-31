@@ -45,7 +45,7 @@ mkdir -p "$TEST_BUILD/classes" "$TEST_BUILD/gen"
 "$BUILD_TOOLS/aapt2" link -o "$TEST_BUILD/base.apk" -I "$ANDROID_JAR" \
   --manifest "$ROOT/tests/android/AndroidManifest.xml" --java "$TEST_BUILD/gen" \
   --min-sdk-version 23 --target-sdk-version 28 --version-code 1 --version-name 1.0 --debug-mode
-javac -nowarn -source 8 -target 8 \
+javac -nowarn --release 17 \
   -classpath "$ANDROID_JAR:$TEST_BASE_JAR:$TEST_RUNNER_JAR:$ROOT/src/android/build/classes" \
   -d "$TEST_BUILD/classes" \
   "$ROOT/src/android/src/com/amoah/homehq/db/HomeHQDatabase.java" \

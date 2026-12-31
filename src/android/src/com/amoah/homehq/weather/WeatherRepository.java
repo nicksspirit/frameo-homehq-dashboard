@@ -560,9 +560,9 @@ public final class WeatherRepository implements AutoCloseable {
         .put("windDirection", snapshot.current.windDirection);
     JSONArray hourly = new JSONArray();
     for (WeatherSnapshot.Hour hour : snapshot.hourly) {
-      hourly.put(new JSONObject().put("time", hour.time).put("temperature", hour.temperature)
-          .put("precipitationProbability", hour.precipitationProbability)
-          .put("weatherCode", hour.weatherCode).put("windSpeed", hour.windSpeed));
+      hourly.put(new JSONObject().put("time", hour.time()).put("temperature", hour.temperature())
+          .put("precipitationProbability", hour.precipitationProbability())
+          .put("weatherCode", hour.weatherCode()).put("windSpeed", hour.windSpeed()));
     }
     return new JSONObject().put("current", current).put("hourly", hourly)
         .put("timezone", snapshot.timezone)

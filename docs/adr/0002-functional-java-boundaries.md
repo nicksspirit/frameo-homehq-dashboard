@@ -6,7 +6,7 @@ Status: Accepted
 
 The HomeHQ Android app combines business decisions, state transitions, and Android I/O. The app must keep these behaviors while the Java source moves into vertical slices:
 
-- Java 8 source compatibility.
+- Java 17 source compatibility.
 - Android API 23 runtime compatibility.
 - Stable HTTP paths, methods, authentication, headers, and response shapes.
 - No loss of photos, favourites, deletion records, Weather Snapshot state, or Frame Location.
@@ -22,7 +22,7 @@ Use Functional Core, Imperative Shell for all Android Java source.
 ### Core and shell boundaries
 
 - Pure cores must not depend on Android, the operating system, I/O, the ambient clock, or the ambient timezone.
-- Pure cores use immutable Java 8 values, enums, and typed outcomes.
+- Pure cores use immutable Java 17 records, values, enums, and typed outcomes.
 - Test each pure core on a plain JVM without mocks or an emulator.
 - Keep JSON, SQL, cursors, HTTP query strings, and provider responses at shell boundaries.
 - Decode each HTTP query value once before feature code receives the value.
@@ -70,4 +70,4 @@ Use Functional Core, Imperative Shell for all Android Java source.
 - Use `poe test-java-core` and `poe test-java-http` for focused host suites.
 - Use `poe test-android-device` for device integration checks.
 - Include the host suites and the existing browser and integration tests in `poe test`.
-- Keep Java 8 and Android API 23 compatibility checks in the build for every slice.
+- Keep Java 17 and Android API 23 compatibility checks in the build for every slice.

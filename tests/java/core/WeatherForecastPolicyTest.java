@@ -13,6 +13,7 @@ public final class WeatherForecastPolicyTest {
     }
     rejectsOutOfOrderHours();
     snapshotOwnsAnImmutableHourList();
+    hourHasRecordValueSemantics();
   }
 
   private static void validatesProductionFixture(String[] args) {
@@ -36,10 +37,26 @@ public final class WeatherForecastPolicyTest {
 
   private static void rejectsOutOfOrderHours() {
     List<WeatherSnapshot.Hour> hours = hours(12);
-    hours.set(2, new WeatherSnapshot.Hour(hours.get(1).time, 10, 0, 1, 2));
+    hours.set(2, new WeatherSnapshot.Hour(hours.get(1).time(), 10, 0, 1, 2));
     Result<WeatherSnapshot, WeatherForecastPolicy.Error> result = WeatherForecastPolicy.project(
         "UTC", "UTC", 0, current(), hours, "Test", "manual", 1L);
     equal(WeatherForecastPolicy.Error.INVALID_HOURLY, result.error);
+  }
+
+  private static void hourHasRecordValueSemantics() {
+    WeatherSnapshot.Hour first = new WeatherSnapshot.Hour(1000, 50, 10, 2, 5);
+    WeatherSnapshot.Hour same = new WeatherSnapshot.Hour(1000, 50, 10, 2, 5);
+    WeatherSnapshot.Hour different = new WeatherSnapshot.Hour(1001, 50, 10, 2, 5);
+    equal(1000L, first.time());
+    equal(50.0, first.temperature());
+    equal(10, first.precipitationProbability());
+    equal(2, first.weatherCode());
+    equal(5.0, first.windSpeed());
+    equal(first, same);
+    equal(first.hashCode(), same.hashCode());
+    check(!first.equals(different), "different hours are not equal");
+    equal("Hour[time=1000, temperature=50.0, precipitationProbability=10, weatherCode=2, windSpeed=5.0]",
+        first.toString());
   }
 
   private static void snapshotOwnsAnImmutableHourList() {

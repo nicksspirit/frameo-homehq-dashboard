@@ -549,11 +549,12 @@ public class MainActivity extends Activity {
             .put("windDirection", value.windDirection).put("precipitation", 0);
         org.json.JSONArray hours = new org.json.JSONArray();
         for (com.amoah.homehq.weather.WeatherSnapshot.Hour valueHour : snapshot.hourly) {
-          hours.put(new org.json.JSONObject().put("time", valueHour.time)
-              .put("temperature", valueHour.temperature)
-              .put("precipitationProbability", valueHour.precipitationProbability)
-              .put("weatherCode", valueHour.weatherCode).put("conditionCode", valueHour.weatherCode)
-              .put("windSpeed", valueHour.windSpeed));
+          hours.put(new org.json.JSONObject().put("time", valueHour.time())
+              .put("temperature", valueHour.temperature())
+              .put("precipitationProbability", valueHour.precipitationProbability())
+              .put("weatherCode", valueHour.weatherCode())
+              .put("conditionCode", valueHour.weatherCode())
+              .put("windSpeed", valueHour.windSpeed()));
         }
         result.put("current", current);
         result.put("hourly", hours);

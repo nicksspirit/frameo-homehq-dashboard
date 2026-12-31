@@ -42,7 +42,7 @@ class JavaCoreTests(unittest.TestCase):
 
             # Act
             subprocess.run(
-                ["javac", "-source", "8", "-target", "8", "-d", build_dir,
+                ["javac", "--release", "17", "-d", build_dir,
                  *map(str, sources)],
                 check=True,
                 cwd=ROOT,

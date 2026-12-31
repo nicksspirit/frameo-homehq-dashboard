@@ -50,20 +50,6 @@ public final class WeatherSnapshot {
     }
   }
 
-  public static final class Hour {
-    public final long time;
-    public final double temperature;
-    public final int precipitationProbability;
-    public final int weatherCode;
-    public final double windSpeed;
-
-    public Hour(long time, double temperature, int precipitationProbability,
-        int weatherCode, double windSpeed) {
-      this.time = time;
-      this.temperature = temperature;
-      this.precipitationProbability = precipitationProbability;
-      this.weatherCode = weatherCode;
-      this.windSpeed = windSpeed;
-    }
-  }
+  public record Hour(long time, double temperature, int precipitationProbability,
+      int weatherCode, double windSpeed) { }
 }

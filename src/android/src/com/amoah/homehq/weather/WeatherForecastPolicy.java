@@ -23,12 +23,12 @@ public final class WeatherForecastPolicy {
     List<WeatherSnapshot.Hour> accepted = new ArrayList<>(12);
     for (int index = 0; index < 12; index++) {
       WeatherSnapshot.Hour hour = hourly.get(index);
-      if (hour == null || hour.time <= previous || !bounded(hour.temperature, -150, 150)
-          || !bounded(hour.precipitationProbability, 0, 100)
-          || !bounded(hour.weatherCode, 0, 99) || !bounded(hour.windSpeed, 0, 500)) {
+      if (hour == null || hour.time() <= previous || !bounded(hour.temperature(), -150, 150)
+          || !bounded(hour.precipitationProbability(), 0, 100)
+          || !bounded(hour.weatherCode(), 0, 99) || !bounded(hour.windSpeed(), 0, 500)) {
         return Result.err(Error.INVALID_HOURLY);
       }
-      previous = hour.time;
+      previous = hour.time();
       accepted.add(hour);
     }
     return Result.ok(new WeatherSnapshot(current, accepted, timezone, abbreviation,
