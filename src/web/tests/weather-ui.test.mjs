@@ -752,6 +752,39 @@ test('calendar fills and scrolls its final all-day rows at 1280 by 800', async (
   });
 });
 
+test('Calendar opens event details and selects an event from the overlap FloatingView', async () => {
+  const fixture = await startFixture();
+  const day = new Date(2026, 11, 30);
+  const at = (hour, minute = 0) => new Date(2026, 11, 30, hour, minute).getTime();
+  fixture.setCalendarEvents([
+    { id: 'visit', title: 'Library visit', start: at(9), end: at(10), allDay: false,
+      location: 'West Branch', notes: 'Return the history books.' },
+    { id: 'overlap-one', title: 'Garden delivery', start: at(11), end: at(12), allDay: false },
+    { id: 'overlap-two', title: 'School call', start: at(11, 15), end: at(12, 15), allDay: false },
+    { id: 'overlap-three', title: 'Repair estimate', start: at(11, 30), end: at(12, 30), allDay: false },
+  ]);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 8, 0) })");
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#view-calendar [aria-label^=\"Library visit\"]')");
+    await browser.evaluate("document.querySelector('#view-calendar [aria-label^=\"Library visit\"]').click()");
+    await browser.waitFor("document.querySelector('#floating-dialog')?.open");
+    const detail = await browser.evaluate("document.querySelector('#floating-dialog').textContent");
+    assert.match(detail, /Library visit/);
+    assert.match(detail, /West Branch/);
+    assert.match(detail, /Return the history books/);
+    await browser.clickText('Close', '#floating-dialog');
+
+    await browser.clickText('Week', '#view-calendar');
+    await browser.waitFor("document.querySelector('#view-calendar [aria-label=\"Show 3 overlapping events\"]')");
+    await browser.evaluate("document.querySelector('#view-calendar [aria-label=\"Show 3 overlapping events\"]').click()");
+    await browser.waitFor("document.querySelector('#floating-dialog h2')?.textContent === 'Overlapping events'");
+    assert.match(await browser.evaluate("document.querySelector('#floating-dialog').textContent"), /Garden delivery/);
+    await browser.clickText('School call', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog h2')?.textContent === 'School call'");
+  });
+});
+
 test('Noticeboard and Calendar refresh the injected clock when they resume', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
