@@ -214,6 +214,16 @@ async function startFixture() {
   };
 }
 
+async function waitForFixtureCall(fixture, predicate, timeout = 8000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const call = fixture.calls.find(predicate);
+    if (call) return call;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  throw new Error('Timed out waiting for the expected fixture request.');
+}
+
 function bootScript() {
   return `
     window.homeHQCalendarSession = ${JSON.stringify(SESSION)};
@@ -683,11 +693,11 @@ test('place search displays the backend error when the result list is empty', as
   fixture.setMode('error');
   fixture.setPlacesError('Place search timed out.');
   await withFixtureDashboard(fixture, async browser => {
-    await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
     await browser.clickText('Why unavailable?', '#view-home');
-    await browser.waitFor(() => document.querySelector('dialog')?.open);
+    await browser.waitFor("document.querySelector('dialog')?.open");
     await browser.clickText('Update location', 'dialog');
-    await browser.waitFor(() => document.querySelector('dialog #weather-place-query'));
+    await browser.waitFor("document.querySelector('dialog #weather-place-query')");
     await browser.evaluate(`(() => {
       const input = document.querySelector('dialog #weather-place-query');
       input.value = 'Portland';
@@ -695,8 +705,10 @@ test('place search displays the backend error when the result list is empty', as
     })()`);
     await browser.evaluate('new Promise(resolve => requestAnimationFrame(resolve))');
     await browser.evaluate(`document.querySelector('dialog #weather-place-query').closest('form').requestSubmit()`);
-    await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/places'));
-    await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('Place search timed out.'));
+    const request = await waitForFixtureCall(fixture, call => call.path === '/api/weather/places');
+    assert.equal(request.method, 'GET');
+    assert.equal(request.search, '?query=Portland');
+    await browser.waitFor("document.querySelector('dialog')?.textContent.includes('Place search timed out.')");
     assert.match(await browser.evaluate(`document.querySelector('dialog').textContent`), /Place search timed out\./);
     assert.doesNotMatch(await browser.evaluate(`document.querySelector('dialog').textContent`), /Portland, Oregon/);
   });
