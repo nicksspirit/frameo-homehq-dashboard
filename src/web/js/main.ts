@@ -20,6 +20,7 @@ import { installCalendarView } from './views/calendar';
 import { installSettingsView } from './views/settings';
 import { installNoticeboard } from './views/noticeboard';
 import { installWeatherDetailsBridge } from './weather-ui';
+import { installNativeNavigation } from './native-navigation';
 import type { Dashboard } from './calendar-types';
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -45,5 +46,6 @@ document.addEventListener('DOMContentLoaded', () => {
   installNoticeboard(app);
   installSettingsView(app);
   installScreensavers(app);
+  installNativeNavigation(app);
   app.start();
 });

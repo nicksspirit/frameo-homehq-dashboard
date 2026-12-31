@@ -3,6 +3,7 @@ import test from 'node:test';
 import { advanceIdle } from '../js/core/idle.ts';
 import { frameApi } from '../js/frame-api.ts';
 import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
+import { installNativeNavigation } from '../js/native-navigation.ts';
 
 const policy = {
   homeAfterSeconds: 60,
@@ -76,4 +77,21 @@ test('photo action errors take priority over missing photo lists', () => {
 
 test('weather place search preserves backend errors when places is empty', () => {
   assert.equal(weatherPlaceSearchError({ places: [], error: 'Place search timed out.' }), 'Place search timed out.');
+});
+
+test('native navigation exposes typed destinations and reports unavailable pages', () => {
+  let selected = null;
+  const app = { views: { home: {}, settings: {} }, go(page) { selected = page; } };
+  const previousWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const dispose = installNativeNavigation(app);
+    assert.deepEqual(window.homeHQNavigation.navigate('settings'), { ok: true });
+    assert.equal(selected, 'settings');
+    assert.deepEqual(window.homeHQNavigation.navigate('calendar'), { ok: false, error: 'page-not-ready' });
+    dispose();
+    assert.equal(window.homeHQNavigation, undefined);
+  } finally {
+    globalThis.window = previousWindow;
+  }
 });

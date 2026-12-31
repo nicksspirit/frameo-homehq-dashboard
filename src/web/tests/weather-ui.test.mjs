@@ -487,6 +487,25 @@ test('production dashboard does not display legacy development fixtures', async 
   });
 });
 
+test('native navigation routes through the typed interface and survives reload', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    const settings = await browser.evaluate("window.homeHQNavigation.navigate('settings')");
+    assert.deepEqual(settings, { ok: true });
+    assert.equal(await browser.evaluate('location.hash'), '#settings');
+
+    const today = await browser.evaluate("window.homeHQNavigation.navigate('home')");
+    assert.deepEqual(today, { ok: true });
+    assert.equal(await browser.evaluate('location.hash'), '#home');
+
+    await browser.send('Page.reload');
+    await browser.waitFor("Boolean(window.homeHQNavigation) && Boolean(window.homeHQCalendarSession)");
+    const afterReload = await browser.evaluate("window.homeHQNavigation.navigate('settings')");
+    assert.deepEqual(afterReload, { ok: true });
+    assert.equal(await browser.evaluate('location.hash'), '#settings');
+  });
+});
+
 test('brightness applies without saving the display schedule', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
