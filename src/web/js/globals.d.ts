@@ -144,6 +144,10 @@ export interface LegacyDashboard {
   $<T extends HTMLElement = HTMLElement>(selector: string, root?: ParentNode): T;
   $$(selector: string, root?: ParentNode): HTMLElement[];
   start(): void;
+  configureRuntime(options?: {
+    now?: () => Date;
+    idleScheduler?: import('./core/idle').IdleScheduler;
+  }): void;
   now(): Date;
   dayStart(date: Date): Date;
   addDays(date: Date, days: number): Date;

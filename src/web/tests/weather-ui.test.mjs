@@ -431,6 +431,28 @@ test('shared primitives expose keyboard-safe controls and frameApi session reque
   }
 });
 
+test('retained shell uses the injected idle scheduler and clock', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate(`(() => {
+      window.homeHQTestIdleTick = null;
+      App.configureRuntime({
+        now: () => new Date(${NOW}),
+        idleScheduler: {
+          setInterval(callback) { window.homeHQTestIdleTick = callback; return 1; },
+          clearInterval() { window.homeHQTestIdleTick = null; },
+        },
+      });
+      App.setMode('day');
+      App.go('calendar');
+      App.resetIdle();
+    })()`);
+    await browser.evaluate(`for (let second = 0; second < 60; second++) window.homeHQTestIdleTick()`);
+    assert.equal(await browser.evaluate('App.current'), 'home');
+    assert.equal(await browser.evaluate('App.mode'), 'day');
+  });
+});
+
 test('production dashboard does not display legacy development fixtures', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {

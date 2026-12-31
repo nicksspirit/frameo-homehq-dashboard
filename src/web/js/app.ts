@@ -1,10 +1,16 @@
 import { scheduledMode, screensaverDelay } from './display-settings';
+import { advanceIdle, startIdleClock, type IdleScheduler, type IdleState } from './core/idle';
 
 // Core shell: router, demo clock, idle/ambient, toasts, sheets, helpers.
 (function () {
   'use strict';
   var D = window.DATA;
   var App: import('./globals').LegacyDashboard = window.App = { state: D, views: {}, current: null, mode: 'day' } as import('./globals').LegacyDashboard;
+  var runtimeNow = function () { return new Date(); };
+  var runtimeScheduler: IdleScheduler | undefined;
+  var stopIdleClock: (() => void) | null = null;
+  var started = false;
+  var idleState: IdleState = { elapsedSeconds: 0, page: 'home', displayMode: 'day', floatingViewOpen: false };
   var $ = App.$ = function <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) {
     var element = r.querySelector<T>(s);
     if (!element) throw new Error('Required dashboard element is missing: ' + s);
@@ -23,7 +29,13 @@ import { scheduledMode, screensaverDelay } from './display-settings';
   App.emit = function (e: string, a?: unknown) { (handlers[e] || []).slice().forEach(function (fn) { try { fn(a); } catch (failure) { console.error('HomeHQ event handler failed:', e, failure); } }); };
 
   // ------------------------------------------------------------ time (demo clock)
-  App.now = function () { return new Date(); };
+  App.now = function () { return runtimeNow(); };
+  App.configureRuntime = function (options: { now?: () => Date; idleScheduler?: IdleScheduler } = {}) {
+    if (options.now) runtimeNow = options.now;
+    if (options.idleScheduler) runtimeScheduler = options.idleScheduler;
+    if (stopIdleClock) stopIdleClock();
+    if (started) stopIdleClock = startIdleClock(tick, App.now, runtimeScheduler);
+  };
   App.dayStart = function (d: Date) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
   App.addDays = function (d: Date, n: number) { var x = new Date(d); x.setDate(x.getDate() + n); return x; };
   App.sameDay = function (a: Date, b: Date) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
@@ -263,19 +275,25 @@ import { scheduledMode, screensaverDelay } from './display-settings';
 
   // ------------------------------------------------------------ idle
   App.idle = { home: 60 };
-  var idleSec = 0;
-  function onIdleTick() {
-    idleSec++;
-    if (App.mode === 'nightdash' && idleSec >= 20) { App.setMode('night'); return; }
-    if (App.mode !== 'day') return;
-    if (idleSec === App.idle.home && App.current !== 'home') { App.closeSheet(); App.go('home'); }
-    if (idleSec >= screensaverDelay()) {
-      App.closeSheet();
-      App.go('home');
-      App.setMode(App.isNight() ? 'night' : 'ambient');
-    }
+  function onIdleTick(now: Date) {
+    idleState = {
+      ...idleState,
+      page: App.current || 'home',
+      displayMode: App.mode,
+      floatingViewOpen: $('#sheetLayer').classList.contains('is-open'),
+    };
+    var result = advanceIdle(idleState, now, {
+      homeAfterSeconds: App.idle.home,
+      screensaverAfterSeconds: screensaverDelay(),
+      nightDashboardAfterSeconds: 20,
+      isNight: now => scheduledMode(now) === 'night',
+    });
+    idleState = result.state;
+    if (result.effect.dismissFloatingView) App.closeSheet();
+    if (result.effect.page) App.go(result.effect.page);
+    if (result.effect.displayMode) App.setMode(result.effect.displayMode);
   }
-  App.resetIdle = function () { idleSec = 0; };
+  App.resetIdle = function () { idleState = { ...idleState, elapsedSeconds: 0 }; };
 
   // ------------------------------------------------------------ stage scaling
   // Designed at 1280×800. Screens wider than 16:10 (e.g. 1920×1080 frames) widen the stage to their
@@ -291,19 +309,20 @@ import { scheduledMode, screensaverDelay } from './display-settings';
 
   // ------------------------------------------------------------ clock tick
   var lastMin = -1;
-  function tick() {
-    var n = App.now();
+  function tick(n: Date) {
     App.emit('second', n);
     if (n.getMinutes() !== lastMin) {
       lastMin = n.getMinutes();
       $('#railClock').innerHTML = '<b>' + App.fmt.time(n, false) + '</b><span>' + App.fmt.ampm(n) + '</span>';
       App.emit('minute', n);
     }
-    onIdleTick();
+    onIdleTick(n);
   }
 
   // ------------------------------------------------------------ boot
   App.start = function () {
+    if (started) return;
+    started = true;
     fit();
     window.addEventListener('resize', fit);
     // Switch tabs the instant a finger lands (pointerdown), not on release. Keyboard "clicks"
@@ -335,8 +354,8 @@ import { scheduledMode, screensaverDelay } from './display-settings';
     document.addEventListener('pointerdown', App.resetIdle, true);
     window.addEventListener('hashchange', function () { App.go(location.hash.slice(1)); });
     App.go(location.hash.slice(1) || 'home');
-    tick();
-    setInterval(tick, 1000);
+    tick(App.now());
+    stopIdleClock = startIdleClock(tick, App.now, runtimeScheduler);
     App.emit('ready');
     refreshStale(1500);
   };
