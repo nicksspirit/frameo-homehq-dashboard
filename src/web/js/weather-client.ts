@@ -3,7 +3,7 @@ import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
 import { err, ok, type Result } from './result';
 import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
-import { convertSnapshotTemperature, normalizeWeatherFailure } from './core/weather';
+import { convertSnapshotTemperature } from './core/weather';
 import { parseWeatherActionError, parseWeatherPlaces, parseWeatherSnapshot } from './weather-api';
 import {
   initialWeatherSnapshot,
@@ -151,8 +151,4 @@ export function startWeatherClient(dashboard: Dashboard) {
     return;
   }
   onHostSessionReady(connect);
-}
-
-export function normalizeWeatherCategory(category: unknown): WeatherFailureReason {
-  return normalizeWeatherFailure(category);
 }
