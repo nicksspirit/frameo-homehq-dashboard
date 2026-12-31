@@ -58,7 +58,7 @@ function NightScreen({ app }: { app: Dashboard }) {
     <div class={`${styles.nightTime} num`}>{app.fmt.time(now)}</div>
     <NightWeather />
     <ClockWarning />
-    {next && <div class="nt-next">{app.fmt.time(next.start)} {next.title}</div>}
+    {next && <div class={styles.nightLine} data-testid="night-next">{app.fmt.time(next.start)} {next.title}</div>}
   </div>;
 }
 

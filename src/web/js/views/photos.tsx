@@ -58,9 +58,6 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
           <p>{library.length} of 50 photos · {library.filter(photo => photo.fav).length} of 10 favourites</p>
         </div>
         <div class={styles['photo-gallery-head-actions']}>
-          <button type="button" class={styles['photo-gallery-upload']} disabled title="Phone upload is not available yet">
-            <Icon name="plus" size={22} /> Upload photo
-          </button>
           <button type="button" class={styles['photo-gallery-close']} data-testid="gallery-close" aria-label="Close Gallery" onClick={close}>
             ×
           </button>
