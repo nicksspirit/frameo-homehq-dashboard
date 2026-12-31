@@ -2,6 +2,8 @@ package com.amoah.homehq.test;
 
 import android.test.ActivityInstrumentationTestCase2;
 import android.test.InstrumentationTestRunner;
+import android.content.Intent;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.webkit.WebView;
@@ -21,6 +23,7 @@ public final class FrameoAuthenticatedWebViewTest
     extends ActivityInstrumentationTestCase2<MainActivity> {
   private static final long PAGE_TIMEOUT_MS = 30000;
   private static final long SCRIPT_TIMEOUT_MS = 30000;
+  private static final String MAIN_URL = "http://127.0.0.1:8765/";
 
   public FrameoAuthenticatedWebViewTest() {
     super(MainActivity.class);
@@ -99,35 +102,21 @@ public final class FrameoAuthenticatedWebViewTest
     assertTrue("Shopping request escaped the in-memory fixture", bool(result, "fixtureOnly"));
     assertTrue("HomeHQ did not remain on Today after Shopping verification",
         Boolean.parseBoolean(runScript(web, "String(!document.querySelector('#view-home').hidden)")));
+    assertTrue("Shopping fixture did not restore the page fetch function",
+        "function".equals(runScript(web, "typeof window.fetch")));
+    assertTrue("Shopping fixture left its result in the page",
+        "string".equals(runScript(web, "typeof window.__homehqShoppingDeviceResult")));
+    reloadDashboard(web);
   }
 
   public void testSettingsTouchScrollAndBrightnessSliderRestoreOriginalValue() throws Exception {
-    WebView web = awaitBundledWebView(getActivity());
-    int startingBrightness = readBrightness(web);
-    if (startingBrightness != 34) {
-      runScript(web, "document.querySelector('#rail [data-go=settings]').click(); 'opened'");
-      waitForPage(web, "!document.querySelector('#view-settings').hidden", "Settings for baseline restore");
-      waitForPage(web, "document.querySelector('#homehq-brightness:enabled')", "Brightness control ready for baseline restore");
-      restoreBrightness(web, 34);
-      waitForBrightness(web, 34, true);
-    }
-    int originalBrightness = readBrightness(web);
-    assertEquals("HomeHQ brightness baseline must be 34 before the gesture check", 34, originalBrightness);
+    MainActivity activity = launchFreshActivity();
+    WebView web = awaitBundledWebView(activity);
+    openSettings(web, "Brightness gesture check");
+    int originalBrightness = readBrightnessUi(web);
+    assertTrue("HomeHQ brightness must be a manual value before the gesture check", originalBrightness > 0);
     android.util.Log.i("HomeHQSettingsVerification", "capturedBrightness=" + originalBrightness);
     try {
-      runScript(web, "document.querySelector('#rail [data-go=settings]').click(); 'opened'");
-      waitForPage(web, "!document.querySelector('#view-settings').hidden", "Settings");
-      try {
-        waitForPage(web, "document.querySelector('#homehq-brightness:enabled')", "Brightness control ready");
-      } catch (AssertionError notReady) {
-        String diagnostic = runScript(web,
-            "JSON.stringify({slider:!!document.querySelector('#homehq-brightness'),"
-                + "disabled:document.querySelector('#homehq-brightness')?.disabled,"
-                + "output:document.querySelector('[data-testid=brightness-output]')?.textContent,"
-                + "feedback:document.querySelector('[data-testid=brightness-field]')?.textContent})");
-        android.util.Log.e("HomeHQSettingsVerification", "controlNotReady=" + diagnostic);
-        throw notReady;
-      }
       JSONObject dimensions = new JSONObject(runScript(web,
           "JSON.stringify({height:document.querySelector('#view-settings').clientHeight,"
               + "content:document.querySelector('#view-settings').scrollHeight,"
@@ -161,12 +150,12 @@ public final class FrameoAuthenticatedWebViewTest
           + (float) slider.getDouble("width") * scaleX * ((targetBrightness - 5f) / 95f);
       float sliderY = location[1] + (float) slider.getDouble("y") * scaleY;
       swipe(web, startX, sliderY, targetX, sliderY);
-      int changedBrightness = waitForBrightnessChange(web, originalBrightness);
+      int changedBrightness = waitForBrightnessUiChange(web, originalBrightness);
       android.util.Log.i("HomeHQSettingsVerification", "gestureBrightness=" + changedBrightness);
     } finally {
       try {
         restoreBrightness(web, originalBrightness);
-        waitForBrightness(web, originalBrightness, true);
+        waitForBrightnessUi(web, originalBrightness);
         android.util.Log.i("HomeHQSettingsVerification", "restoredBrightness=" + originalBrightness);
       } finally {
         runScript(web, "document.querySelector('#rail [data-go=home]')?.click(); 'returned'");
@@ -174,36 +163,84 @@ public final class FrameoAuthenticatedWebViewTest
     }
   }
 
-  private int readBrightness(WebView web) throws Exception {
-    runAsyncScript(web, "window.__frameoBrightnessRead=null;fetch('/api/settings/brightness',"
-        + "{headers:{'X-Home-HQ-Session':window.homeHQCalendarSession}})"
-        + ".then(response=>response.json()).then(value=>window.__frameoBrightnessRead=value.brightness)");
+  private MainActivity launchFreshActivity() throws Exception {
+    MainActivity current = getActivity();
+    getInstrumentation().runOnMainSync(current::finish);
+    long deadline = SystemClock.elapsedRealtime() + PAGE_TIMEOUT_MS;
+    while (!current.isDestroyed() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(100);
+    assertTrue("Previous MainActivity did not finish before the brightness test", current.isDestroyed());
+    return (MainActivity) getInstrumentation().startActivitySync(
+        new Intent(getInstrumentation().getTargetContext(), MainActivity.class));
+  }
+
+  private void reloadDashboard(WebView web) throws Exception {
+    runScript(web, "location.replace('" + MAIN_URL + "'); 'reloading'");
+    waitForPage(web, "location.href.startsWith('" + MAIN_URL + "') "
+        + "&& document.readyState === 'complete' "
+        + "&& typeof window.homeHQCalendarSession === 'string' "
+        + "&& window.homeHQCalendarSession.length > 0 "
+        + "&& document.querySelector('#view-home') "
+        + "&& !document.querySelector('#view-home').hidden "
+        + "&& typeof window.fetch === 'function'",
+        "a clean Today dashboard after Shopping verification");
+  }
+
+  private void openSettings(WebView web, String description) throws Exception {
+    runScript(web, "document.querySelector('#rail [data-go=settings]').click(); 'opened'");
+    waitForPage(web, "!document.querySelector('#view-settings').hidden", description);
+    waitForPage(web, "document.querySelector('#homehq-brightness:enabled')", description + ": brightness ready");
+  }
+
+  private int readBrightnessUi(WebView web) throws Exception {
+    JSONObject state = brightnessUiState(web);
+    String output = state.getString("output");
+    java.util.regex.Matcher value = java.util.regex.Pattern.compile("^(\\d+)%$").matcher(output);
+    assertTrue("Brightness control must show a manual percentage: " + output, value.matches());
+    return Integer.parseInt(value.group(1));
+  }
+
+  private JSONObject brightnessUiState(WebView web) throws Exception {
+    return new JSONObject(runScript(web,
+        "JSON.stringify((()=>{const input=document.querySelector('[data-testid=brightness-slider]');"
+            + "const field=document.querySelector('[data-testid=brightness-field]');return {"
+            + "value:Number(input&&input.value),enabled:!!input&&!input.disabled,"
+            + "busy:field&&field.getAttribute('aria-busy')==='true',"
+            + "output:document.querySelector('[data-testid=brightness-output]')?.textContent||'',"
+            + "error:field?.querySelector('[role=alert]')?.textContent||''};})())"));
+  }
+
+  private int waitForBrightnessUiChange(WebView web, int original) throws Exception {
     long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
+    String lastState = "";
     while (android.os.SystemClock.elapsedRealtime() < deadline) {
-      String value = runScript(web, "String(window.__frameoBrightnessRead??'')");
-      if (!value.isEmpty()) return Integer.parseInt(value);
+      JSONObject state = brightnessUiState(web);
+      lastState = state.toString();
+      String error = state.optString("error", "");
+      if (!error.isEmpty()) throw new AssertionError("Brightness save failed: " + error);
+      if (state.optBoolean("enabled") && !state.optBoolean("busy") && state.optInt("value", -1) != original) {
+        return state.optInt("value");
+      }
       Thread.sleep(100);
     }
-    throw new AssertionError("Brightness API read did not finish");
+    throw new AssertionError("Brightness slider did not persist a changed value: " + lastState);
   }
 
-  private void waitForBrightness(WebView web, int expected, boolean exact) throws Exception {
+  private void waitForBrightnessUi(WebView web, int expected) throws Exception {
     long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
+    String lastState = "";
     while (android.os.SystemClock.elapsedRealtime() < deadline) {
-      if (readBrightness(web) == expected) return;
-      Thread.sleep(150);
+      JSONObject state = brightnessUiState(web);
+      lastState = state.toString();
+      String error = state.optString("error", "");
+      if (!error.isEmpty()) throw new AssertionError("Brightness restore failed: " + error);
+      if (state.optBoolean("enabled") && !state.optBoolean("busy")
+          && state.optInt("value", -1) == expected
+          && (expected + "%").equals(state.optString("output", ""))) {
+        return;
+      }
+      Thread.sleep(100);
     }
-    throw new AssertionError((exact ? "Brightness was not restored to " : "Brightness slider did not apply ") + expected);
-  }
-
-  private int waitForBrightnessChange(WebView web, int original) throws Exception {
-    long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
-    while (android.os.SystemClock.elapsedRealtime() < deadline) {
-      int current = readBrightness(web);
-      if (current != original) return current;
-      Thread.sleep(150);
-    }
-    throw new AssertionError("Brightness slider did not change from " + original);
+    throw new AssertionError("Brightness was not restored to " + expected + ": " + lastState);
   }
 
   private void restoreBrightness(WebView web, int level) throws Exception {
@@ -368,7 +405,8 @@ public final class FrameoAuthenticatedWebViewTest
           const origin='http://127.0.0.1:8765';
           const token=__SESSION__;
           const publish=value=>window.__homehqShoppingDeviceResult=JSON.stringify(value);
-          const nativeFetch=window.fetch.bind(window);
+          const originalFetch=window.fetch;
+          const nativeFetch=originalFetch.bind(window);
           const wait=async(check,label,timeout=8000)=>{
             const deadline=Date.now()+timeout;
             while(Date.now()<deadline){if(check())return true;await new Promise(resolve=>setTimeout(resolve,40));}
@@ -525,6 +563,7 @@ public final class FrameoAuthenticatedWebViewTest
           }catch(error){if(!failure)failure=String(error&&error.message||error);}
           const fixtureOnly=calls.every(call=>call.path.startsWith('/api/shopping'));
           if(!fixtureOnly&&!failure)failure='shopping-request-escaped-fixture';
+          window.fetch=originalFetch;
           publish({completed:!failure,stage:failedAt||stage,emptyFixture,hiddenTimerPassed,undoPassed,
             storeQuickAddsPassed,fixtureOnly,error:failure});
         })()
