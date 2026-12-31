@@ -12,6 +12,10 @@ REFERENCE = re.compile(
     r"= (Class|Methodref|InterfaceMethodref|Fieldref|InterfaceFieldref)\s+"
     r"[^/]*// (android/[A-Za-z0-9_/$]+)(?:\.([^:(]+)(:[^ ]+))?"
 )
+DEX_CLASS_REFERENCE = re.compile(r"L((?:java|javax)/[^;]+);")
+DEX_MEMBER_REFERENCE = re.compile(
+    r"L((?:java|javax)/[^;]+);\.([^:;]+):([^ ]+)"
+)
 
 
 def main():
@@ -22,6 +26,9 @@ def main():
     parser.add_argument("--api-versions", type=pathlib.Path,
                         default=pathlib.Path(sdk) / "platforms/android-34/data/api-versions.xml")
     parser.add_argument("--min-api", type=int, default=23)
+    parser.add_argument("--dex", action="append", type=pathlib.Path, default=[])
+    parser.add_argument("--dexdump", type=pathlib.Path,
+                        default=pathlib.Path(sdk) / "build-tools/36.1.0/dexdump")
     args = parser.parse_args()
 
     api = {}
@@ -62,11 +69,42 @@ def main():
                 since = members.get(key, class_since)
             if since > args.min_api:
                 failures.append(f"{name}: {owner}{'.' + member if member else ''} needs API {since}")
+    dex_references = set()
+    dex_members = set()
+    for dex in args.dex:
+        output = subprocess.run(
+            [str(args.dexdump), "-d", str(dex)], check=True, capture_output=True, text=True,
+        ).stdout
+        for line in output.splitlines():
+            dex_references.update(owner.split("<", 1)[0]
+                                  for owner in DEX_CLASS_REFERENCE.findall(line))
+            member = DEX_MEMBER_REFERENCE.search(line)
+            if member:
+                owner, name, descriptor = member.groups()
+                dex_members.add((owner.split("<", 1)[0], name, descriptor))
+    for owner in sorted(dex_references):
+        definition = api.get(owner)
+        if definition is None:
+            failures.append(f"DEX: missing API metadata for {owner}")
+            continue
+        class_since, members = definition
+        if class_since > args.min_api:
+            failures.append(f"DEX: {owner} needs API {class_since}")
+    for owner, member, descriptor in sorted(dex_members):
+        definition = api.get(owner)
+        if definition is None:
+            continue
+        _, members = definition
+        key = ("method", member + descriptor) if descriptor.startswith("(") \
+            else ("field", member)
+        since = members.get(key)
+        if since is not None and since > args.min_api:
+            failures.append(f"DEX: {owner}.{member} needs API {since}")
     if failures:
         print("Android API compatibility check failed:", file=sys.stderr)
         print("\n".join(sorted(set(failures))), file=sys.stderr)
         return 1
-    print(f"Checked {len(classes)} class files against Android API {args.min_api} metadata.")
+    print(f"Checked {len(classes)} class files and {len(args.dex)} DEX files against API {args.min_api} metadata.")
     return 0
 
 

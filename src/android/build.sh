@@ -55,6 +55,8 @@ javac -nowarn -source 8 -target 8 -classpath "$JAR:${DEPS[0]}:${DEPS[1]}" -d bui
 python3 ../../scripts/check-android-api23.py --classes build/classes
 
 "$BT/d8" --min-api 23 --lib "$JAR" --output build build/biweekly-text.jar "${DEPS[1]}" $(find build/classes -name '*.class')
+python3 ../../scripts/check-android-api23.py --classes build/classes --dex build/classes.dex \
+  --dexdump "$BT/dexdump"
 unzip -q "${DEPS[0]}" 'biweekly/*.properties' -d build/java-resources
 (cd build && zip -qj base.apk classes*.dex)
 (cd build/java-resources && zip -q ../base.apk biweekly/*.properties)
