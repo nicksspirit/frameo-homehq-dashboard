@@ -401,6 +401,8 @@ test('shared primitives expose keyboard-safe controls and frameApi session reque
     assert.equal(initial.heading, 'Primitive checks');
     assert.equal(initial.statusRole, 'polite');
     assert.equal(initial.buttonHeight, '44px');
+    const variantHeights = await browser.evaluate(`JSON.stringify([...document.querySelectorAll('[data-testid=button-variants] button')].map(button => getComputedStyle(button).minHeight))`);
+    assert.deepEqual(JSON.parse(variantHeights), ['44px', '44px', '44px', '44px', '44px']);
 
     await browser.clickText('Calendar', 'main');
     await browser.waitFor("document.querySelector('[data-testid=selected-view]')?.textContent === 'calendar'");

@@ -24,6 +24,9 @@ function PrimitiveChecks() {
     />
     <p data-testid="selected-view">{view}</p>
     <Button aria-label="Run frame request" onClick={() => void checkFrameRequest()}><Icon name="check" />Run frame request</Button>
+    <div data-testid="button-variants">
+      {(['default', 'primary', 'danger', 'ghost', 'link'] as const).map(variant => <Button variant={variant}>{variant}</Button>)}
+    </div>
     <p data-testid="request-state">{requestState}</p>
     <ToastBanner message="Saved" />
     <FloatingDialog open={dialogOpen} title="Details" onClose={() => setDialogOpen(false)} size="small">

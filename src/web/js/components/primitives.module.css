@@ -38,7 +38,7 @@
 
 .button_danger { color: var(--danger, #a32020); }
 .button_ghost { border-color: transparent; background: transparent; }
-.button_link { min-height: 32px; padding-inline: 2px; border: 0; background: transparent; text-decoration: underline; }
+.button_link { min-height: 44px; padding-inline: 2px; border: 0; background: transparent; text-decoration: underline; }
 
 .segments { display: flex; flex-wrap: wrap; gap: 6px; }
 .segments [aria-pressed="true"] { border-color: var(--accent, #2457d6); background: var(--selected, #e5ecff); }

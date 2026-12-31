@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => ({
     lightningcss: {
       targets: { chrome: 61 << 16 },
       cssModules: {
-        pattern: mode === 'production' ? '[hash]' : '[name]_[local]_[hash]',
+        pattern: mode === 'production' ? '[hash]_[local]' : '[name]_[local]_[hash]',
       },
     },
   },

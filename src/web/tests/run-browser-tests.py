@@ -47,7 +47,10 @@ def main() -> int:
             environment = os.environ.copy()
             environment["CHROME_PATH"] = binary
             environment["HOMEHQ_DASHBOARD_DIST"] = str(site)
-            run(["node", "--experimental-strip-types", "--test"], env=environment)
+            run([
+                "node", "--experimental-strip-types", "--test",
+                "tests/css-production.test.mjs", "tests/weather-ui.test.mjs",
+            ], env=environment)
     except subprocess.CalledProcessError as failure:
         return failure.returncode or 1
     return 0
