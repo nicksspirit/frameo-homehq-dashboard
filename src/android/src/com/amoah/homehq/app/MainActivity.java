@@ -7,6 +7,7 @@ import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.settings.SettingsPolicy;
 import com.amoah.homehq.clock.ClockRepository;
 import com.amoah.homehq.clock.ClockDetailPolicy;
+import com.amoah.homehq.clock.ClockStatusWorker;
 import com.amoah.homehq.core.DashboardUrlPolicy;
 import com.amoah.homehq.core.NavigationPolicy;
 import com.amoah.homehq.core.PortalPolicy;
@@ -60,6 +61,7 @@ import java.net.URL;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 import org.json.JSONObject;
 
 /**
@@ -108,7 +110,8 @@ public class MainActivity extends Activity {
   private CalendarRepository calendar;
   private PhotoRepository photos;
   private WeatherRepository weather;
-  private ClockRepository.ClockStatus clockStatus;
+  private volatile ClockRepository.ClockStatus clockStatus;
+  private ClockStatusWorker clockWorker;
   private boolean wifiWasConnected;
   private Button menuButton;
   private Thread bootanimThread;
@@ -229,6 +232,19 @@ public class MainActivity extends Activity {
     photos.start();
     weather = new WeatherRepository(this);
     weather.start();
+    ClockRepository clockRepository = AndroidClockAdapters.create(this, () -> {
+      boolean allowed = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+          == PackageManager.PERMISSION_GRANTED && wifiConnected()
+          && Settings.Global.getInt(getContentResolver(), Settings.Global.AUTO_TIME, 1) == 1;
+      if (allowed) nudgeNetworkTime();
+      return allowed;
+    });
+    ExecutorService clockExecutor = Executors.newSingleThreadExecutor(runnable -> {
+      Thread thread = new Thread(runnable, "homehq-clock");
+      thread.setDaemon(true);
+      return thread;
+    });
+    clockWorker = new ClockStatusWorker(clockRepository, clockExecutor);
     refreshClockStatus(true);
     startDashboardServer();
     web = new WebView(this);
@@ -487,14 +503,11 @@ public class MainActivity extends Activity {
   }
 
   private void refreshClockStatus(boolean startup) {
-    ClockRepository repository = AndroidClockAdapters.create(this, () -> {
-      boolean allowed = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
-          == PackageManager.PERMISSION_GRANTED && wifiConnected()
-          && Settings.Global.getInt(getContentResolver(), Settings.Global.AUTO_TIME, 1) == 1;
-      if (allowed) nudgeNetworkTime();
-      return allowed;
-    });
-    clockStatus = repository.refresh(startup);
+    ClockStatusWorker worker = clockWorker;
+    if (worker == null) return;
+    worker.refresh(startup, status -> runOnUiThread(() -> {
+      if (!isDestroyed()) clockStatus = status;
+    }));
   }
 
   private String weatherState() {
@@ -1094,8 +1107,7 @@ public class MainActivity extends Activity {
   }
 
   private String withNavigation(String services) {
-    String others = withoutNavigation(services);
-    return others.isEmpty() ? navigationService() : others + ":" + navigationService();
+    return NavigationPolicy.withService(services, getPackageName(), manifestNavigationService());
   }
 
   private boolean isNavigationListed(String services) {
@@ -1152,13 +1164,13 @@ public class MainActivity extends Activity {
     unregisterReceiver(networkChange);
     handler.removeCallbacksAndMessages(null);
     rebindHandler.removeCallbacks(checkNavigationBinding);
-    rebindHandler.removeCallbacks(completeNavigationRebind);
     portalWorker.shutdownNow();
     if (bootanimThread != null) bootanimThread.interrupt();
     if (dashboard != null) dashboard.close();
     if (calendar != null) calendar.close();
     if (photos != null) photos.close();
     if (weather != null) weather.close();
+    if (clockWorker != null) clockWorker.close();
     if (web != null) web.destroy();
     super.onDestroy();
   }

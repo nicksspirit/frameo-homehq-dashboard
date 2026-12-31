@@ -2,11 +2,19 @@ package com.amoah.homehq;
 
 import com.amoah.homehq.clock.ClockRepository;
 import com.amoah.homehq.clock.ClockDetailPolicy;
+import com.amoah.homehq.clock.ClockStatusWorker;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class ClockRepositoryContract {
   private static final long NOW = 1767225600000L;
 
-  public static void main(String[] args) {
+  public static void main(String[] args) throws Exception {
     rejectsImplausibleDate();
     warnsWhenTrustedTimeDiffersByMoreThanTwoMinutes();
     acceptsTrustedTimeWithinTwoMinutesAndDateHeaderPrecision();
@@ -22,6 +30,8 @@ public final class ClockRepositoryContract {
     explainsUnavailableRecovery();
     exposesClockStatusJson();
     selectsClockDetailsFromTypedStatus();
+    refreshesClockOnAnOwnedBackgroundWorker();
+    shutdownSuppressesClockWorkerCallbacks();
     System.out.println("ClockRepository contract checks passed");
   }
 
@@ -247,6 +257,67 @@ public final class ClockRepositoryContract {
         .refresh(false);
     assertEquals("Android automatic time is off. Check time settings.",
         ClockDetailPolicy.detail(automaticTime), "automatic time detail precedence");
+  }
+
+  private static void refreshesClockOnAnOwnedBackgroundWorker() throws Exception {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeNudger nudger = nudger(true);
+    ClockRepository repository = repository(clock,
+        ClockRepository.TrustedTime.available(NOW + 180000L), state(), nudger);
+    ClockStatusWorker worker = new ClockStatusWorker(repository, Executors.newSingleThreadExecutor());
+    CountDownLatch firstCompleted = new CountDownLatch(1);
+    CountDownLatch secondCompleted = new CountDownLatch(1);
+    AtomicReference<Thread> firstThread = new AtomicReference<>();
+    AtomicReference<Thread> secondThread = new AtomicReference<>();
+    AtomicReference<String> secondRecoveryReason = new AtomicReference<>();
+    Thread caller = Thread.currentThread();
+    try {
+      worker.refresh(true, status -> {
+        firstThread.set(Thread.currentThread());
+        firstCompleted.countDown();
+      });
+      require(firstCompleted.await(5, TimeUnit.SECONDS), "first clock refresh must finish");
+      worker.refresh(true, status -> {
+        secondThread.set(Thread.currentThread());
+        secondRecoveryReason.set(status.recoveryReason());
+        secondCompleted.countDown();
+      });
+      require(secondCompleted.await(5, TimeUnit.SECONDS), "second clock refresh must finish");
+      require(firstThread.get() != caller, "clock check must run off the caller thread");
+      require(firstThread.get() == secondThread.get(), "clock refreshes must reuse the owned worker");
+      assertEquals("rate_limited", secondRecoveryReason.get(), "repository cooldown must persist");
+      assertEquals(1, nudger.calls, "repository must retain its network-time cooldown");
+    } finally {
+      worker.close();
+    }
+  }
+
+  private static void shutdownSuppressesClockWorkerCallbacks() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch finished = new CountDownLatch(1);
+    AtomicInteger callbacks = new AtomicInteger();
+    ClockRepository repository = new ClockRepository(
+        new FakeClock(NOW, 0L), () -> {
+          entered.countDown();
+          try {
+            new CountDownLatch(1).await();
+          } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+          } finally {
+            finished.countDown();
+          }
+          return ClockRepository.TrustedTime.unavailable("offline");
+        }, state(), nudger(true));
+    ClockStatusWorker worker = new ClockStatusWorker(repository, Executors.newSingleThreadExecutor());
+    worker.refresh(false, status -> callbacks.incrementAndGet());
+    require(entered.await(5, TimeUnit.SECONDS), "clock check must start");
+    worker.close();
+    require(finished.await(5, TimeUnit.SECONDS), "worker shutdown must stop its active check");
+    assertEquals(0, callbacks.get(), "closed worker must suppress callback publication");
+  }
+
+  private static void require(boolean condition, String message) {
+    if (!condition) throw new AssertionError(message);
   }
 
   private static ClockRepository repository(
