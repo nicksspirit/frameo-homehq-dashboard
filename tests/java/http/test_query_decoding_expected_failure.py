@@ -38,6 +38,38 @@ class ApprovedQueryDecodingCharacterizations(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"query": "One&Two"})
 
+    @unittest.expectedFailure
+    def test_double_encoded_space_is_decoded_once_at_ingress(self):
+        status, _, body = self.server.request(
+            "GET", "/api/weather/places?query=North%2520Bay", self.server.api_headers())
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"query": "North%20Bay"})
+
+    @unittest.expectedFailure
+    def test_percent_encoded_plus_is_decoded_once_at_ingress(self):
+        status, _, body = self.server.request(
+            "GET", "/api/weather/places?query=one%2Btwo", self.server.api_headers())
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"query": "one+two"})
+
+    @unittest.expectedFailure
+    def test_literal_plus_is_decoded_as_space_at_ingress(self):
+        status, _, body = self.server.request(
+            "GET", "/api/weather/places?query=one+two", self.server.api_headers())
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"query": "one two"})
+
+    @unittest.expectedFailure
+    def test_percent_encoded_equals_is_decoded_once_at_ingress(self):
+        status, _, body = self.server.request(
+            "GET", "/api/weather/places?query=one%3Dtwo", self.server.api_headers())
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"query": "one=two"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,7 +40,8 @@ class WeatherDeviceTest(unittest.TestCase):
         port = subprocess.check_output([*adb, "forward", "tcp:0", "tcp:8765"], text=True).strip()
         self.addCleanup(subprocess.run, [*adb, "forward", "--remove", f"tcp:{port}"], check=True)
         request = urllib.request.Request(
-            f"http://127.0.0.1:{port}/api/weather", headers={"X-Home-HQ-Session": token},
+            f"http://127.0.0.1:{port}/api/weather",
+            headers={"Host": "127.0.0.1:8765", "X-Home-HQ-Session": token},
         )
 
         # Act
@@ -49,12 +50,15 @@ class WeatherDeviceTest(unittest.TestCase):
 
         # Assert
         self.assertLessEqual(
-            {"loading", "checking", "status", "temperatureUnit", "lastSuccessAt",
-             "unavailable", "location", "snapshot"},
-            state.keys(),
-        )
+            {"status", "location", "temperatureUnit", "lastSuccess", "failureCategory",
+             "diagnostics", "current", "hourly", "clock"}, state.keys())
         self.assertIn(state["temperatureUnit"], ("fahrenheit", "celsius"))
-        self.assertFalse(state["unavailable"] and state["snapshot"] is not None)
+        self.assertIn(state["status"], ("loading", "unavailable", "available"))
+        self.assertIsInstance(state["hourly"], list)
+        if state["status"] == "available":
+            self.assertIsInstance(state["current"], dict)
+        else:
+            self.assertIsNone(state["current"])
 
 
 class WeatherProviderSmokeTest(unittest.TestCase):

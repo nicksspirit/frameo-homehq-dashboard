@@ -18,6 +18,7 @@ class JavaHttpFixture:
         subprocess.run(
             ["javac", "-source", "8", "-target", "8", "-classpath", classpath,
              "-d", str(output), str(ROOT / "src/android/src/com/amoah/homehq/DashboardServer.java"),
+             str(pathlib.Path(__file__).parent / "android/database/SQLException.java"),
              str(pathlib.Path(__file__).with_name("DashboardServerFixture.java"))],
             check=True,
             cwd=ROOT,
@@ -66,6 +67,16 @@ class JavaHttpFixture:
             raise AssertionError(f"HTTP server closed the connection: {log}") from failure
         finally:
             connection.close()
+
+    def raw_request(self, request):
+        import http.client
+        import socket
+
+        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as connection:
+            connection.sendall(request.encode("ascii"))
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            return response.status, {key.lower(): value for key, value in response.getheaders()}, response.read()
 
     def api_headers(self, **overrides):
         headers = {"X-Home-HQ-Session": self.session}

@@ -4,6 +4,24 @@ import unittest
 from java_http_fixture import JavaHttpFixture
 
 
+PHOTO_ID = "a" * 64
+API_OPERATIONS = (
+    ("GET", "/api/weather"),
+    ("POST", "/api/weather/refresh"),
+    ("POST", "/api/weather/unit"),
+    ("POST", "/api/weather/location/automatic"),
+    ("GET", "/api/weather/places"),
+    ("POST", "/api/weather/location/select"),
+    ("GET", "/api/calendar"),
+    ("POST", "/api/calendar/refresh"),
+    ("GET", "/api/photos"),
+    ("POST", "/api/photos/favourite"),
+    ("POST", "/api/photos/delete"),
+    ("GET", "/api/settings/brightness"),
+    ("POST", "/api/settings/action"),
+)
+
+
 class DashboardHttpContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -14,48 +32,61 @@ class DashboardHttpContractTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.server_context.__exit__(None, None, None)
 
-    def test_all_json_operations_keep_their_paths_methods_and_success_bodies(self):
-        operations = (
-            ("GET", "/api/weather", {"weather": "state"}),
-            ("POST", "/api/weather/refresh", {"weather": "refreshed"}),
-            ("POST", "/api/weather/unit?value=f", {"unit": "f"}),
-            ("POST", "/api/weather/location/automatic", {"location": "automatic"}),
+    def test_json_operations_keep_their_paths_methods_and_wire_shapes(self):
+        requests = (
+            ("GET", "/api/weather", self.weather_shape()),
+            ("POST", "/api/weather/refresh", {"status": "loading"}),
+            ("POST", "/api/weather/unit?value=fahrenheit", {"temperatureUnit": "fahrenheit"}),
+            ("POST", "/api/weather/location/automatic", {"status": "loading"}),
             ("GET", "/api/weather/places?query=Oslo", {"query": "Oslo"}),
-            ("POST", "/api/weather/location/select?id=place-1", {"selected": "place-1"}),
-            ("GET", "/api/calendar", {"calendar": "read", "query": ""}),
-            ("POST", "/api/calendar/refresh", {"calendar": "refreshed"}),
-            ("GET", "/api/photos", {"photos": [], "key": self.server.image_key}),
-            ("POST", "/api/photos/favourite?id=fixture&value=1", {"photos": [], "key": self.server.image_key}),
-            ("POST", "/api/photos/delete?id=fixture", {"photos": [], "key": self.server.image_key}),
+            ("POST", "/api/weather/location/select?id=place-1", {"location": "place-1"}),
+            ("GET", "/api/calendar", self.calendar_shape(False)),
+            ("POST", "/api/calendar/refresh?manual=1", self.calendar_shape(True)),
+            ("GET", "/api/photos", self.photo_shape(False)),
+            ("POST", f"/api/photos/favourite?id={PHOTO_ID}&value=1", self.photo_shape(True)),
+            ("POST", f"/api/photos/delete?id={PHOTO_ID}", {"photos": [], "loading": False, "error": None}),
             ("GET", "/api/settings/brightness", {"brightness": 73}),
-            ("POST", "/api/settings/action?action=display&level=low", {"error": ""}),
+            ("POST", "/api/settings/action?action=brightness&level=42", {}),
         )
 
-        for method, path, expected in operations:
+        for method, path, expected in requests:
             with self.subTest(method=method, path=path):
                 status, _, body = self.server.request(method, path, self.server.api_headers())
                 self.assertEqual(status, 200)
                 self.assertEqual(json.loads(body), expected)
 
-    def test_api_method_mismatches_keep_the_existing_not_found_response(self):
-        status, _, body = self.server.request("POST", "/api/weather", self.server.api_headers())
+    def test_every_json_route_returns_not_found_for_the_wrong_method(self):
+        for method, path in API_OPERATIONS:
+            wrong_method = "POST" if method == "GET" else "GET"
+            with self.subTest(method=wrong_method, path=path):
+                status, _, body = self.server.request(wrong_method, path, self.server.api_headers())
+                self.assertEqual(status, 404)
+                self.assertEqual(body, b"")
 
-        self.assertEqual(status, 404)
-        self.assertEqual(body, b"")
+    def test_current_raw_query_parser_keeps_its_exact_value_rules(self):
+        cases = (
+            ("percent", "/api/weather/places?query=North%20Bay", "North%20Bay"),
+            ("double", "/api/weather/places?query=North%2520Bay", "North%2520Bay"),
+            ("plus-escape", "/api/weather/places?query=one%2Btwo", "one%2Btwo"),
+            ("equals-escape", "/api/weather/places?query=one%3Dtwo", "one%3Dtwo"),
+            ("literal-plus", "/api/weather/places?query=one+two", "one+two"),
+            ("duplicate", "/api/weather/places?query=first&query=last", "last"),
+            ("empty", "/api/weather/places?query=", ""),
+            ("bare", "/api/weather/places?query", ""),
+        )
 
-    def test_query_values_are_currently_passed_to_feature_adapters_without_decoding(self):
-        status, _, body = self.server.request(
-            "GET", "/api/weather/places?query=North%20Bay+Station", self.server.api_headers())
+        for name, path, expected in cases:
+            with self.subTest(name=name, path=path):
+                status, _, body = self.server.request("GET", path, self.server.api_headers())
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body), {"query": expected})
+
+    def test_api_accepts_the_canonical_origin_and_same_origin_fetch_metadata(self):
+        headers = self.server.api_headers(Origin="http://127.0.0.1:8765", **{"Sec-Fetch-Site": "same-origin"})
+        status, _, body = self.server.request("GET", "/api/weather", headers)
 
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"query": "North%20Bay+Station"})
-
-    def test_query_values_are_currently_passed_to_feature_adapters_without_decoding(self):
-        status, _, body = self.server.request(
-            "GET", "/api/weather/places?query=North%20Bay+Station", self.server.api_headers())
-
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"query": "North%20Bay+Station"})
+        self.assertEqual(json.loads(body), self.weather_shape())
 
     def test_api_requires_a_valid_session(self):
         status, _, body = self.server.request("GET", "/api/weather")
@@ -70,8 +101,8 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(body, b"")
 
     def test_api_rejects_a_foreign_origin(self):
-        headers = self.server.api_headers(Origin="http://example.test")
-        status, _, body = self.server.request("GET", "/api/weather", headers)
+        status, _, body = self.server.request(
+            "GET", "/api/weather", self.server.api_headers(Origin="http://example.test"))
 
         self.assertEqual(status, 403)
         self.assertEqual(body, b"")
@@ -83,7 +114,7 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(body, b"")
 
-    def test_strict_canonical_host_validation_is_preserved(self):
+    def test_host_check_requires_the_canonical_port(self):
         status, _, body = self.server.request(
             "GET", "/api/weather", {"Host": f"127.0.0.1:{self.server.port}",
                                      "X-Home-HQ-Session": self.server.session})
@@ -91,59 +122,65 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(body, b"")
 
-    def test_json_action_errors_remain_success_responses_with_action_error_body(self):
-        headers = self.server.api_headers()
-        status, _, body = self.server.request("POST", "/api/photos/delete?id=missing", headers)
+    def test_missing_host_is_rejected(self):
+        request = f"GET /api/weather HTTP/1.1\r\nX-Home-HQ-Session: {self.server.session}\r\n\r\n"
+        status, _, body = self.server.raw_request(request)
+
+        self.assertEqual(status, 403)
+        self.assertEqual(body, b"")
+
+    def test_duplicate_host_is_a_bad_request(self):
+        request = ("GET /api/weather HTTP/1.1\r\nHost: 127.0.0.1:8765\r\n"
+                   f"Host: 127.0.0.1:8765\r\nX-Home-HQ-Session: {self.server.session}\r\n\r\n")
+        status, _, body = self.server.raw_request(request)
+
+        self.assertEqual(status, 400)
+        self.assertEqual(body, b"")
+
+    def test_photo_action_io_failure_stays_a_success_body_with_action_error(self):
+        status, _, body = self.server.request(
+            "POST", "/api/photos/delete?id=missing", self.server.api_headers())
 
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"actionError": "Photo not found."})
 
-    def test_favourite_json_serialization_failure_remains_an_empty_bad_request(self):
+    def test_favourite_json_serialization_failure_is_an_empty_bad_request(self):
         status, _, body = self.server.request(
             "POST", "/api/photos/favourite?id=json-failure&value=1", self.server.api_headers())
 
         self.assertEqual(status, 400)
         self.assertEqual(body, b"")
 
-    def test_delete_json_serialization_failure_remains_an_empty_bad_request(self):
+    def test_delete_json_serialization_failure_is_an_empty_bad_request(self):
         status, _, body = self.server.request(
             "POST", "/api/photos/delete?id=json-failure", self.server.api_headers())
 
         self.assertEqual(status, 400)
         self.assertEqual(body, b"")
 
-    def test_settings_action_error_remains_inside_json_response(self):
-        status, _, body = self.server.request(
-            "POST", "/api/settings/action", self.server.api_headers())
+    def test_favourite_requires_a_valid_value(self):
+        for query in ("id=" + PHOTO_ID, "id=" + PHOTO_ID + "&value=yes"):
+            with self.subTest(query=query):
+                status, _, body = self.server.request(
+                    "POST", "/api/photos/favourite?" + query, self.server.api_headers())
+                self.assertEqual(status, 400)
+                self.assertEqual(body, b"")
 
-        self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"error": "Action is required."})
-
-    def test_invalid_photo_favourite_value_is_an_empty_bad_request(self):
+    def test_calendar_io_failure_is_an_empty_bad_request(self):
         status, _, body = self.server.request(
-            "POST", "/api/photos/favourite?id=fixture&value=yes", self.server.api_headers())
+            "GET", "/api/calendar?from=io-failure", self.server.api_headers())
 
         self.assertEqual(status, 400)
         self.assertEqual(body, b"")
 
-    def test_unknown_api_route_is_an_empty_not_found(self):
-        status, _, body = self.server.request("GET", "/api/missing", self.server.api_headers())
+    def test_calendar_database_failure_is_an_empty_internal_error(self):
+        status, _, body = self.server.request(
+            "GET", "/api/calendar?database=1", self.server.api_headers())
 
-        self.assertEqual(status, 404)
+        self.assertEqual(status, 500)
         self.assertEqual(body, b"")
 
-    def test_common_response_headers_are_present(self):
-        status, headers, body = self.server.request("GET", "/api/weather", self.server.api_headers())
-
-        self.assertEqual(status, 200)
-        self.assertEqual(headers["content-type"], "application/json; charset=utf-8")
-        self.assertEqual(headers["cache-control"], "no-store")
-        self.assertEqual(headers["connection"], "close")
-        self.assertEqual(headers["referrer-policy"], "no-referrer")
-        self.assertEqual(headers["x-content-type-options"], "nosniff")
-        self.assertEqual(int(headers["content-length"]), len(body))
-
-    def test_static_index_and_javascript_assets_are_served(self):
+    def test_static_index_and_javascript_assets_keep_their_mime_types(self):
         html_status, html_headers, html = self.server.request("GET", "/")
         script_status, script_headers, script = self.server.request("GET", "/app.js")
 
@@ -152,33 +189,126 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual((script_status, script), (200, b"window.fixture = true;"))
         self.assertEqual(script_headers["content-type"], "text/javascript")
 
-    def test_static_asset_traversal_and_missing_paths_are_empty_not_found(self):
+    def test_text_asset_keeps_the_original_plain_text_mime_type(self):
+        status, headers, body = self.server.request("GET", "/app.txt")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "text/plain")
+        self.assertEqual(body, b"fixture text")
+
+    def test_static_post_returns_method_not_allowed(self):
+        status, _, body = self.server.request("POST", "/app.js")
+
+        self.assertEqual(status, 405)
+        self.assertEqual(body, b"")
+
+    def test_static_traversal_and_missing_paths_are_not_found(self):
         traversal = self.server.request("GET", "/../secret")
         missing = self.server.request("GET", "/missing")
 
         self.assertEqual((traversal[0], traversal[2]), (404, b""))
         self.assertEqual((missing[0], missing[2]), (404, b""))
 
-    def test_photo_download_requires_its_key_and_returns_fixture_bytes(self):
-        path = f"/photo/fixture/preview.jpg?key={self.server.image_key}"
-        status, headers, body = self.server.request("GET", path)
+    def test_photo_list_contains_both_keyed_variant_urls_and_each_download_works(self):
+        status, headers, body = self.server.request("GET", "/api/photos", self.server.api_headers())
+        photo = json.loads(body)["photos"][0]
 
         self.assertEqual(status, 200)
-        self.assertEqual(headers["content-type"], "image/jpeg")
-        self.assertEqual(body, bytes((0xff, 0xd8, 0x11, 0x22, 0xff, 0xd9)))
+        self.assertEqual(photo["id"], PHOTO_ID)
+        self.assertEqual(photo["url"], f"/photo/{PHOTO_ID}/display.jpg?key={self.server.image_key}")
+        self.assertEqual(photo["thumbnailUrl"], f"/photo/{PHOTO_ID}/thumb.jpg?key={self.server.image_key}")
+        self.assertEqual(headers["cache-control"], "no-store")
+        display = self.server.request("GET", photo["url"])
+        thumbnail = self.server.request("GET", photo["thumbnailUrl"])
+        self.assertEqual((display[0], display[2]), (200, bytes((0xff, 0xd8, 0x11, 0x22, 0xff, 0xd9))))
+        self.assertEqual((thumbnail[0], thumbnail[2]), (200, bytes((0xff, 0xd8, 0x33, 0x44, 0xff, 0xd9))))
 
-    def test_photo_download_rejects_a_wrong_key(self):
-        status, _, body = self.server.request("GET", "/photo/fixture/preview.jpg?key=wrong")
+    def test_photo_download_rejects_missing_or_substituted_key(self):
+        requests = (
+            f"/photo/{PHOTO_ID}/display.jpg",
+            f"/photo/{PHOTO_ID}/display.jpg?key={self.server.session}",
+            f"/photo/{PHOTO_ID}/display.jpg?key=wrong",
+        )
 
-        self.assertEqual(status, 403)
+        for path in requests:
+            with self.subTest(path=path):
+                status, _, body = self.server.request("GET", path)
+                self.assertEqual(status, 403)
+                self.assertEqual(body, b"")
+
+    def test_photo_download_rejects_unknown_id_and_invalid_variant(self):
+        requests = (
+            f"/photo/{'b' * 64}/display.jpg?key={self.server.image_key}",
+            f"/photo/{PHOTO_ID}/original.jpg?key={self.server.image_key}",
+        )
+
+        for path in requests:
+            with self.subTest(path=path):
+                status, _, body = self.server.request("GET", path)
+                self.assertEqual(status, 404)
+                self.assertEqual(body, b"")
+
+    def test_photo_post_returns_method_not_allowed(self):
+        status, _, body = self.server.request("POST", f"/photo/{PHOTO_ID}/display.jpg")
+
+        self.assertEqual(status, 405)
         self.assertEqual(body, b"")
 
     def test_photo_download_rejects_cross_site_fetch_metadata(self):
-        path = f"/photo/fixture/preview.jpg?key={self.server.image_key}"
+        path = f"/photo/{PHOTO_ID}/display.jpg?key={self.server.image_key}"
         status, _, body = self.server.request("GET", path, {"Sec-Fetch-Site": "cross-site"})
 
         self.assertEqual(status, 403)
         self.assertEqual(body, b"")
+
+    def test_common_headers_are_present_on_json_error_static_and_photo_responses(self):
+        photo_path = f"/photo/{PHOTO_ID}/display.jpg?key={self.server.image_key}"
+        responses = (
+            self.server.request("GET", "/api/weather", self.server.api_headers()),
+            self.server.request("GET", "/api/weather"),
+            self.server.request("GET", "/api/missing", self.server.api_headers()),
+            self.server.request("POST", f"/api/photos/favourite?id={PHOTO_ID}", self.server.api_headers()),
+            self.server.request("GET", "/api/calendar?database=1", self.server.api_headers()),
+            self.server.request("GET", "/", {}),
+            self.server.request("GET", photo_path),
+        )
+
+        for status, headers, body in responses:
+            with self.subTest(status=status, content_type=headers["content-type"]):
+                self.assertEqual(headers["cache-control"], "no-store")
+                self.assertEqual(headers["connection"], "close")
+                self.assertEqual(headers["referrer-policy"], "no-referrer")
+                self.assertEqual(headers["x-content-type-options"], "nosniff")
+                self.assertEqual(int(headers["content-length"]), len(body))
+
+    @staticmethod
+    def weather_shape():
+        return {
+            "status": "available", "location": {"name": "Oslo"}, "temperatureUnit": "celsius",
+            "lastSuccess": 1743670000, "failureCategory": None, "diagnostics": None,
+            "current": {"temperature_2m": 18.5, "conditionCode": 2, "precipitation": 0},
+            "hourly": [{"time": "2025-04-03T12:00", "temperature_2m": 19.0, "conditionCode": 2}],
+            "clock": {"warning": False, "detail": "HomeHQ uses the Frameo's Android time and time zone."},
+        }
+
+    @staticmethod
+    def calendar_shape(manual):
+        return {
+            "revision": 4, "configured": True, "hasSnapshot": True, "loading": False,
+            "checking": False, "lastChecked": 1743670000, "dueAt": 1743673600, "error": None,
+            "manualRefresh": manual,
+            "events": [{"id": "event-1", "title": "Fixture event", "startsAt": 1743670800}],
+        }
+
+    @staticmethod
+    def photo_shape(favourite):
+        return {
+            "photos": [{"id": PHOTO_ID, "url": f"/photo/{PHOTO_ID}/display.jpg?key=host-image-token",
+                        "thumbnailUrl": f"/photo/{PHOTO_ID}/thumb.jpg?key=host-image-token",
+                        "date": "2025-04-03", "place": "Oslo", "title": "Fixture photo",
+                        "width": 4, "height": 3, "fav": favourite}],
+            "loading": False, "error": None,
+        }
 
 
 if __name__ == "__main__":
