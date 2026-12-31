@@ -1,4 +1,6 @@
-package com.amoah.homehq;
+package com.amoah.homehq.app;
+
+import com.amoah.homehq.MainActivity;
 
 import android.app.ActivityManager;
 import android.content.ComponentName;

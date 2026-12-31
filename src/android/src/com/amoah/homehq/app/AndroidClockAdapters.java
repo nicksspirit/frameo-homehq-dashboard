@@ -1,4 +1,4 @@
-package com.amoah.homehq;
+package com.amoah.homehq.app;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
