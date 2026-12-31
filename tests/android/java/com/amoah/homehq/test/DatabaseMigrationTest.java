@@ -146,8 +146,6 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     try {
       repository.start();
       awaitNotChecking(repository, "weather restore");
-      deferScheduledRefresh(repository);
-      repository.active(true);
       addManualPlace(repository);
 
       long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
@@ -319,12 +317,6 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       Thread.yield();
     }
     throw new AssertionError("temperature-unit worker did not reach the save gate");
-  }
-
-  private static void deferScheduledRefresh(WeatherRepository repository) throws Exception {
-    Field nextRefreshAt = WeatherRepository.class.getDeclaredField("nextRefreshAt");
-    nextRefreshAt.setAccessible(true);
-    nextRefreshAt.setLong(repository, System.currentTimeMillis() + 30L * 60L * 1000L);
   }
 
   private static Thread awaitBlockedSelection() throws Exception {
