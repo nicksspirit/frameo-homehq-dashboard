@@ -39,4 +39,10 @@ public final class NavigationPolicy {
     }
     return remaining.toString();
   }
+
+  public static String withService(String entries, String packageName, String className) {
+    String others = withoutService(entries, packageName, className);
+    String service = packageName + "/" + className;
+    return others.isEmpty() ? service : others + ":" + service;
+  }
 }

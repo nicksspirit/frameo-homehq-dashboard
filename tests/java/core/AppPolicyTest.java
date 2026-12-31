@@ -36,6 +36,9 @@ public final class AppPolicyTest {
         "com.amoah.homehq.NavigationService"));
     equal("vendor/.Accessibility:other/.Reader", NavigationPolicy.withoutService(services,
         "com.amoah.homehq", "com.amoah.homehq.NavigationService"));
+    equal("vendor/.Accessibility:other/.Reader:com.amoah.homehq/com.amoah.homehq.NavigationService",
+        NavigationPolicy.withService("vendor/.Accessibility:com.amoah.homehq/.NavigationService:other/.Reader",
+            "com.amoah.homehq", "com.amoah.homehq.NavigationService"));
   }
 
   private static void plansNavigationServiceRecovery() {
