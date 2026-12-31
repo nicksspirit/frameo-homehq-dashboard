@@ -6,6 +6,7 @@ public final class AppPolicyTest {
     recognizesTheCanonicalBundledOrigin();
     redactsCredentialsAndRequestDataFromLogs();
     filtersOnlyTheHomeHQNavigationService();
+    plansNavigationServiceRecovery();
     classifiesCaptivePortalResponses();
     returnsToDashboardWhenPortalBecomesOnline();
     classifiesWebViewNavigationAndFailures();
@@ -37,6 +38,17 @@ public final class AppPolicyTest {
         "com.amoah.homehq", "com.amoah.homehq.NavigationService"));
   }
 
+  private static void plansNavigationServiceRecovery() {
+    equal(NavigationPolicy.Rebind.LIST_SERVICE,
+        NavigationPolicy.planRebind(false, false, false));
+    equal(NavigationPolicy.Rebind.ENABLE_ACCESSIBILITY,
+        NavigationPolicy.planRebind(true, false, false));
+    equal(NavigationPolicy.Rebind.REBIND_LISTED_SERVICE,
+        NavigationPolicy.planRebind(true, true, false));
+    equal(NavigationPolicy.Rebind.NONE,
+        NavigationPolicy.planRebind(true, true, true));
+  }
+
   private static void classifiesCaptivePortalResponses() {
     equal(PortalPolicy.Probe.ONLINE, PortalPolicy.classifyResponse(204, -1));
     equal(PortalPolicy.Probe.ONLINE, PortalPolicy.classifyResponse(200, 0));
@@ -60,8 +72,19 @@ public final class AppPolicyTest {
         "https://example.test", true, true, true));
     equal(true, WebViewPolicy.isMainFrameServerFailure(true, 503));
     equal(false, WebViewPolicy.isMainFrameServerFailure(false, 503));
+    equal(true, WebViewPolicy.isCurrentPage("https://frame.test/", "https://frame.test/"));
+    equal(false, WebViewPolicy.isCurrentPage("https://frame.test/new", "https://frame.test/old"));
+    equal(false, WebViewPolicy.isCurrentPage("https://frame.test/", "https://frame.test/image.png"));
+    equal(true, WebViewPolicy.isSubresourceCertificateFailure(
+        "https://frame.test/", "https://frame.test/image.png"));
     equal(true, WebViewPolicy.shouldHideOffline(false, false));
     equal(false, WebViewPolicy.shouldHideOffline(true, false));
+    equal(true, WebViewPolicy.shouldShowOffline(false, true));
+    equal(false, WebViewPolicy.shouldShowOffline(false, false));
+    PortalPolicy.Plan timeout = PortalPolicy.plan(true, true, true, false, false, false,
+        PortalPolicy.Probe.FAILED, 10_000, 10_000);
+    equal(PortalPolicy.Action.RETURN_TO_DASHBOARD, timeout.action);
+    equal(true, timeout.dismissPortal);
   }
 
   private static void equal(Object expected, Object actual) {

@@ -19,11 +19,19 @@ public final class WebViewPolicy {
     return mainFrame && statusCode >= 500 && statusCode < 600;
   }
 
+  public static boolean isCurrentPage(String activeUrl, String callbackUrl) {
+    return activeUrl != null && activeUrl.equals(callbackUrl);
+  }
+
   public static boolean isSubresourceCertificateFailure(String mainUrl, String failingUrl) {
     return mainUrl != null && !mainUrl.equals(failingUrl);
   }
 
   public static boolean shouldHideOffline(boolean pageFailed, boolean retryPending) {
     return !pageFailed && !retryPending;
+  }
+
+  public static boolean shouldShowOffline(boolean pageFailed, boolean retryPending) {
+    return pageFailed || retryPending;
   }
 }

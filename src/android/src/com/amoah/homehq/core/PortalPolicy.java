@@ -32,7 +32,7 @@ public final class PortalPolicy {
       if (probe == Probe.ONLINE || !wifiConnected) {
         return new Plan(Action.RETURN_TO_DASHBOARD, false, false);
       }
-      if (elapsedInPortalMs > giveUpAfterMs) {
+      if (elapsedInPortalMs >= giveUpAfterMs) {
         return new Plan(Action.RETURN_TO_DASHBOARD, false, true);
       }
       if (portalFailed && probe == Probe.PORTAL) return new Plan(Action.RELOAD_PORTAL, true, false);
