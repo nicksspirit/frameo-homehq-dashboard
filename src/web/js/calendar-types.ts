@@ -34,7 +34,7 @@ export interface CalendarStatus {
   lastChecked?: number;
 }
 
-import type { DisplayMode, FloatingView, PageView } from './core/shell-state';
+import type { DisplayMode, FloatingView, PageView, ToastIcon } from './core/shell-state';
 
 export interface Dashboard {
   mode: DisplayMode;
@@ -44,7 +44,7 @@ export interface Dashboard {
   sameDay(left: Date, right: Date): boolean;
   isNight(): boolean;
   go(page: PageView, options?: { preserveIdle?: boolean }): void;
-  toast(message: string, options?: { icon?: string; ms?: number; tone?: string; undo?: () => void }): void;
+  toast(message: string, options?: { icon?: ToastIcon; ms?: number; tone?: string; undo?: () => void }): void;
   closeSheet(): void;
   resetIdle(): void;
   setMode(mode: DisplayMode): void;

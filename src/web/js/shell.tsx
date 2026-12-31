@@ -137,6 +137,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
 
     <div class={styles.toasts} id="toasts" aria-live="polite" inert={screensaverActive} aria-hidden={screensaverActive}>
       {state.toast && <div class={`${styles.toast}${state.toast.tone === 'error' ? ` ${styles.toastError}` : ''}`} role="status">
+        {state.toast.icon && <Icon name={state.toast.icon} size={20} />}
         <span class={styles.toastMessage}>{state.toast.message}</span>
         {state.toast.undo && <button class={styles.toastUndo} type="button" onClick={() => { state.toast?.undo?.(); app.toast(''); }}>Undo</button>}
       </div>}

@@ -1,5 +1,6 @@
 export type PageView = 'home' | 'calendar' | 'tasks' | 'shopping' | 'photos' | 'settings';
 export type DisplayMode = 'day' | 'ambient' | 'night' | 'nightdash';
+export type ToastIcon = 'check' | 'star' | 'heart' | 'cart';
 
 export function isPageView(value: string): value is PageView {
   return ['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(value);
@@ -22,7 +23,7 @@ export interface ShellState {
   floatingView: FloatingView;
   displayMode: DisplayMode;
   idleSeconds: number;
-  toast: { message: string; tone: string; undo?: () => void } | null;
+  toast: { message: string; tone: string; icon?: ToastIcon; undo?: () => void } | null;
 }
 
 export type ShellAction =

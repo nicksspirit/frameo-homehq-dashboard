@@ -29,7 +29,7 @@ export function createDashboard(): Dashboard {
     },
     toast(message, options = {}) {
       if (toastTimer !== null) clearTimeout(toastTimer);
-      dispatchShell({ type: 'toast', toast: message ? { message, tone: options.tone || '', undo: options.undo } : null });
+      dispatchShell({ type: 'toast', toast: message ? { message, tone: options.tone || '', icon: options.icon, undo: options.undo } : null });
       toastTimer = setTimeout(() => dispatchShell({ type: 'toast', toast: null }), options.ms || 5000);
     },
     closeSheet() { if (currentShellState().floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' }); },
@@ -108,6 +108,7 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
   window.addEventListener('resize', fit);
   window.addEventListener('hashchange', () => {
     const requested = location.hash.slice(1);
+    if (requested === 'page-host') return;
     app.go(isPageView(requested) ? requested : 'home');
   });
   document.addEventListener('pointerdown', app.resetIdle, true);

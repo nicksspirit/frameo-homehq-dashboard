@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import styles from './primitives.module.css';
 
-export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders';
+export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders' | 'star';
 
 const iconPaths: Record<IconName, string[]> = {
   home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],
@@ -14,6 +14,7 @@ const iconPaths: Record<IconName, string[]> = {
   photo: ['M3 5h18v14H3z', 'M21 16l-5-5-8 8'],
   cart: ['M3 4h2.2l2.3 11h10.8L21 8H6.5', 'M10 19.5a1.5 1.5 0 1 0 .01 0', 'M17 19.5a1.5 1.5 0 1 0 .01 0'],
   sliders: ['M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1', 'M15 6a2 2 0 1 0 .01 0', 'M9 12a2 2 0 1 0 .01 0', 'M17 18a2 2 0 1 0 .01 0'],
+  star: ['m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3z'],
 };
 
 export function Icon({ name, size = 24, label }: { name: IconName; size?: number; label?: string }) {
@@ -30,6 +31,7 @@ export function Icon({ name, size = 24, label }: { name: IconName; size?: number
     stroke-linecap="round"
     stroke-linejoin="round"
     role={label ? 'img' : undefined}
+    data-icon={name}
   >
     {iconPaths[name].map(path => <path d={path} />)}
   </svg>;

@@ -644,6 +644,12 @@ test('invalid page hashes fall back to Today and the skip link targets the visib
       return { href: skip.getAttribute('href'), targetHidden: document.querySelector('#page-host').hidden };
     })()`);
     assert.deepEqual(skipTarget, { href: '#page-host', targetHidden: false });
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#stage').dataset.pageView === 'calendar'");
+    await browser.evaluate(`document.querySelector('a[href="#page-host"]').click()`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.pageView"), 'calendar');
+    assert.equal(await browser.evaluate('location.hash'), '#page-host');
     assert.deepEqual(await browser.evaluate("window.homeHQNavigation.navigate('unknown-page')"), { ok: false, error: 'page-not-ready' });
   });
 });
@@ -706,9 +712,23 @@ test('Who did it renders Preact choices and completes the selected person', asyn
     const starsAfter = await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`);
     assert.ok(starsAfter > starsBefore);
     assert.match(await browser.evaluate("document.querySelector('#toasts [role=status]')?.textContent"), /done · \+\d+★/);
+    assert.equal(await browser.evaluate("document.querySelector('#toasts [role=status] svg')?.dataset.icon"), 'check');
     await browser.clickText('Undo', '#toasts');
     await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'open'`);
     assert.equal(await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`), starsBefore);
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('routine completion toast shows its star icon', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 8, 0) }))");
+    await browser.clickText('To-do', 'nav');
+    await browser.clickText('Morning', '#view-tasks');
+    await browser.evaluate("document.querySelector('#view-tasks [data-task-id][data-task-state=open]')?.click()");
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id][data-task-state=done]')");
+    await browser.waitFor("document.querySelector('#toasts [role=status] svg[data-icon=star]')");
+    assert.match(await browser.evaluate("document.querySelector('#toasts [role=status]').textContent"), /Morning routine complete/);
   }, ORIGIN + '/?homehqFixture=legacy');
 });
 
@@ -875,6 +895,30 @@ test('Portrait Cover photos fit within the slideshow without cropping', async ()
     })()`);
     assert.equal(image.fit, 'contain');
     assert.ok(Math.abs(image.ratio - 2 / 3) < 0.02, JSON.stringify(image));
+  });
+});
+
+test('a failed reused slideshow image becomes visible when its source changes', async () => {
+  const fixture = await startFixture();
+  fixture.setPhotos(['failed-source', 'working-source'].map((id, index) => ({
+    id,
+    url: `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23${index ? '365b89' : '345446'}'/%3E%3C/svg%3E`,
+    thumbnailUrl: `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='45'%3E%3Crect width='80' height='45' fill='%23${index ? '365b89' : '345446'}'/%3E%3C/svg%3E`,
+    width: 160,
+    height: 90,
+    fav: false,
+  })));
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Cover', '#view-photos [aria-label="Photo layout"]');
+    await browser.waitFor("document.querySelector('#view-photos [data-primary-image=true]')");
+    const firstSource = await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').getAttribute('src')");
+    await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').dispatchEvent(new Event('error'))");
+    await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility === 'hidden'");
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\\\"Next photo\\\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos [data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(firstSource)}`);
+    await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').classList.contains('is-broken')"), false);
   });
 });
 
