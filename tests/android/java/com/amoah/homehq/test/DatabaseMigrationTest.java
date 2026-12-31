@@ -295,7 +295,7 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     ShoppingRepository repository = new ShoppingRepository(fresh);
     try {
       JSONObject upgraded = new JSONObject(repository.read());
-      assertEquals("v5 upgrade must seed twelve reusable Usuals alongside owner data",
+      assertEquals("v5 upgrade must seed only missing reusable Usuals alongside owner data",
           13, upgraded.getJSONArray("usuals").length());
       assertEquals("seed must preserve the custom Usual", "existing-croissants",
           usual(upgraded, "Croissants").getString("id"));
@@ -305,6 +305,8 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
           "Croissants", upgraded.getJSONArray("items").getJSONObject(0).getString("name"));
       assertEquals("seed must not replace the owner Store preference", "whole-foods",
           usual(upgraded, "Croissants").getString("preferredStoreId"));
+      assertEquals("seed must not duplicate an owner-edited seed by name", "Other",
+          usual(upgraded, "Cheddar").getString("category"));
       assertSeedUsuals(upgraded);
 
       String milkId = usual(upgraded, "Milk 2%").getString("id");
@@ -360,6 +362,11 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
       custom.put("category", "Bakery");
       custom.put("preferred_store_id", "whole-foods");
       assertTrue("v5 custom Usual seed failed", db.insertOrThrow("shopping_usuals", null, custom) > 0);
+      ContentValues editedSeed = new ContentValues();
+      editedSeed.put("id", "owner-cheddar");
+      editedSeed.put("name", "Cheddar");
+      editedSeed.put("category", "Other");
+      assertTrue("v5 edited seed Usual failed", db.insertOrThrow("shopping_usuals", null, editedSeed) > 0);
       db.setVersion(5);
     } finally {
       db.close();
@@ -388,8 +395,12 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     };
     for (String[] expectedUsual : expected) {
       JSONObject actual = usual(snapshot, expectedUsual[0]);
-      assertEquals("seed category mismatch for " + expectedUsual[0], expectedUsual[1],
-          actual.getString("category"));
+      if ("Cheddar".equals(expectedUsual[0])) {
+        assertEquals("owner-edited seed category must be preserved", "Other", actual.getString("category"));
+      } else {
+        assertEquals("seed category mismatch for " + expectedUsual[0], expectedUsual[1],
+            actual.getString("category"));
+      }
       assertTrue("seeded Usual must not have a preferred Store " + expectedUsual[0],
           actual.isNull("preferredStoreId"));
     }

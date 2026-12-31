@@ -123,6 +123,10 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
   }
 
   private static void seedUsual(SQLiteDatabase db, String name, String category) {
+    try (Cursor existing = db.query("shopping_usuals", new String[] {"id"}, "name=? COLLATE NOCASE",
+        new String[] {name}, null, null, null)) {
+      if (existing.moveToFirst()) return;
+    }
     ContentValues values = new ContentValues();
     values.put("id", "seed-usual-" + UUID.nameUUIDFromBytes((name + "\n" + category).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     values.put("name", name);
