@@ -72,6 +72,15 @@
 .usual b { font-size: 15px; }
 .usual small { margin-top: 4px; color: var(--mute); font-size: 11px; }
 .noUsuals { margin: auto 0; color: var(--mute); font-size: 14px; }
+.usualStorePrompt { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.usualStorePrompt label { font-size: 14px; font-weight: 700; }
+.usualStorePrompt select { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
+.usualStorePrompt > div { display: flex; justify-content: flex-end; gap: 8px; }
+.usualStorePrompt button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 700; }
+.usualStorePrompt button:last-child { border-color: var(--shop-forest); background: var(--shop-forest); color: white; }
+.usualStorePrompt button:disabled { opacity: .45; }
+.usualStorePrompt button:focus-visible,
+.usualStorePrompt select:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .error { flex: none; margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--alert); color: white; font-size: 14px; }
 .error button { min-height: 38px; margin-left: 6px; padding: 0 10px; border-radius: 999px; background: white; color: var(--ink); }
 .headerActions button:focus-visible, .store:focus-visible, .storeActive:focus-visible, .checkButton:focus-visible,

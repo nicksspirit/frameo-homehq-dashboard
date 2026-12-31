@@ -84,12 +84,14 @@ public final class FrameoAuthenticatedWebViewTest
         + ";emptyFixture=" + bool(result, "emptyFixture")
         + ";undo=" + bool(result, "undoPassed")
         + ";hiddenTimer=" + bool(result, "hiddenTimerPassed")
+        + ";storeQuickAdds=" + bool(result, "storeQuickAddsPassed")
         + ";fixtureOnly=" + bool(result, "fixtureOnly"));
     assertTrue("Shopping device flow failed at " + result.optString("stage")
         + ": " + result.optString("error"), bool(result, "completed"));
     assertTrue("Shopping test did not start with an empty isolated fixture", bool(result, "emptyFixture"));
     assertTrue("Shopping Undo did not restore the isolated item", bool(result, "undoPassed"));
     assertTrue("Hidden Shopping timer did not pause and resume", bool(result, "hiddenTimerPassed"));
+    assertTrue("Usual quick adds did not use or request a Store", bool(result, "storeQuickAddsPassed"));
     assertTrue("Shopping request escaped the in-memory fixture", bool(result, "fixtureOnly"));
     assertTrue("HomeHQ did not remain on Today after Shopping verification",
         Boolean.parseBoolean(runScript(web, "String(!document.querySelector('#view-home').hidden)")));
@@ -221,6 +223,7 @@ public final class FrameoAuthenticatedWebViewTest
           let emptyFixture=false;
           let hiddenTimerPassed=false;
           let undoPassed=false;
+          let storeQuickAddsPassed=false;
           let failure='';
           let failedAt='';
           const fixture={items:[],recyclable:[],stores:[],usuals:[]};
@@ -264,9 +267,58 @@ public final class FrameoAuthenticatedWebViewTest
               'isolated-shopping-read-did-not-use-fixture');
             emptyFixture=fixture.items.length===0&&fixture.recyclable.length===0&&fixture.stores.length===0&&fixture.usuals.length===0;
             if(!emptyFixture)throw new Error('fixture-was-not-empty');
+            fixture.stores=[{id:'store-freshco',name:'FreshCo'},{id:'store-whole-foods',name:'Whole Foods'}];
+            fixture.usuals=[
+              {id:'usual-preferred',name:'Fixture preferred',category:'Bakery',preferredStoreId:'store-freshco'},
+              {id:'usual-selected',name:'Fixture selected',category:'Produce',preferredStoreId:null},
+              {id:'usual-choice',name:'Fixture choice',category:'Pantry',preferredStoreId:null}
+            ];
+            const shoppingReadsBeforeSeed=calls.filter(call=>call.method==='GET'&&call.path==='/api/shopping').length;
+            document.querySelector('#rail [data-go="calendar"]').click();
+            await wait(()=>!document.querySelector('#view-calendar').hidden,'calendar-page-did-not-open-for-fixture-refresh');
+            document.querySelector('#rail [data-go="home"]').click();
+            await wait(()=>calls.filter(call=>call.method==='GET'&&call.path==='/api/shopping').length>shoppingReadsBeforeSeed,
+              'seeded-usual-fixture-was-not-loaded');
             document.querySelector('#rail [data-go="shopping"]').click();
             await wait(()=>document.querySelector('#view-shopping')&&!document.querySelector('#view-shopping').hidden,'shopping-page-did-not-open');
             await wait(()=>document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear'),'empty-state-not-visible');
+            stage='verify-usual-store-routing';
+            const clickUsual=name=>{
+              const button=[...document.querySelectorAll('#view-shopping [aria-labelledby="usuals-title"] button')]
+                .find(item=>item.textContent.includes(name));
+              if(!button)throw new Error('usual-not-visible-'+name);
+              button.click();
+            };
+            clickUsual('Fixture preferred');
+            await wait(()=>fixture.items.some(item=>item.name==='Fixture preferred'&&item.storeId==='store-freshco'),
+              'preferred-store-was-not-used');
+            const wholeFoods=[...document.querySelectorAll('#view-shopping [aria-label="Filter by store"] button')]
+              .find(button=>button.textContent.includes('Whole Foods'));
+            if(!wholeFoods)throw new Error('selected-store-filter-missing');
+            wholeFoods.click();
+            await wait(()=>wholeFoods.getAttribute('aria-pressed')==='true','whole-foods-filter-did-not-activate');
+            clickUsual('Fixture selected');
+            await wait(()=>fixture.items.some(item=>item.name==='Fixture selected'&&item.storeId==='store-whole-foods'),
+              'selected-store-was-not-used');
+            const allStores=[...document.querySelectorAll('#view-shopping [aria-label="Filter by store"] button')]
+              .find(button=>button.textContent.trim().startsWith('All'));
+            allStores.click();
+            await wait(()=>allStores.getAttribute('aria-pressed')==='true','all-stores-filter-did-not-activate');
+            const postsBeforePrompt=calls.filter(call=>call.method==='POST').length;
+            clickUsual('Fixture choice');
+            await wait(()=>document.querySelector('#usual-quick-add-store'),'store-choice-was-not-requested');
+            if(calls.filter(call=>call.method==='POST').length!==postsBeforePrompt)throw new Error('usual-added-without-store-selection');
+            setSelect(document.querySelector('#usual-quick-add-store'),'store-freshco');
+            const addToStore=[...document.querySelectorAll('#view-shopping button')]
+              .find(button=>button.textContent.trim()==='Add to Store');
+            await wait(()=>addToStore&&!addToStore.disabled,'store-choice-did-not-enable-add');
+            addToStore.click();
+            await wait(()=>fixture.items.some(item=>item.name==='Fixture choice'&&item.storeId==='store-freshco'),
+              'prompt-selected-store-was-not-used');
+            storeQuickAddsPassed=true;
+            fixture.items=[];
+            fixture.stores=[];
+            fixture.usuals=[];
             const input=document.querySelector('#shopping-entry');
             const category=document.querySelector('#view-shopping select[aria-label="Category"]');
             if(!input||!category)throw new Error('shopping-entry-form-missing');
@@ -310,7 +362,8 @@ public final class FrameoAuthenticatedWebViewTest
           }catch(error){if(!failure)failure=String(error&&error.message||error);}
           const fixtureOnly=calls.every(call=>call.path.startsWith('/api/shopping'));
           if(!fixtureOnly&&!failure)failure='shopping-request-escaped-fixture';
-          publish({completed:!failure,stage:failedAt||stage,emptyFixture,hiddenTimerPassed,undoPassed,fixtureOnly,error:failure});
+          publish({completed:!failure,stage:failedAt||stage,emptyFixture,hiddenTimerPassed,undoPassed,
+            storeQuickAddsPassed,fixtureOnly,error:failure});
         })()
         """.replace("__SESSION__", org.json.JSONObject.quote(session));
   }

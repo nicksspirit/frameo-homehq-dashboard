@@ -30,6 +30,8 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Other');
   const [addStoreId, setAddStoreId] = useState('');
+  const [pendingUsualId, setPendingUsualId] = useState<string | null>(null);
+  const [pendingUsualStoreId, setPendingUsualStoreId] = useState('');
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -104,10 +106,24 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
     report(result, `${item.name} added`);
   }
 
-  async function addUsual(id: string) {
+  function storeForUsual(usual: ShoppingSnapshot['usuals'][number]): string | null {
+    if (storeFilter !== 'all' && stores.some(store => store.id === storeFilter)) return storeFilter;
+    if (usual.preferredStoreId && stores.some(store => store.id === usual.preferredStoreId)) return usual.preferredStoreId;
+    return stores.some(store => store.id === addStoreId) ? addStoreId : null;
+  }
+
+  async function addUsual(id: string, selectedStoreId?: string) {
     const usual = usuals.find(item => item.id === id);
     if (!usual) return;
-    const result = await shoppingStore.addUsualToList(usual);
+    const storeId = selectedStoreId ?? storeForUsual(usual);
+    if (!storeId) {
+      setPendingUsualId(id);
+      setPendingUsualStoreId('');
+      return;
+    }
+    setPendingUsualId(null);
+    setPendingUsualStoreId('');
+    const result = await shoppingStore.add(usual.name, usual.category, storeId);
     if (result.ok) flash(result.value.items.find(item => item.name === usual.name)?.id ?? '');
     report(result, `${usual.name} added`);
   }
@@ -184,6 +200,7 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   const currentStore = storeFilter === 'all' ? null : stores.find(store => store.id === storeFilter) ?? null;
   const filterTabs = [{ id: 'all', name: 'All' }, ...stores];
   const filteredUsuals = usuals.filter(usual => storeFilter === 'all' || usual.preferredStoreId === storeFilter || !usual.preferredStoreId);
+  const pendingUsual = usuals.find(usual => usual.id === pendingUsualId) ?? null;
 
   return <div class={styles.shop}>
     <header class={styles.header}>
@@ -204,7 +221,7 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
     {state.error && <p class={styles.error} role="alert">{errorText(state.error)} <button type="button" onClick={() => void shoppingStore.load()}>Try again</button></p>}
     <nav class={styles.storeFilters} aria-label="Filter by store">
       {filterTabs.map(store => <button type="button" class={storeFilter === store.id ? styles.storeActive : styles.store}
-        aria-pressed={storeFilter === store.id} key={store.id} onClick={() => setStoreFilter(store.id)}>
+        aria-pressed={storeFilter === store.id} key={store.id} onClick={() => { setStoreFilter(store.id); setPendingUsualId(null); }}>
         {store.name}<span>{store.id === 'all' ? items.length : items.filter(item => item.storeId === store.id).length}</span>
       </button>)}
       <span class={styles.filterSpacer} />
@@ -266,6 +283,18 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
               <b>{usual.name}</b><small>{activeItem ? `On list · quantity ${activeItem.quantity}` : usual.category}</small>
             </button>;
           })}</div> : <p class={styles.noUsuals}>Add repeat items in Manage Usuals.</p>}
+          {pendingUsual && <div class={styles.usualStorePrompt} role="group" aria-label={`Choose a Store for ${pendingUsual.name}`}>
+              <label for="usual-quick-add-store">Choose a Store for {pendingUsual.name}</label>
+              <select id="usual-quick-add-store" value={pendingUsualStoreId}
+                onChange={event => setPendingUsualStoreId(event.currentTarget.value)}>
+                <option value="">Select a Store</option>{stores.map(store => <option value={store.id}>{store.name}</option>)}
+              </select>
+              <div>
+                <button type="button" onClick={() => { setPendingUsualId(null); setPendingUsualStoreId(''); }}>Cancel</button>
+                <button type="button" disabled={!pendingUsualStoreId || state.saving}
+                  onClick={() => void addUsual(pendingUsual.id, pendingUsualStoreId)}>Add to Store</button>
+              </div>
+          </div>}
         </section>
       </aside>
     </div>
