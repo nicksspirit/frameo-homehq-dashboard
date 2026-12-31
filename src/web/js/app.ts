@@ -98,7 +98,7 @@ import { scheduledMode, screensaverDelay } from './display-settings';
   App.currentRoutine = function () {
     var h = App.now().getHours();
     for (var i = 0; i < D.routines.length; i++) if (h >= D.routines[i].from && h < D.routines[i].to) return D.routines[i];
-    return D.routines[2];
+    return D.routines[D.routines.length - 1] || { id: 'tasks', name: 'Tasks', range: 'Any time', from: 0, to: 24 };
   };
   App.weatherNow = function (now?: Date) {
     now = now || App.now();

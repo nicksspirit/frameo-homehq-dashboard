@@ -2,7 +2,7 @@ import { batch, signal } from '@preact/signals';
 
 import type { CalendarEvent, CalendarEventRecord, CalendarSnapshot, CalendarStatus, Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
-import { CALENDAR_READY_EVENT, CALENDAR_SOURCE_CHANGED_EVENT, FRAME_ORIGIN, readHostSession } from './host-session';
+import { CALENDAR_SOURCE_CHANGED_EVENT, FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 
 type CalendarResponse = CalendarStatus & { revision: number; events?: CalendarEventRecord[] };
 
@@ -142,7 +142,7 @@ export function startCalendarClient(dashboard: Dashboard) {
     return;
   }
   function connect() {
-    if (started || !window.homeHQCalendarSession) return;
+    if (started) return;
     started = true;
     poll();
     setInterval(poll, 30000);
@@ -153,6 +153,5 @@ export function startCalendarClient(dashboard: Dashboard) {
     });
     document.addEventListener('visibilitychange', poll);
   }
-  window.addEventListener(CALENDAR_READY_EVENT, connect);
-  connect();
+  onHostSessionReady(connect);
 }

@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
-import { CALENDAR_READY_EVENT, FRAME_ORIGIN, readHostSession } from './host-session';
+import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 
 export interface PhotoRecord {
   id: string;
@@ -93,7 +93,5 @@ export function startPhotoClient(dashboard: Dashboard) {
     photoStatus.value = { loading: false };
     return;
   }
-  const connect = () => { if (window.homeHQCalendarSession) void load(); };
-  window.addEventListener(CALENDAR_READY_EVENT, connect);
-  connect();
+  onHostSessionReady(() => { void load(); });
 }

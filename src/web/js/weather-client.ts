@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
-import { CALENDAR_READY_EVENT, FRAME_ORIGIN, readHostSession } from './host-session';
+import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 import {
   initialWeatherState,
   type TemperatureUnit,
@@ -177,7 +177,7 @@ export async function selectWeatherLocation(id: string | number) {
 }
 
 function connect() {
-  if (connected || !window.homeHQCalendarSession) return;
+  if (connected) return;
   connected = true;
   void loadWeather();
   clearInterval(pollTimer);
@@ -202,6 +202,5 @@ export function startWeatherClient(dashboard: Dashboard) {
     );
     return;
   }
-  window.addEventListener(CALENDAR_READY_EVENT, connect);
-  connect();
+  onHostSessionReady(connect);
 }

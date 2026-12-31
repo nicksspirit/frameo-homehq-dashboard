@@ -5,6 +5,8 @@ import { setTemperatureUnit, weatherState } from '../weather-client';
 import { WeatherSettingsSection } from '../weather-ui';
 import type { TemperatureUnit } from '../weather-types';
 import type { Dashboard } from '../calendar-types';
+import { frameApi } from '../frame-api';
+import { onHostSessionReady } from '../host-session';
 import '../../css/views/settings.css';
 
 const actions = [
@@ -16,13 +18,10 @@ const actions = [
 ] as const;
 
 async function deviceSettings<T>(path: string, method = 'GET'): Promise<T> {
-  const token = window.homeHQCalendarSession;
-  if (!token) throw new Error('Open Settings on the Frameo to change device options.');
-  const response = await fetch('/api/settings/' + path, {
-    method, headers: { 'X-Home-HQ-Session': token }, cache: 'no-store',
-  });
+  const response = await frameApi<T>('/api/settings/' + path, { method: method as 'GET' | 'POST' });
   if (!response.ok) throw new Error('Unable to reach the frame. Check Wi-Fi and try again.');
-  return response.json();
+  if (response.value === null) throw new Error('The frame returned an empty settings response.');
+  return response.value;
 }
 
 async function deviceAction(action: string, level?: number) {
@@ -99,7 +98,7 @@ function BrightnessField() {
     let active = true;
     let requested = false;
     async function readBrightness() {
-      if (requested || !window.homeHQCalendarSession) return;
+      if (requested) return;
       requested = true;
       try {
         const result = await deviceSettings<{ brightness: number }>('brightness');
@@ -113,11 +112,10 @@ function BrightnessField() {
         if (active) setError('Unable to read brightness. Reopen Settings to try again.');
       }
     }
-    window.addEventListener('homehq-calendar-ready', readBrightness);
-    readBrightness();
+    const disconnect = onHostSessionReady(() => { void readBrightness(); });
     return () => {
       active = false;
-      window.removeEventListener('homehq-calendar-ready', readBrightness);
+      disconnect();
     };
   }, []);
 

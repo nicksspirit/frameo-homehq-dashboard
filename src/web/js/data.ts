@@ -1,5 +1,7 @@
-// Sample values for features that still need their own data sources.
-window.DATA = (function () {
+import { developmentFixture } from './dev-fixtures';
+import type { LegacyData } from './globals';
+
+const sampleData: LegacyData = (function () {
   var people = [
     { id: 'alex', name: 'Wes', color: '#2D5BFF', rgb: '45 91 255', ink: '#FFFFFF', home: false, status: 'Driving home', eta: 12 },
     { id: 'jordan', name: 'Claudia', color: '#E4007C', rgb: '228 0 124', ink: '#FFFFFF', home: false, status: 'At the office' },
@@ -131,3 +133,23 @@ window.DATA = (function () {
     _gid: function () { return 'g' + (++gid); }
   };
 })();
+
+let emptyId = 0;
+const emptyData: LegacyData = {
+  people: [],
+  family: { id: 'family', name: 'Household', color: '#111111', rgb: '17 17 17', ink: '#FFFFFF' },
+  routines: [{ id: 'tasks', name: 'Tasks', range: 'Any time', from: 0, to: 24 }],
+  chores: [],
+  stars: {},
+  week: {},
+  stores: [],
+  catOrder: { all: [] },
+  groceries: [],
+  catalog: [],
+  usuals: [],
+  weather: { hi: 0, lo: 0, feels: 0, humidity: 0, wind: 0, t: [], c: [], p: [] },
+  photos: [],
+  _gid: () => `g${++emptyId}`,
+};
+
+window.DATA = developmentFixture('legacy', sampleData)?.data ?? emptyData;

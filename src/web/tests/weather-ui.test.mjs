@@ -429,6 +429,20 @@ test('shared primitives expose keyboard-safe controls and frameApi session reque
   }
 });
 
+test('production dashboard does not display legacy development fixtures', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate(`App.go('tasks')`);
+    await browser.waitFor("document.querySelector('#view-tasks')?.textContent.includes('Tasks')");
+    const tasks = await browser.evaluate("document.querySelector('#view-tasks').textContent");
+    await browser.evaluate(`App.go('shopping')`);
+    await browser.waitFor("document.querySelector('#view-shopping')?.textContent.includes('Groceries')");
+    const shopping = await browser.evaluate("document.querySelector('#view-shopping').textContent");
+    assert.doesNotMatch(tasks, /Make bed|Feed Biscuit|Wes|Claudia/);
+    assert.doesNotMatch(shopping, /Bananas|FreshCo|Costco|Coffee beans/);
+  });
+});
+
 test('brightness applies without saving the display schedule', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
