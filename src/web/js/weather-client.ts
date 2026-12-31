@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
+import { err, ok, type Result } from './result';
 import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 import {
   initialWeatherState,
@@ -12,15 +13,14 @@ import {
 let app: Dashboard | undefined;
 let started = false;
 let connected = false;
-let pendingRead: Promise<void> | null = null;
+let pendingRead: Promise<Result<void, WeatherClientError>> | null = null;
 let pollTimer: number | undefined;
 
 export const weatherState = signal<WeatherState>(initialWeatherState);
 
-class WeatherRequestError extends Error {
-  constructor(message: string, readonly category: 'network' | 'weather-service') {
-    super(message);
-  }
+export interface WeatherClientError {
+  category: 'network' | 'weather-service';
+  message: string;
 }
 
 function stateFromPayload(value: unknown): WeatherState | null {
@@ -68,48 +68,50 @@ function unavailable(category: string, diagnostics: string) {
   app?.emit('weather', weatherState.value);
 }
 
-async function api(path: string, method = 'GET'): Promise<unknown> {
+async function api(path: string, method = 'GET'): Promise<Result<unknown, WeatherClientError>> {
   const response = await frameApi<unknown>(path, { method: method as 'GET' | 'POST' });
   if (!response.ok) {
     const network = response.error.kind === 'network';
-    throw new WeatherRequestError(
-      network ? 'No internet connection.' : 'Weather service is unavailable.',
-      network ? 'network' : 'weather-service',
-    );
+    return err({
+      message: network ? 'No internet connection.' : 'Weather service is unavailable.',
+      category: network ? 'network' : 'weather-service',
+    });
   }
   const payload = response.value;
   if (payload && typeof payload === 'object' && 'actionError' in payload) {
-    throw new WeatherRequestError(String(payload.actionError), 'weather-service');
+    return err({ category: 'weather-service', message: String(payload.actionError) });
   }
-  return payload;
+  return ok(payload);
 }
 
-async function readWeatherState() {
-  const payload = await api('/api/weather');
-  const state = stateFromPayload(payload);
-  if (!state) throw new WeatherRequestError('Weather service returned an invalid response.', 'weather-service');
+async function readWeatherState(): Promise<Result<void, WeatherClientError>> {
+  const response = await api('/api/weather');
+  if (!response.ok) return response;
+  const state = stateFromPayload(response.value);
+  if (!state) return err({ category: 'weather-service', message: 'Weather service returned an invalid response.' });
   applyWeather(state);
+  return ok(undefined);
 }
 
-export function loadWeather() {
+export function loadWeather(): Promise<Result<void, WeatherClientError>> {
   if (pendingRead) return pendingRead;
-  pendingRead = readWeatherState().catch(failure => {
-    unavailable(
-      failure instanceof WeatherRequestError ? failure.category : 'weather-service',
-      failure instanceof Error ? failure.message : 'Weather service is unavailable.',
-    );
+  pendingRead = readWeatherState().then(result => {
+    if (!result.ok) unavailable(result.error.category, result.error.message);
+    return result;
   }).finally(() => { pendingRead = null; });
   return pendingRead;
 }
 
-async function runWeatherAction(path: string) {
-  const payload = await api(path, 'POST');
-  const state = stateFromPayload(payload);
+async function runWeatherAction(path: string): Promise<Result<void, WeatherClientError>> {
+  const response = await api(path, 'POST');
+  if (!response.ok) return response;
+  const state = stateFromPayload(response.value);
   if (state) applyWeather(state);
-  else await readWeatherState();
+  else return readWeatherState();
+  return ok(undefined);
 }
 
-export async function refreshWeather() {
+export async function refreshWeather(): Promise<Result<void, WeatherClientError>> {
   const previous = weatherState.peek();
   weatherState.value = {
     ...previous,
@@ -119,15 +121,9 @@ export async function refreshWeather() {
     failureCategory: null,
     diagnostics: null,
   };
-  try {
-    await runWeatherAction('/api/weather/refresh');
-  } catch (failure) {
-    unavailable(
-      failure instanceof WeatherRequestError ? failure.category : 'weather-service',
-      failure instanceof Error ? failure.message : 'Weather service is unavailable.',
-    );
-    throw failure;
-  }
+  const result = await runWeatherAction('/api/weather/refresh');
+  if (!result.ok) unavailable(result.error.category, result.error.message);
+  return result;
 }
 
 function convertedTemperature(value: number, from: TemperatureUnit, to: TemperatureUnit) {
@@ -135,9 +131,9 @@ function convertedTemperature(value: number, from: TemperatureUnit, to: Temperat
   return to === 'celsius' ? (value - 32) * 5 / 9 : value * 9 / 5 + 32;
 }
 
-export async function setTemperatureUnit(unit: TemperatureUnit) {
+export async function setTemperatureUnit(unit: TemperatureUnit): Promise<Result<void, WeatherClientError>> {
   const previous = weatherState.peek();
-  if (previous.temperatureUnit === unit) return;
+  if (previous.temperatureUnit === unit) return ok(undefined);
   weatherState.value = {
     ...previous,
     temperatureUnit: unit,
@@ -149,31 +145,39 @@ export async function setTemperatureUnit(unit: TemperatureUnit) {
       temperature: convertedTemperature(hour.temperature, previous.temperatureUnit, unit),
     })),
   };
-  try {
-    await runWeatherAction('/api/weather/unit?value=' + encodeURIComponent(unit));
-  } catch (failure) {
+  const result = await runWeatherAction('/api/weather/unit?value=' + encodeURIComponent(unit));
+  if (!result.ok) {
     applyWeather(previous);
-    throw failure;
+    return result;
   }
+  return ok(undefined);
 }
 
-export async function updateAutomaticLocation() {
-  await runWeatherAction('/api/weather/location/automatic');
+export async function updateAutomaticLocation(): Promise<Result<void, WeatherClientError>> {
+  const result = await runWeatherAction('/api/weather/location/automatic');
+  if (!result.ok) unavailable(result.error.category, result.error.message);
+  return result;
 }
 
-export async function searchWeatherPlaces(query: string) {
-  const payload = await api('/api/weather/places?query=' + encodeURIComponent(query));
-  if (Array.isArray(payload)) return payload as WeatherPlace[];
+export async function searchWeatherPlaces(query: string): Promise<Result<WeatherPlace[], WeatherClientError>> {
+  if (!query.trim()) return err({ category: 'weather-service', message: 'Enter a town, city, or postcode.' });
+  const response = await api('/api/weather/places?query=' + encodeURIComponent(query));
+  if (!response.ok) return response;
+  const payload = response.value;
+  if (Array.isArray(payload)) return ok(payload as WeatherPlace[]);
   if (payload && typeof payload === 'object') {
     const object = payload as Record<string, unknown>;
-    if (Array.isArray(object.places)) return object.places as WeatherPlace[];
-    if (Array.isArray(object.results)) return object.results as WeatherPlace[];
+    if (Array.isArray(object.places)) return ok(object.places as WeatherPlace[]);
+    if (Array.isArray(object.results)) return ok(object.results as WeatherPlace[]);
   }
-  throw new WeatherRequestError('Place search returned an invalid response.', 'weather-service');
+  return err({ category: 'weather-service', message: 'Place search returned an invalid response.' });
 }
 
-export async function selectWeatherLocation(id: string | number) {
-  await runWeatherAction('/api/weather/location/select?id=' + encodeURIComponent(String(id)));
+export async function selectWeatherLocation(id: string | number): Promise<Result<void, WeatherClientError>> {
+  if (!String(id).trim()) return err({ category: 'weather-service', message: 'Choose a place before saving.' });
+  const result = await runWeatherAction('/api/weather/location/select?id=' + encodeURIComponent(String(id)));
+  if (!result.ok) unavailable(result.error.category, result.error.message);
+  return result;
 }
 
 function connect() {

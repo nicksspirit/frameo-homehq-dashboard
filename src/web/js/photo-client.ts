@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
+import { err, ok, type Result } from './result';
 import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 
 export interface PhotoRecord {
@@ -24,6 +25,8 @@ interface PhotoResponse {
   actionError?: string;
 }
 
+export interface PhotoClientError { message: string; }
+
 let app: Dashboard;
 let pending: Promise<void> | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -31,15 +34,16 @@ let retry: ReturnType<typeof setTimeout> | undefined;
 export const photos = signal<PhotoRecord[]>([]);
 export const photoStatus = signal<{ loading: boolean; error?: string | null }>({ loading: true });
 
-async function api(path = '', method = 'GET'): Promise<PhotoResponse> {
+async function api(path = '', method = 'GET'): Promise<Result<PhotoResponse, PhotoClientError>> {
   const response = await frameApi<PhotoResponse>('/api/photos' + path, { method: method as 'GET' | 'POST' });
-  if (!response.ok) throw new Error('Photo request failed.');
-  if (!response.value) throw new Error('Photo response is empty.');
-  return response.value;
+  if (!response.ok) return err({ message: 'Photo request failed.' });
+  if (!response.value) return err({ message: 'Photo response is empty.' });
+  if (!Array.isArray(response.value.photos)) return err({ message: 'Photo response is invalid.' });
+  return ok(response.value);
 }
 
-function apply(response: PhotoResponse) {
-  if (response.actionError) throw new Error(response.actionError);
+function apply(response: PhotoResponse): Result<void, PhotoClientError> {
+  if (response.actionError) return err({ message: response.actionError });
   const existing = new Map(photos.value.map(photo => [photo.id, photo]));
   const records = response.photos.map(record => Object.assign(existing.get(record.id) || {}, record, {
     o: record.height > record.width ? 'p' : 'l',
@@ -48,42 +52,49 @@ function apply(response: PhotoResponse) {
   photos.value = records;
   photoStatus.value = { loading: response.loading, error: response.error };
   app.emit('photos');
+  return ok(undefined);
 }
 
 function load() {
   if (pending) return pending;
   clearTimeout(retry);
-  pending = api().then(response => {
-    apply(response);
-    if (response.loading) retry = setTimeout(load, 750);
-  }).catch(() => {
-    photoStatus.value = { loading: false, error: 'Photo library is unavailable.' };
+  pending = api().then(result => {
+    let failureMessage = 'Photo library is unavailable.';
+    if (result.ok) {
+      const applied = apply(result.value);
+      if (applied.ok && result.value.loading) retry = setTimeout(load, 750);
+      if (applied.ok) return;
+      failureMessage = applied.error.message;
+    } else {
+      failureMessage = result.error.message;
+    }
+    photoStatus.value = { loading: false, error: failureMessage };
     app.emit('photos');
     retry = setTimeout(load, 3000);
   }).finally(() => { pending = undefined; });
   return pending;
 }
 
-export async function setPhotoFavourite(id: string, favourite: boolean) {
+export async function setPhotoFavourite(id: string, favourite: boolean): Promise<Result<void, PhotoClientError>> {
+  if (!id.trim()) return err({ message: 'Choose a photo first.' });
   await pending;
   clearTimeout(retry);
   const query = new URLSearchParams({ id, value: favourite ? '1' : '0' });
-  try {
-    apply(await api('/favourite?' + query, 'POST'));
-  } finally {
-    if (photoStatus.value.loading) retry = setTimeout(load, 750);
-  }
+  const response = await api('/favourite?' + query, 'POST');
+  const result = response.ok ? apply(response.value) : response;
+  if (photoStatus.value.loading) retry = setTimeout(load, 750);
+  return result;
 }
 
-export async function deletePhoto(id: string) {
+export async function deletePhoto(id: string): Promise<Result<void, PhotoClientError>> {
+  if (!id.trim()) return err({ message: 'Choose a photo first.' });
   await pending;
   clearTimeout(retry);
   const query = new URLSearchParams({ id });
-  try {
-    apply(await api('/delete?' + query, 'POST'));
-  } finally {
-    if (photoStatus.value.loading) retry = setTimeout(load, 750);
-  }
+  const response = await api('/delete?' + query, 'POST');
+  const result = response.ok ? apply(response.value) : response;
+  if (photoStatus.value.loading) retry = setTimeout(load, 750);
+  return result;
 }
 
 export function startPhotoClient(dashboard: Dashboard) {

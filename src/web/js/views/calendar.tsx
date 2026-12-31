@@ -230,7 +230,7 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
     <div class="calendar-sync-actions">
       {!status.browser && <a class="p-button" href="homehq://calendar-source">Calendar source</a>}
       {(status.configured || status.error) && <button type="button" class="p-button" disabled={status.checking}
-        onClick={() => refreshCalendar().catch(() => {})}>Refresh</button>}
+        onClick={() => void refreshCalendar()}>Refresh</button>}
     </div>
   </div>;
 }

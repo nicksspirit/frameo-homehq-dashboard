@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { err, ok, type Result } from './result';
 
 export interface DisplaySchedule {
   delay: number;
@@ -30,9 +31,15 @@ function restoreSchedule() {
 
 export const displaySchedule = signal(restoreSchedule());
 
-export function saveSchedule(value: DisplaySchedule) {
-  localStorage.setItem(key, JSON.stringify(value));
+export function saveSchedule(value: DisplaySchedule): Result<void, { message: string }> {
+  if (!validSchedule(value)) return err({ message: 'Set a delay of 1–120 minutes and two different start times.' });
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    return err({ message: 'Unable to save display settings. Try again.' });
+  }
   displaySchedule.value = value;
+  return ok(undefined);
 }
 
 function minutes(value: string) {

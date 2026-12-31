@@ -45,20 +45,20 @@ function Gallery({ close }: { close: () => void }) {
   async function favourite() {
     if (!selected) return;
     setWorking(true); setError('');
-    try { await setPhotoFavourite(selected.id, !selected.fav); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save favourite.'); }
-    finally { setWorking(false); }
+    const result = await setPhotoFavourite(selected.id, !selected.fav);
+    if (!result.ok) setError(result.error.message || 'Could not save favourite.');
+    setWorking(false);
   }
 
   async function remove() {
     if (!selected) return;
     setWorking(true); setError('');
-    try {
-      await deletePhoto(selected.id);
+    const result = await deletePhoto(selected.id);
+    if (result.ok) {
       app.toast('Photo removed from Gallery and slideshows');
       setSelectedId(null);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not delete photo.'); }
-    finally { setWorking(false); }
+    } else setError(result.error.message || 'Could not delete photo.');
+    setWorking(false);
   }
 
   return <dialog class="photo-gallery-dialog" ref={dialog} aria-labelledby="photo-gallery-title"
@@ -175,9 +175,10 @@ function SlideshowStage({ layout, details }: { layout: Layout; details: boolean 
         <Icon name="left" size={31} />
       </button>
       <button class={'photo-action photo-action--fav' + (photo?.fav ? ' is-on' : '')} type="button"
-        disabled={!photo} onClick={() => photo && void setPhotoFavourite(photo.id, !photo.fav)
-          .then(() => app.toast(photo.fav ? 'Removed from favourites' : 'Added to favourites', { icon: 'heart', ms: 2500 }))
-          .catch((failure: unknown) => app.toast(failure instanceof Error ? failure.message : 'Could not save favourite.'))}>
+        disabled={!photo} onClick={() => photo && void setPhotoFavourite(photo.id, !photo.fav).then(result => {
+          if (result.ok) app.toast(photo.fav ? 'Removed from favourites' : 'Added to favourites', { icon: 'heart', ms: 2500 });
+          else app.toast(result.error.message || 'Could not save favourite.');
+        })}>
         <Icon name="heart" size={29} /><span>{photo?.fav ? 'Favourited' : 'Favourite'}</span>
       </button>
       <button class="photo-action" type="button" aria-label="Next photo" onClick={() => show.current?.next()}>

@@ -1,11 +1,12 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { displaySchedule, saveSchedule, validSchedule } from '../display-settings';
+import { displaySchedule, saveSchedule } from '../display-settings';
 import { setTemperatureUnit, weatherState } from '../weather-client';
 import { WeatherSettingsSection } from '../weather-ui';
 import type { TemperatureUnit } from '../weather-types';
 import type { Dashboard } from '../calendar-types';
 import { frameApi } from '../frame-api';
+import { err, ok, type Result } from '../result';
 import { onHostSessionReady } from '../host-session';
 import '../../css/views/settings.css';
 
@@ -17,18 +18,27 @@ const actions = [
   ['launcher', 'Open frame launcher', 'Return to the frame’s home screen.'],
 ] as const;
 
-async function deviceSettings<T>(path: string, method = 'GET'): Promise<T> {
+interface SettingsClientError { message: string; }
+
+async function deviceSettings<T>(path: string, method = 'GET'): Promise<Result<T, SettingsClientError>> {
+  if (!path.trim()) return err({ message: 'A settings path is required.' });
   const response = await frameApi<T>('/api/settings/' + path, { method: method as 'GET' | 'POST' });
-  if (!response.ok) throw new Error('Unable to reach the frame. Check Wi-Fi and try again.');
-  if (response.value === null) throw new Error('The frame returned an empty settings response.');
-  return response.value;
+  if (!response.ok) return err({ message: 'Unable to reach the frame. Check Wi-Fi and try again.' });
+  if (response.value === null) return err({ message: 'The frame returned an empty settings response.' });
+  return ok(response.value);
 }
 
-async function deviceAction(action: string, level?: number) {
+async function deviceAction(action: string, level?: number): Promise<Result<void, SettingsClientError>> {
+  if (!action.trim()) return err({ message: 'Choose a settings action.' });
+  if (level !== undefined && (!Number.isFinite(level) || level < 0 || level > 100)) {
+    return err({ message: 'Brightness must be between 0 and 100.' });
+  }
   const query = new URLSearchParams({ action });
   if (level !== undefined) query.set('level', String(level));
-  const result = await deviceSettings<{ error?: string }>('action?' + query, 'POST');
-  if (result.error) throw new Error(result.error);
+  const response = await deviceSettings<{ error?: string }>('action?' + query, 'POST');
+  if (!response.ok) return response;
+  if (response.value.error) return err({ message: response.value.error });
+  return ok(undefined);
 }
 
 function TemperatureUnitField() {
@@ -42,15 +52,14 @@ function TemperatureUnitField() {
     setSaving(unit);
     setStatus('');
     setFailed(false);
-    try {
-      await setTemperatureUnit(unit);
+    const result = await setTemperatureUnit(unit);
+    if (result.ok) {
       setStatus(unit === 'fahrenheit' ? 'Fahrenheit selected.' : 'Celsius selected.');
-    } catch (failure) {
-      setStatus(failure instanceof Error ? failure.message : 'Unable to save the Temperature Unit. Try again.');
+    } else {
+      setStatus(result.error.message || 'Unable to save the Temperature Unit. Try again.');
       setFailed(true);
-    } finally {
-      setSaving(null);
     }
+    setSaving(null);
   }
 
   return <section class="setting-field temperature-field">
@@ -100,16 +109,19 @@ function BrightnessField() {
     async function readBrightness() {
       if (requested) return;
       requested = true;
-      try {
-        const result = await deviceSettings<{ brightness: number }>('brightness');
-        if (active) {
-          applied.current = result.brightness;
-          setBrightness(result.brightness);
-          setReady(true);
-        }
-      } catch {
+      const result = await deviceSettings<{ brightness: number }>('brightness');
+      if (!result.ok || !Number.isFinite(result.value?.brightness)
+        || result.value.brightness < 0 || result.value.brightness > 100) {
         requested = false;
-        if (active) setError('Unable to read brightness. Reopen Settings to try again.');
+        if (active) setError(result.ok
+          ? 'The frame returned an invalid brightness value.'
+          : result.error.message || 'Unable to read brightness. Reopen Settings to try again.');
+        return;
+      }
+      if (active) {
+        applied.current = result.value.brightness;
+        setBrightness(result.value.brightness);
+        setReady(true);
       }
     }
     const disconnect = onHostSessionReady(() => { void readBrightness(); });
@@ -124,17 +136,16 @@ function BrightnessField() {
     setApplying(true);
     setError('');
     const update = pending.current.then(async () => {
-      try {
-        await deviceAction('brightness', level);
-        applied.current = level;
-      } catch (failure) {
+      const result = await deviceAction('brightness', level);
+      if (!result.ok) {
         if (pending.current === update) {
           setBrightness(applied.current);
-          setError(failure instanceof Error ? failure.message : 'Unable to change brightness. Try again.');
+          setError(result.error.message || 'Unable to change brightness. Try again.');
         }
-      } finally {
-        if (pending.current === update) setApplying(false);
+      } else {
+        applied.current = level;
       }
+      if (pending.current === update) setApplying(false);
     });
     pending.current = update;
   }
@@ -163,17 +174,12 @@ function QuickSettings({ app }: { app: Dashboard }) {
   const [failed, setFailed] = useState(false);
 
   function save() {
-    if (!validSchedule(draft)) {
-      setStatus('Set a delay of 1–120 minutes and two different start times.');
-      setFailed(true);
-      return;
-    }
-    try {
-      saveSchedule(draft);
+    const result = saveSchedule(draft);
+    if (result.ok) {
       setStatus('Display settings saved.');
       setFailed(false);
-    } catch (failure) {
-      setStatus(failure instanceof Error ? failure.message : 'Unable to save display settings. Try again.');
+    } else {
+      setStatus(result.error.message);
       setFailed(true);
     }
   }
@@ -239,13 +245,9 @@ function SettingsView({ app }: { app: Dashboard }) {
   async function run(action: string) {
     setPending(action);
     setError('');
-    try {
-      await deviceAction(action);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Unable to open that setting. Try again.');
-    } finally {
-      setPending('');
-    }
+    const result = await deviceAction(action);
+    if (!result.ok) setError(result.error.message || 'Unable to open that setting. Try again.');
+    setPending('');
   }
 
   return <section class="p-detail settings-page">

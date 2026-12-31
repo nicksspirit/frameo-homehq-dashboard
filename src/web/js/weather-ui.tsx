@@ -260,28 +260,25 @@ function PlaceSearch() {
     if (!searchQuery) return;
     setWorking('search');
     setError('');
-    try {
-      setPlaces(await searchWeatherPlaces(searchQuery));
+    const result = await searchWeatherPlaces(searchQuery);
+    if (result.ok) {
+      setPlaces(result.value);
       setSearched(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not search for that place. Try again.');
-    } finally {
-      setWorking('');
+    } else {
+      setError(result.error.message || 'Could not search for that place. Try again.');
     }
+    setWorking('');
   }
 
   async function choose(place: WeatherPlace) {
     setWorking(String(place.id));
     setError('');
-    try {
-      await selectWeatherLocation(place.id);
+    const result = await selectWeatherLocation(place.id);
+    if (result.ok) {
       setPlaces([]);
       setSearched(false);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not save that Frame Location. Try again.');
-    } finally {
-      setWorking('');
-    }
+    } else setError(result.error.message || 'Could not save that Frame Location. Try again.');
+    setWorking('');
   }
 
   return <section class="weather-place-search" aria-labelledby="weather-place-search-title">
@@ -328,14 +325,9 @@ function WeatherDetailsContent({ onClose, closeButton }: {
   async function run(action: 'retry' | 'automatic') {
     setWorking(action);
     setActionError('');
-    try {
-      if (action === 'retry') await refreshWeather();
-      else await updateAutomaticLocation();
-    } catch (failure) {
-      setActionError(failure instanceof Error ? failure.message : 'The update failed. Try again.');
-    } finally {
-      setWorking('');
-    }
+    const result = action === 'retry' ? await refreshWeather() : await updateAutomaticLocation();
+    if (!result.ok) setActionError(result.error.message || 'The update failed. Try again.');
+    setWorking('');
   }
 
   return <section class="weather-details">
@@ -459,13 +451,9 @@ export function WeatherSettingsSection({ app }: { app: Dashboard }) {
   async function retry() {
     setWorking(true);
     setError('');
-    try {
-      await refreshWeather();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not update weather. Try again.');
-    } finally {
-      setWorking(false);
-    }
+    const result = await refreshWeather();
+    if (!result.ok) setError(result.error.message || 'Could not update weather. Try again.');
+    setWorking(false);
   }
 
   return <section class="weather-settings-section" aria-label="Frame Location and Weather Snapshot">

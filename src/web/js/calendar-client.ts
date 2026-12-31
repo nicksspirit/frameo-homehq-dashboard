@@ -2,6 +2,7 @@ import { batch, signal } from '@preact/signals';
 
 import type { CalendarEvent, CalendarEventRecord, CalendarSnapshot, CalendarStatus, Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
+import { err, ok, type Result } from './result';
 import { CALENDAR_SOURCE_CHANGED_EVENT, FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
 
 type CalendarResponse = CalendarStatus & { revision: number; events?: CalendarEventRecord[] };
@@ -30,9 +31,13 @@ export function localDate(value: number | string) {
   return app.dayStart(date);
 }
 
-export function requestCalendarRange(from: Date, until: Date) {
+export function requestCalendarRange(from: Date, until: Date): Result<void, CalendarClientError> {
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(until.getTime()) || from >= until) {
+    return err({ kind: 'invalid-range' });
+  }
   requested = { from, until };
   if (started) poll();
+  return ok(undefined);
 }
 
 export function nextTimedEvent(
@@ -58,11 +63,18 @@ function queryRange() {
   });
 }
 
-async function api(path: string, method = 'GET'): Promise<CalendarResponse> {
+type CalendarClientError = { kind: 'request' } | { kind: 'empty-response' } | { kind: 'invalid-range' } | { kind: 'invalid-response' };
+
+async function api(path: string, method = 'GET'): Promise<Result<CalendarResponse, CalendarClientError>> {
   const response = await frameApi<CalendarResponse>('/api/calendar' + path, { method: method as 'GET' | 'POST' });
-  if (!response.ok) throw new Error('Calendar request failed.');
-  if (!response.value) throw new Error('Calendar response is empty.');
-  return response.value;
+  if (!response.ok) return err({ kind: 'request' });
+  if (!response.value) return err({ kind: 'empty-response' });
+  if (!Number.isFinite(response.value.revision) || typeof response.value.configured !== 'boolean'
+    || typeof response.value.loading !== 'boolean'
+    || (response.value.events !== undefined && !Array.isArray(response.value.events))) {
+    return err({ kind: 'invalid-response' });
+  }
+  return ok(response.value);
 }
 
 function update(eventList: CalendarEventRecord[], revision: number, range: string) {
@@ -84,15 +96,17 @@ function updateStatus(status: CalendarStatus) {
   }
 }
 
-async function read() {
+async function read(): Promise<Result<void, CalendarClientError>> {
   const query = queryRange();
   const key = query.toString();
   const epoch = sourceEpoch;
   const current = calendarSnapshot.peek();
   if (key === current.range && current.revision != null) query.set('revision', String(current.revision));
   if (failedRange?.key === key) query.set('revision', String(failedRange.revision));
-  const { events, ...status } = await api('?' + query);
-  if (epoch !== sourceEpoch || key !== queryRange().toString()) return;
+  const result = await api('?' + query);
+  if (!result.ok) return result;
+  const { events, ...status } = result.value;
+  if (epoch !== sourceEpoch || key !== queryRange().toString()) return ok(undefined);
   if (status.rangeError) failedRange = { key, revision: status.revision, error: status.rangeError };
   if (failedRange?.key === key && failedRange.revision === status.revision) {
     status.rangeError = failedRange.error;
@@ -103,6 +117,7 @@ async function read() {
     updateStatus(status);
   });
   if (events || clear) app.emit('calendar');
+  return ok(undefined);
 }
 
 function poll() {
@@ -111,7 +126,8 @@ function poll() {
     queued = true;
     return polling;
   }
-  polling = read().catch(() => {
+  polling = read().then(result => {
+    if (result.ok) return;
     const previous = calendarStatus.peek();
     updateStatus({ ...previous, loading: false, error: 'Calendar is unavailable. Try Refresh.' });
   }).finally(() => {
@@ -124,14 +140,12 @@ function poll() {
   return polling;
 }
 
-export async function refreshCalendar() {
-  if (!started) return;
+export async function refreshCalendar(): Promise<Result<void, CalendarClientError>> {
+  if (!started) return ok(undefined);
   failedRange = null;
-  try {
-    await api('/refresh?manual=1', 'POST');
-  } finally {
-    await poll();
-  }
+  const response = await api('/refresh?manual=1', 'POST');
+  await poll();
+  return response.ok ? ok(undefined) : response;
 }
 
 export function startCalendarClient(dashboard: Dashboard) {
