@@ -5,6 +5,19 @@ export interface DisplayScheduleValue {
   night: string;
 }
 
+export function validDisplaySchedule(schedule: DisplayScheduleValue) {
+  return (schedule.unit === 'seconds' || schedule.unit === 'minutes')
+    && Number.isInteger(schedule.delay) && schedule.delay >= 1
+    && schedule.delay <= (schedule.unit === 'seconds' ? 7200 : 120)
+    && /^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.ambient)
+    && /^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.night)
+    && schedule.ambient !== schedule.night;
+}
+
+export function screensaverDelaySeconds(schedule: DisplayScheduleValue) {
+  return schedule.delay * (schedule.unit === 'minutes' ? 60 : 1);
+}
+
 function minutes(value: string) {
   const [hour, minute] = value.split(':').map(Number);
   return hour * 60 + minute;

@@ -2,105 +2,69 @@ import { signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
 import { err, ok, type Result } from './result';
-import { weatherPlaceSearchError } from './core/response-errors';
 import { FRAME_ORIGIN, onHostSessionReady, readHostSession } from './host-session';
+import { convertSnapshotTemperature, normalizeWeatherFailure } from './core/weather';
+import { parseWeatherActionError, parseWeatherPlaces, parseWeatherSnapshot } from './weather-api';
 import {
-  initialWeatherState,
+  initialWeatherSnapshot,
   type TemperatureUnit,
+  type WeatherFailureReason,
   type WeatherPlace,
-  type WeatherState,
+  type WeatherSnapshot,
 } from './weather-types';
 
-let app: Dashboard | undefined;
 let started = false;
 let connected = false;
 let pendingRead: Promise<Result<void, WeatherClientError>> | null = null;
 let pollTimer: number | undefined;
+let unitRevision = 0;
 
-export const weatherState = signal<WeatherState>(initialWeatherState);
+export const weatherState = signal<WeatherSnapshot>(initialWeatherSnapshot);
 
 export interface WeatherClientError {
-  category: 'network' | 'weather-service';
+  category: WeatherFailureReason;
   message: string;
 }
 
-export function parseWeatherPlaces(payload: unknown): Result<WeatherPlace[], WeatherClientError> {
-  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-    const object = payload as Record<string, unknown>;
-    const error = weatherPlaceSearchError(payload);
-    if (error) return err({ category: 'weather-service', message: error });
-    if (Array.isArray(object.places)) return ok(object.places as WeatherPlace[]);
-    if (Array.isArray(object.results)) return ok(object.results as WeatherPlace[]);
-  }
-  if (Array.isArray(payload)) return ok(payload as WeatherPlace[]);
-  return err({ category: 'weather-service', message: 'Place search returned an invalid response.' });
+function apiError(message: string, category: WeatherFailureReason = 'weather-service'): Result<never, WeatherClientError> {
+  return err({ category, message });
 }
 
-function stateFromPayload(value: unknown): WeatherState | null {
-  if (!value || typeof value !== 'object') return null;
-  const object = value as Record<string, unknown>;
-  const candidate = object.weather && typeof object.weather === 'object'
-    ? object.weather as Record<string, unknown>
-    : object;
-  if (candidate.status !== 'loading' && candidate.status !== 'available' && candidate.status !== 'unavailable') return null;
-  if (candidate.status === 'available') {
-    if (!candidate.location || !candidate.current || !Array.isArray(candidate.hourly)) return null;
-  }
-  if (candidate.temperatureUnit !== 'fahrenheit' && candidate.temperatureUnit !== 'celsius') return null;
-  return candidate as unknown as WeatherState;
-}
-
-function normalizedCategory(category: string | null) {
-  if (category === 'location_permission') return 'location-permission';
-  if (category === 'location_not_found') return 'location-not-found';
-  if (category === 'no_internet') return 'network';
-  return category;
-}
-
-function applyWeather(state: WeatherState) {
+function applyWeather(snapshot: WeatherSnapshot) {
   const previous = weatherState.peek();
   weatherState.value = {
-    ...state,
-    hourly: Array.isArray(state.hourly) ? state.hourly : [],
-    clock: state.clock || previous.clock,
-    failureCategory: normalizedCategory(state.failureCategory),
+    ...snapshot,
+    clock: snapshot.clock ?? previous.clock,
   };
 }
 
-function unavailable(category: string, diagnostics: string) {
+function unavailable(category: WeatherFailureReason, diagnostics: string) {
   const previous = weatherState.peek();
   weatherState.value = {
     ...previous,
-    status: 'unavailable',
-    current: null,
-    hourly: [],
-    failureCategory: category,
-    diagnostics,
+    status: { kind: 'unavailable', reason: category, diagnostics },
   };
 }
 
-async function api(path: string, method = 'GET'): Promise<Result<unknown, WeatherClientError>> {
-  const response = await frameApi<unknown>(path, { method: method as 'GET' | 'POST' });
+async function api(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Result<unknown, WeatherClientError>> {
+  const response = await frameApi<unknown>(path, { method });
   if (!response.ok) {
     const network = response.error.kind === 'network';
-    return err({
-      message: network ? 'No internet connection.' : 'Weather service is unavailable.',
-      category: network ? 'network' : 'weather-service',
-    });
+    return apiError(
+      network ? 'No internet connection.' : 'Weather service is unavailable.',
+      network ? 'network' : 'weather-service',
+    );
   }
-  const payload = response.value;
-  if (payload && typeof payload === 'object' && 'actionError' in payload) {
-    return err({ category: 'weather-service', message: String(payload.actionError) });
-  }
-  return ok(payload);
+  const message = parseWeatherActionError(response.value);
+  return message ? apiError(message) : ok(response.value);
 }
 
 async function readWeatherState(): Promise<Result<void, WeatherClientError>> {
   const response = await api('/api/weather');
   if (!response.ok) return response;
-  const state = stateFromPayload(response.value);
-  if (!state) return err({ category: 'weather-service', message: 'Weather service returned an invalid response.' });
-  applyWeather(state);
+  const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
+  if (!parsed.ok) return apiError(parsed.error.message);
+  applyWeather(parsed.value);
   return ok(undefined);
 }
 
@@ -116,52 +80,28 @@ export function loadWeather(): Promise<Result<void, WeatherClientError>> {
 async function runWeatherAction(path: string): Promise<Result<void, WeatherClientError>> {
   const response = await api(path, 'POST');
   if (!response.ok) return response;
-  const state = stateFromPayload(response.value);
-  if (state) applyWeather(state);
+  const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
+  if (parsed.ok) applyWeather(parsed.value);
   else return readWeatherState();
   return ok(undefined);
 }
 
 export async function refreshWeather(): Promise<Result<void, WeatherClientError>> {
   const previous = weatherState.peek();
-  weatherState.value = {
-    ...previous,
-    status: 'loading',
-    current: null,
-    hourly: [],
-    failureCategory: null,
-    diagnostics: null,
-  };
+  weatherState.value = { ...previous, status: { kind: 'loading' } };
   const result = await runWeatherAction('/api/weather/refresh');
   if (!result.ok) unavailable(result.error.category, result.error.message);
   return result;
 }
 
-function convertedTemperature(value: number, from: TemperatureUnit, to: TemperatureUnit) {
-  if (from === to) return value;
-  return to === 'celsius' ? (value - 32) * 5 / 9 : value * 9 / 5 + 32;
-}
-
 export async function setTemperatureUnit(unit: TemperatureUnit): Promise<Result<void, WeatherClientError>> {
   const previous = weatherState.peek();
   if (previous.temperatureUnit === unit) return ok(undefined);
-  weatherState.value = {
-    ...previous,
-    temperatureUnit: unit,
-    current: previous.current
-      ? { ...previous.current, temperature: convertedTemperature(previous.current.temperature, previous.temperatureUnit, unit) }
-      : null,
-    hourly: previous.hourly.map(hour => ({
-      ...hour,
-      temperature: convertedTemperature(hour.temperature, previous.temperatureUnit, unit),
-    })),
-  };
+  const revision = ++unitRevision;
+  weatherState.value = convertSnapshotTemperature(previous, unit);
   const result = await runWeatherAction('/api/weather/unit?value=' + encodeURIComponent(unit));
-  if (!result.ok) {
-    applyWeather(previous);
-    return result;
-  }
-  return ok(undefined);
+  if (!result.ok && revision === unitRevision) applyWeather(previous);
+  return result;
 }
 
 export async function updateAutomaticLocation(): Promise<Result<void, WeatherClientError>> {
@@ -171,14 +111,15 @@ export async function updateAutomaticLocation(): Promise<Result<void, WeatherCli
 }
 
 export async function searchWeatherPlaces(query: string): Promise<Result<WeatherPlace[], WeatherClientError>> {
-  if (!query.trim()) return err({ category: 'weather-service', message: 'Enter a town, city, or postcode.' });
+  if (!query.trim()) return apiError('Enter a town, city, or postcode.');
   const response = await api('/api/weather/places?query=' + encodeURIComponent(query));
   if (!response.ok) return response;
-  return parseWeatherPlaces(response.value);
+  const parsed = parseWeatherPlaces(response.value);
+  return parsed.ok ? parsed : apiError(parsed.error.message);
 }
 
 export async function selectWeatherLocation(id: string | number): Promise<Result<void, WeatherClientError>> {
-  if (!String(id).trim()) return err({ category: 'weather-service', message: 'Choose a place before saving.' });
+  if (!String(id).trim()) return apiError('Choose a place before saving.');
   const result = await runWeatherAction('/api/weather/location/select?id=' + encodeURIComponent(String(id)));
   if (!result.ok) unavailable(result.error.category, result.error.message);
   return result;
@@ -201,7 +142,6 @@ function connect() {
 export function startWeatherClient(dashboard: Dashboard) {
   if (started) return;
   started = true;
-  app = dashboard;
   dashboard.openWeatherDetails = () => { dashboard.openWeatherDetailsDialog?.(); };
   if (readHostSession().origin !== FRAME_ORIGIN) {
     unavailable(
@@ -211,4 +151,8 @@ export function startWeatherClient(dashboard: Dashboard) {
     return;
   }
   onHostSessionReady(connect);
+}
+
+export function normalizeWeatherCategory(category: unknown): WeatherFailureReason {
+  return normalizeWeatherFailure(category);
 }

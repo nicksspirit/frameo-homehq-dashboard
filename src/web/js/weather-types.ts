@@ -1,5 +1,10 @@
-export type WeatherStatus = 'loading' | 'available' | 'unavailable';
 export type TemperatureUnit = 'fahrenheit' | 'celsius';
+
+export type WeatherFailureReason =
+  | 'location-permission'
+  | 'location-not-found'
+  | 'network'
+  | 'weather-service';
 
 export interface WeatherLocation {
   label: string;
@@ -31,14 +36,15 @@ export interface ClockStatus {
   detail: string;
 }
 
-export interface WeatherState {
-  status: WeatherStatus;
+export type WeatherStatusState =
+  | { kind: 'loading' }
+  | { kind: 'available'; current: WeatherCurrent; hourly: WeatherHour[] }
+  | { kind: 'unavailable'; reason: WeatherFailureReason; diagnostics: string };
+
+export interface WeatherSnapshot {
+  status: WeatherStatusState;
   location: WeatherLocation | null;
-  current: WeatherCurrent | null;
-  hourly: WeatherHour[];
   lastSuccess: number | null;
-  failureCategory: string | null;
-  diagnostics: string | null;
   temperatureUnit: TemperatureUnit;
   clock: ClockStatus;
 }
@@ -52,14 +58,10 @@ export interface WeatherPlace {
   detail?: string;
 }
 
-export const initialWeatherState: WeatherState = {
-  status: 'loading',
+export const initialWeatherSnapshot: WeatherSnapshot = {
+  status: { kind: 'loading' },
   location: null,
-  current: null,
-  hourly: [],
   lastSuccess: null,
-  failureCategory: null,
-  diagnostics: null,
   temperatureUnit: 'fahrenheit',
   clock: { warning: false, category: null, lastChecked: null, detail: '' },
 };

@@ -3,6 +3,8 @@ import { err, ok, type Result } from './result';
 import {
   nextAmbientStartFor as calculateNextAmbientStart,
   scheduledDisplayMode as calculateScheduledMode,
+  screensaverDelaySeconds,
+  validDisplaySchedule,
 } from './core/display-schedule';
 
 export interface DisplaySchedule {
@@ -16,11 +18,7 @@ const key = 'homehq-display-schedule';
 const defaults: DisplaySchedule = { delay: 2, unit: 'minutes', ambient: '06:00', night: '22:00' };
 
 export function validSchedule(value: DisplaySchedule) {
-  return (value.unit === 'seconds' || value.unit === 'minutes')
-    && Number.isInteger(value.delay) && value.delay >= 1
-    && value.delay <= (value.unit === 'seconds' ? 7200 : 120)
-    && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.ambient)
-    && /^([01]\d|2[0-3]):[0-5]\d$/.test(value.night) && value.ambient !== value.night;
+  return validDisplaySchedule(value);
 }
 
 function restoreSchedule() {
@@ -47,8 +45,7 @@ export function saveSchedule(value: DisplaySchedule): Result<void, { message: st
 }
 
 export function screensaverDelay() {
-  const { delay, unit } = displaySchedule.value;
-  return delay * (unit === 'minutes' ? 60 : 1);
+  return screensaverDelaySeconds(displaySchedule.value);
 }
 
 export function scheduledMode(now: Date) {
