@@ -126,6 +126,13 @@ function BrightnessField({ active }: { active: boolean }) {
     if (active) scheduleSave(level);
   }
 
+  function useSystemBrightness() {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    deferredLevel.current = null;
+    void setBrightness(0);
+  }
+
   const ready = state.kind === 'ready';
   const display = ready ? state.display : 0;
   const error = state.kind === 'load-failed' ? state.error : state.kind === 'ready' ? state.error : undefined;
@@ -139,7 +146,7 @@ function BrightnessField({ active }: { active: boolean }) {
           onChange={event => updateFromInput(Number(event.currentTarget.value))} />
         <output for="homehq-brightness" data-testid="brightness-output">{display ? `${display}%` : 'System'}</output>
       </div>
-      <button type="button" class={`${styles.pButton} p-button`} disabled={!ready} onClick={() => void setBrightness(0)}>Use system brightness</button>
+      <button type="button" class={`${styles.pButton} p-button`} disabled={!ready} onClick={useSystemBrightness}>Use system brightness</button>
     </div>
     {error && <span class={styles.settingFeedback} role="alert">{error}</span>}
     {ready && state.applying && <span class={styles.settingFeedback} role="status">Saving brightness…</span>}

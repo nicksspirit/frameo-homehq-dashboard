@@ -201,31 +201,38 @@ function HourlyDetails({ hours, state }: { hours: WeatherHour[]; state: WeatherS
   </section>;
 }
 
+type PlaceSearchState =
+  | { kind: 'idle' }
+  | { kind: 'searching' }
+  | { kind: 'results'; places: WeatherPlace[] }
+  | { kind: 'empty' }
+  | { kind: 'error'; message: string }
+  | { kind: 'saving'; placeId: string; places: WeatherPlace[] };
+
 function PlaceSearch() {
   const [query, setQuery] = useState('');
-  const [places, setPlaces] = useState<WeatherPlace[]>([]);
-  const [searched, setSearched] = useState(false);
-  const [working, setWorking] = useState('');
-  const [error, setError] = useState('');
+  const [searchState, setSearchState] = useState<PlaceSearchState>({ kind: 'idle' });
 
   async function search(event: Event) {
     event.preventDefault();
-    setWorking('search');
-    setError('');
+    setSearchState({ kind: 'searching' });
     const result = await searchWeatherPlaces(query.trim());
-    if (result.ok) { setPlaces(result.value); setSearched(true); }
-    else setError(result.error.message);
-    setWorking('');
+    if (!result.ok) setSearchState({ kind: 'error', message: result.error.message });
+    else if (result.value.length === 0) setSearchState({ kind: 'empty' });
+    else setSearchState({ kind: 'results', places: result.value });
   }
 
   async function choose(place: WeatherPlace) {
-    setWorking(String(place.id));
-    setError('');
+    const places = searchState.kind === 'results' ? searchState.places : [];
+    setSearchState({ kind: 'saving', placeId: String(place.id), places });
     const result = await selectWeatherLocation(place.id);
-    if (result.ok) { setPlaces([]); setSearched(false); }
-    else setError(result.error.message);
-    setWorking('');
+    if (result.ok) setSearchState({ kind: 'idle' });
+    else setSearchState({ kind: 'error', message: result.error.message });
   }
+
+  const working = searchState.kind === 'searching' || searchState.kind === 'saving';
+  const places = searchState.kind === 'results' || searchState.kind === 'saving' ? searchState.places : [];
+  const error = searchState.kind === 'error' ? searchState.message : '';
 
   return <section class={styles.weatherPlaceSearch} aria-labelledby="weather-place-search-title">
     <h3 id="weather-place-search-title">Find a place</h3>
@@ -235,14 +242,14 @@ function PlaceSearch() {
       <div class={styles.weatherSearchRow}><input id="weather-place-query" value={query} placeholder="For example, Portland or 97205"
         autocomplete="off" required aria-invalid={Boolean(error)} aria-describedby={error ? 'weather-place-error' : undefined}
         onInput={event => setQuery(event.currentTarget.value)} />
-        <button class={`${styles.weatherAction} ${styles.weatherActionSolid}`} type="submit" disabled={Boolean(working)}>{working === 'search' ? 'Searching…' : 'Search'}</button>
+        <button class={`${styles.weatherAction} ${styles.weatherActionSolid}`} type="submit" disabled={working}>{searchState.kind === 'searching' ? 'Searching…' : 'Search'}</button>
       </div>
     </form>
     {error && <p class={styles.weatherError} id="weather-place-error" role="alert">{error}</p>}
-    {searched && !places.length && !error && <p class={styles.weatherEmptyResults}>No matching places. Check the spelling or try a nearby town.</p>}
+    {searchState.kind === 'empty' && <p class={styles.weatherEmptyResults}>No matching places. Check the spelling or try a nearby town.</p>}
     {places.length > 0 && <ul class={styles.weatherPlaceList} aria-label="Frame Location results">{places.map(place => <li key={String(place.id)}>
-      <button type="button" disabled={Boolean(working)} onClick={() => void choose(place)}><span><strong>{place.label}</strong>{place.detail && <small>{place.detail}</small>}</span>
-        <span>{working === String(place.id) ? 'Saving…' : 'Use this place'}</span></button>
+      <button type="button" disabled={working} onClick={() => void choose(place)}><span><strong>{place.label}</strong>{place.detail && <small>{place.detail}</small>}</span>
+        <span>{searchState.kind === 'saving' && searchState.placeId === String(place.id) ? 'Saving…' : 'Use this place'}</span></button>
     </li>)}</ul>}
     <p class={styles.weatherProviderCredit}>Place data by <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></p>
   </section>;

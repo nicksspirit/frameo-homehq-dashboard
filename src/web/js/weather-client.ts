@@ -17,7 +17,7 @@ let started = false;
 let connected = false;
 let pendingRead: Promise<Result<void, WeatherClientError>> | null = null;
 let pollTimer: number | undefined;
-let unitRevision = 0;
+let weatherRevision = 0;
 
 export const weatherState = signal<WeatherSnapshot>(initialWeatherSnapshot);
 
@@ -59,54 +59,58 @@ async function api(path: string, method: 'GET' | 'POST' = 'GET'): Promise<Result
   return message ? apiError(message) : ok(response.value);
 }
 
-async function readWeatherState(): Promise<Result<void, WeatherClientError>> {
+async function readWeatherState(revision: number): Promise<Result<void, WeatherClientError>> {
   const response = await api('/api/weather');
   if (!response.ok) return response;
   const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
   if (!parsed.ok) return apiError(parsed.error.message);
-  applyWeather(parsed.value);
+  if (revision === weatherRevision) applyWeather(parsed.value);
   return ok(undefined);
 }
 
 export function loadWeather(): Promise<Result<void, WeatherClientError>> {
   if (pendingRead) return pendingRead;
-  pendingRead = readWeatherState().then(result => {
-    if (!result.ok) unavailable(result.error.category, result.error.message);
+  const revision = ++weatherRevision;
+  pendingRead = readWeatherState(revision).then(result => {
+    if (!result.ok && revision === weatherRevision) unavailable(result.error.category, result.error.message);
     return result;
   }).finally(() => { pendingRead = null; });
   return pendingRead;
 }
 
-async function runWeatherAction(path: string): Promise<Result<void, WeatherClientError>> {
+async function runWeatherAction(path: string, revision = ++weatherRevision): Promise<Result<void, WeatherClientError>> {
   const response = await api(path, 'POST');
   if (!response.ok) return response;
   const parsed = parseWeatherSnapshot(response.value, weatherState.peek().clock);
-  if (parsed.ok) applyWeather(parsed.value);
-  else return readWeatherState();
+  if (parsed.ok) {
+    if (revision === weatherRevision) applyWeather(parsed.value);
+  } else if (revision === weatherRevision) return readWeatherState(++weatherRevision);
   return ok(undefined);
 }
 
 export async function refreshWeather(): Promise<Result<void, WeatherClientError>> {
+  const revision = ++weatherRevision;
   const previous = weatherState.peek();
   weatherState.value = { ...previous, status: { kind: 'loading' } };
-  const result = await runWeatherAction('/api/weather/refresh');
-  if (!result.ok) unavailable(result.error.category, result.error.message);
+  const result = await runWeatherAction('/api/weather/refresh', revision);
+  if (!result.ok && revision === weatherRevision) unavailable(result.error.category, result.error.message);
   return result;
 }
 
 export async function setTemperatureUnit(unit: TemperatureUnit): Promise<Result<void, WeatherClientError>> {
   const previous = weatherState.peek();
   if (previous.temperatureUnit === unit) return ok(undefined);
-  const revision = ++unitRevision;
+  const revision = ++weatherRevision;
   weatherState.value = convertSnapshotTemperature(previous, unit);
-  const result = await runWeatherAction('/api/weather/unit?value=' + encodeURIComponent(unit));
-  if (!result.ok && revision === unitRevision) applyWeather(previous);
+  const result = await runWeatherAction('/api/weather/unit?value=' + encodeURIComponent(unit), revision);
+  if (!result.ok && revision === weatherRevision) applyWeather(previous);
   return result;
 }
 
 export async function updateAutomaticLocation(): Promise<Result<void, WeatherClientError>> {
-  const result = await runWeatherAction('/api/weather/location/automatic');
-  if (!result.ok) unavailable(result.error.category, result.error.message);
+  const revision = ++weatherRevision;
+  const result = await runWeatherAction('/api/weather/location/automatic', revision);
+  if (!result.ok && revision === weatherRevision) unavailable(result.error.category, result.error.message);
   return result;
 }
 
@@ -120,8 +124,9 @@ export async function searchWeatherPlaces(query: string): Promise<Result<Weather
 
 export async function selectWeatherLocation(id: string | number): Promise<Result<void, WeatherClientError>> {
   if (!String(id).trim()) return apiError('Choose a place before saving.');
-  const result = await runWeatherAction('/api/weather/location/select?id=' + encodeURIComponent(String(id)));
-  if (!result.ok) unavailable(result.error.category, result.error.message);
+  const revision = ++weatherRevision;
+  const result = await runWeatherAction('/api/weather/location/select?id=' + encodeURIComponent(String(id)), revision);
+  if (!result.ok && revision === weatherRevision) unavailable(result.error.category, result.error.message);
   return result;
 }
 

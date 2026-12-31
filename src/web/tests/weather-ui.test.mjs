@@ -105,6 +105,9 @@ async function startFixture() {
   let brightness = 65;
   let placesError = null;
   let unitFailure = false;
+  let holdWeatherReads = false;
+  const pendingWeatherResponses = [];
+  let weatherReadsCompleted = 0;
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, ORIGIN);
@@ -169,7 +172,13 @@ async function startFixture() {
         return;
       }
       if (url.pathname === '/api/weather' && request.method === 'GET') {
-        json(response, mode === 'error' ? 503 : 200, mode === 'error' ? { error: 'Weather unavailable' } : weather);
+        const status = mode === 'error' ? 503 : 200;
+        const payload = mode === 'error' ? { error: 'Weather unavailable' } : structuredClone(weather);
+        if (holdWeatherReads) pendingWeatherResponses.push(() => {
+          response.once('finish', () => { weatherReadsCompleted++; });
+          json(response, status, payload);
+        });
+        else json(response, status, payload);
         return;
       }
       if (url.pathname === '/api/weather/refresh' && request.method === 'POST') {
@@ -246,6 +255,9 @@ async function startFixture() {
     setUnitFailure(value) { unitFailure = value; },
     setPlacesError(value) { placesError = value; },
     setWeather(value) { weather = value; },
+    holdWeatherReads(value) { holdWeatherReads = value; },
+    releaseWeatherReads() { holdWeatherReads = false; while (pendingWeatherResponses.length) pendingWeatherResponses.shift()(); },
+    get weatherReadsCompleted() { return weatherReadsCompleted; },
     setCalendarEvents(value) { calendarEvents = value; },
     setPhotos(value) { photoRecords = value; },
     holdPhotoLoad(value) { holdPhotoLoad = value; },
@@ -1324,6 +1336,25 @@ test('Today clock enters Ambient and the Ambient surface wakes to Today', async 
   });
 });
 
+test('system brightness cancels a pending slider save', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Settings', 'nav');
+    await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
+    await browser.evaluate(`(() => {
+      const slider = document.querySelector('[data-testid=brightness-slider]');
+      slider.value = '73';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('#view-settings button')]
+        .find(button => button.textContent.includes('Use system brightness')).click();
+    })()`);
+    await waitForFixtureCall(fixture, call => call.path === '/api/settings/action' && call.search === '?action=brightness&level=0');
+    await browser.waitFor("document.querySelector('[data-testid=brightness-field][aria-busy=false] [data-testid=brightness-output]')?.textContent === 'System'");
+    const writes = fixture.calls.filter(call => call.path === '/api/settings/action');
+    assert.deepEqual(writes.map(call => call.search), ['?action=brightness&level=0']);
+  });
+});
+
 test('brightness applies without saving the display schedule', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
@@ -1357,7 +1388,7 @@ test('available weather renders on Noticeboard with four forecast rows and the 1
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+      await browser.waitFor("document.querySelector('#view-home [data-testid=weather-preview-hour]')");
 
       // Act
       const snapshot = await browser.evaluate(`(() => ({
@@ -1377,7 +1408,7 @@ test('available weather renders on Noticeboard with four forecast rows and the 1
 test('available weather renders in Ambient and Night screensavers', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
-    await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+    await browser.waitFor("document.querySelector('#view-home [data-testid=weather-preview-hour]')");
     const screens = await enterAmbientThenScheduledNight(browser);
 
     assert.match(screens.ambient, /68°/);
@@ -1392,7 +1423,7 @@ test('unavailable weather replaces Noticeboard weather and is omitted from scree
   const fixture = await startFixture();
   fixture.setMode('error');
   await withFixtureDashboard(fixture, async browser => {
-    await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
     const noticeboard = await browser.evaluate("document.querySelector('#view-home').textContent");
     const screens = await enterAmbientThenScheduledNight(browser);
 
@@ -1408,14 +1439,14 @@ test('Weather Details exposes failure explanation, retry, location update, and d
   fixture.setWeather(unavailableWeather());
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
       await browser.clickText('Why unavailable?', '#view-home');
 
       // Act
-      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.waitFor("document.querySelector('dialog')?.open");
       const beforeExpansion = await browser.evaluate(`document.querySelector('dialog').textContent`);
       await browser.clickText('More details', 'dialog');
-      await browser.waitFor(() => document.querySelector('dialog').textContent.includes('Open-Meteo returned HTTP 503.'));
+      await browser.waitFor("document.querySelector('dialog').textContent.includes('Open-Meteo returned HTTP 503.')");
       const afterExpansion = await browser.evaluate(`document.querySelector('dialog').textContent`);
 
       // Assert
@@ -1433,14 +1464,14 @@ test('Try again shows Checking weather during the retry and then restores the fi
   fixture.setMode('error');
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
       await browser.clickText('Why unavailable?', '#view-home');
-      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.waitFor("document.querySelector('dialog')?.open");
       fixture.setMode('available');
 
       // Act
       await browser.clickText('Try again', 'dialog');
-      await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('68°'));
+      await browser.waitFor("document.querySelector('dialog')?.textContent.includes('68°')");
 
       // Assert
       assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/refresh'));
@@ -1453,13 +1484,13 @@ test('Update location searches, shows GeoNames attribution, and confirms a manua
   fixture.setMode('error');
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
       await browser.clickText('Why unavailable?', '#view-home');
-      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.waitFor("document.querySelector('dialog')?.open");
       await browser.clickText('Update location', 'dialog');
 
       // Act
-      await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('Find approximate location online'));
+      await browser.waitFor("document.querySelector('dialog')?.textContent.includes('Find approximate location online')");
       const locationControls = await browser.evaluate(`document.querySelector('dialog').textContent`);
       const submission = await browser.evaluate(`(async () => {
         const input = document.querySelector('dialog #weather-place-query');
@@ -1474,8 +1505,8 @@ test('Update location searches, shows GeoNames attribution, and confirms a manua
       })()`);
       assert.equal(submission.found, true, 'Update location must provide a place search field');
       assert.deepEqual(submission, { found: true, query: 'Portland', disabled: false });
-      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/places'));
-      await browser.waitFor(() => document.querySelector('dialog').textContent.includes('Portland, Oregon'));
+      await waitForFixtureCall(fixture, call => call.path === '/api/weather/places');
+      await browser.waitFor("document.querySelector('dialog').textContent.includes('Portland, Oregon')");
 
       // Assert
       assert.match(locationControls, /Find approximate location online/);
@@ -1492,15 +1523,15 @@ test('Internet-based location calls the approved location action', async () => {
   fixture.setMode('error');
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Weather unavailable'));
+      await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
       await browser.clickText('Why unavailable?', '#view-home');
-      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.waitFor("document.querySelector('dialog')?.open");
       await browser.clickText('Update location', 'dialog');
-      await browser.waitFor(() => document.querySelector('dialog')?.textContent.includes('Find approximate location online'));
+      await browser.waitFor("document.querySelector('dialog')?.textContent.includes('Find approximate location online')");
 
       // Act
       await browser.clickText('Find approximate location online', 'dialog');
-      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/location/automatic'));
+      await waitForFixtureCall(fixture, call => call.path === '/api/weather/location/automatic');
 
       // Assert
       assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/location/automatic'));
@@ -1533,24 +1564,75 @@ test('place search displays the backend error when the result list is empty', as
   });
 });
 
+test('failed new place search clears old selectable results and keeps its error', async () => {
+  const fixture = await startFixture();
+  fixture.setMode('error');
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('Weather unavailable')");
+    await browser.clickText('Why unavailable?', '#view-home');
+    await browser.waitFor("document.querySelector('dialog')?.open");
+    await browser.clickText('Update location', 'dialog');
+    await browser.waitFor("document.querySelector('dialog #weather-place-query')");
+
+    const submitSearch = query => browser.evaluate(`(async () => {
+      const input = document.querySelector('dialog #weather-place-query');
+      input.value = ${JSON.stringify(query)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      input.closest('form').requestSubmit();
+    })()`);
+    await submitSearch('Portland');
+    await waitForFixtureCall(fixture, call => call.path === '/api/weather/places' && call.search === '?query=Portland');
+    await browser.waitFor("[...document.querySelectorAll('dialog button')].some(button => button.textContent.includes('Portland, Oregon'))");
+
+    fixture.setPlacesError('Place search timed out.');
+    await submitSearch('Seattle');
+    await waitForFixtureCall(fixture, call => call.path === '/api/weather/places' && call.search === '?query=Seattle');
+    await browser.waitFor("document.querySelector('dialog [role=alert]')?.textContent.includes('Place search timed out.')");
+    const dialog = await browser.evaluate("document.querySelector('dialog').textContent");
+    assert.match(dialog, /Place search timed out\./);
+    assert.doesNotMatch(dialog, /Portland, Oregon|Use this place/);
+  });
+});
+
 test('Settings applies and persists Fahrenheit to Celsius through the API', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => window.App.current === 'home');
+      await browser.waitFor("window.App?.current === 'home'");
       await browser.clickText('Settings', 'nav');
-      await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit'));
+      await browser.waitFor("document.querySelector('#view-settings')?.textContent.includes('Temperature Unit')");
 
       // Act
       await browser.clickText('Celsius', '#view-settings');
-      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/unit'));
+      await waitForFixtureCall(fixture, call => call.path === '/api/weather/unit');
       await browser.clickText('Today', 'nav');
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
+      await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('20°')");
 
       // Assert
       assert.ok(fixture.calls.some(call => call.method === 'POST' && call.path === '/api/weather/unit' && call.search.includes('value=celsius')));
       assert.match(await browser.evaluate(`document.querySelector('#view-home').textContent`), /20°/);
     });
+});
+
+test('late weather read does not overwrite a successful temperature unit change', async () => {
+  const fixture = await startFixture();
+  fixture.holdWeatherReads(true);
+  await withFixtureDashboard(fixture, async browser => {
+    await waitForFixtureCall(fixture, call => call.path === '/api/weather' && call.method === 'GET');
+    await browser.clickText('Settings', 'nav');
+    await browser.clickText('Celsius', '#view-settings');
+    await browser.waitFor("document.querySelector('#view-settings [role=status]')?.textContent.includes('Celsius selected.')");
+
+    fixture.releaseWeatherReads();
+    await waitForFixtureCondition(() => fixture.weatherReadsCompleted === 1);
+    await browser.evaluate('new Promise(resolve => setTimeout(resolve, 40))');
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('20°')");
+    const noticeboard = await browser.evaluate("document.querySelector('#view-home').textContent");
+    assert.match(noticeboard, /20°/);
+    assert.doesNotMatch(noticeboard, /68°F/);
+  });
 });
 
 test('failed Temperature Unit save rolls the selected control back', async () => {
@@ -1560,7 +1642,7 @@ test('failed Temperature Unit save rolls the selected control back', async () =>
     await browser.clickText('Settings', 'nav');
     await browser.clickText('Celsius', '#view-settings');
     await waitForFixtureCall(fixture, call => call.path === '/api/weather/unit');
-    await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit could not be saved.'));
+    await browser.waitFor("document.querySelector('#view-settings [role=alert]')?.textContent.includes('Weather service is unavailable.')");
     const units = await browser.evaluate(`(() => [...document.querySelectorAll('#view-settings [aria-label="Temperature Unit"] button')]
       .map(button => ({ label: button.textContent, selected: button.getAttribute('aria-pressed') })))()`);
     assert.deepEqual(units.map(unit => unit.selected), ['true', 'false']);
@@ -1599,7 +1681,7 @@ test('repeated Settings navigation does not duplicate initial Weather or brightn
       await browser.clickText('Today', 'nav');
     }
     await browser.clickText('Settings', 'nav');
-    await browser.waitFor(() => document.querySelector('#homehq-brightness:enabled'));
+    await browser.waitFor("document.querySelector('#homehq-brightness:enabled')");
     assert.equal(fixture.calls.filter(call => call.path === '/api/weather').length, 1);
     assert.equal(fixture.calls.filter(call => call.path === '/api/settings/brightness').length, 1);
   });
@@ -1609,15 +1691,15 @@ test('Celsius keeps four Noticeboard forecast rows and converts the temperatures
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+      await browser.waitFor("document.querySelector('#view-home [data-testid=weather-preview-hour]')");
       await browser.clickText('Settings', 'nav');
-      await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit'));
+      await browser.waitFor("document.querySelector('#view-settings')?.textContent.includes('Temperature Unit')");
 
       // Act
       await browser.clickText('Celsius', '#view-settings');
-      await browser.waitFor(() => fixture.calls.some(call => call.path === '/api/weather/unit'));
+      await waitForFixtureCall(fixture, call => call.path === '/api/weather/unit');
       await browser.clickText('Today', 'nav');
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
+      await browser.waitFor("document.querySelector('#view-home')?.textContent.includes('20°')");
       const snapshot = await browser.evaluate(`(() => ({
         text: document.querySelector('#view-home').textContent,
         rows: document.querySelectorAll('#view-home [data-testid=weather-preview-hour]').length,
@@ -1634,11 +1716,11 @@ test('Weather Details retains all 12 hourly entries after the Noticeboard previe
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
       // Arrange
-      await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('Philadelphia, Pennsylvania'));
+      await browser.waitFor("document.querySelector('#view-home [data-testid=weather-preview-hour]')");
 
       // Act
       await browser.clickText('Weather details', '#view-home');
-      await browser.waitFor(() => document.querySelector('dialog')?.open);
+      await browser.waitFor("document.querySelector('dialog')?.open");
       const snapshot = await browser.evaluate(`(() => ({
         text: document.querySelector('dialog').textContent,
         hours: document.querySelectorAll('dialog [data-testid=weather-detail-hour]').length,
