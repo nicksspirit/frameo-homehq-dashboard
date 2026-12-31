@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.amoah.homehq.frameoverification">
-  <application android:label="HomeHQ Frameo verification">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application
+      android:label="HomeHQ Frameo verification"
+      android:usesCleartextTraffic="true">
     <uses-library android:name="android.test.runner" />
   </application>
   <instrumentation

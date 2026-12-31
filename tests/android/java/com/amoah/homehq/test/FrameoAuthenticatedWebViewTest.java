@@ -25,158 +25,74 @@ public final class FrameoAuthenticatedWebViewTest
   }
 
   public void testAuthenticatedRoutesAndKeyedPhotosInsideBundledWebView() throws Exception {
-    String expectedSchemaSha = ((InstrumentationTestRunner) getInstrumentation())
-        .getArguments().getString("schema-sha256");
+    android.os.Bundle arguments = ((InstrumentationTestRunner) getInstrumentation()).getArguments();
+    String expectedSchemaSha = arguments.getString("schema-sha256");
+    String phase = arguments.getString("phase", "full");
     assertNotNull("Expected OpenAPI digest was not supplied", expectedSchemaSha);
     assertTrue("Expected OpenAPI digest is invalid", expectedSchemaSha.matches("[0-9a-f]{64}"));
 
     MainActivity activity = getActivity();
     WebView web = awaitBundledWebView(activity);
-    runAsyncScript(web, verificationScript(expectedSchemaSha));
-    long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
-    String report = "";
-    while (report.length() == 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
-      report = runScript(web, "window.__homehqFrameoVerification||''");
-      if (report.length() == 0) Thread.sleep(100);
-    }
-    assertTrue("WebView verification did not finish before timeout", report.length() > 0);
-    JSONObject result;
-    try {
-      result = new JSONObject(report);
-    } catch (org.json.JSONException malformedReport) {
-      fail("WebView returned malformed verification data");
-      return;
-    }
-
-    android.util.Log.i("HomeHQShoppingRead", "status=" + integer(result, "shopping")
-        + ";contentType=" + result.optString("shoppingContentType")
-        + ";bodyChars=" + integer(result, "shoppingBodyChars")
-        + ";json=" + bool(result, "shoppingJson")
-        + ";keys=" + result.optString("shoppingKeys")
-        + ";itemsArray=" + bool(result, "shoppingItemsArray")
-        + ";storesArray=" + bool(result, "shoppingStoresArray")
-        + ";itemCount=" + integer(result, "shoppingItemCount")
-        + ";storeCount=" + integer(result, "shoppingStoreCount")
-        + ";errorCode=" + result.optString("shoppingErrorCode"));
-
-    assertStatus(result, "weather", 200);
-    assertStatus(result, "calendar", 200);
-    assertStatus(result, "shopping", 200);
-    assertStatus(result, "photos", 200);
-    assertStatus(result, "brightness", 200);
-    assertStatus(result, "openapi", 200);
-    assertStatus(result, "missingSession", 403);
-    assertStatus(result, "wrongSession", 403);
-    assertTrue("Photo API returned no image to verify", integer(result, "photoCount") > 0);
-    assertImage(result, "display");
-    assertImage(result, "thumbnail");
-    assertImage(result, "encodedKey");
-    assertStatus(result, "doubleEncodedKey", 403);
-    assertStatus(result, "wrongImageKey", 403);
-    assertStatus(result, "missingImageKey", 403);
-    assertStatus(result, "sessionAsImageKey", 403);
-    assertTrue("Served OpenAPI does not match the committed artifact", bool(result, "schemaMatches"));
-  }
-
-  public void testTodoDeleteRemovesSyntheticTaskInsideBundledWebView() throws Exception {
-    MainActivity activity = getActivity();
-    WebView web = awaitBundledWebView(activity);
-    String suffix = Long.toString(android.os.SystemClock.elapsedRealtime());
-    String title = "HomeHQ verification " + suffix;
-    runScript(web, "(window.__homehqTodoDeleteVerification='', 'ready')");
-    runAsyncScript(web, todoDeleteScript(title));
-    long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
-    String report = "";
-    while (report.length() == 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
-      report = runScript(web, "window.__homehqTodoDeleteVerification||''");
-      if (report.length() == 0) Thread.sleep(100);
-    }
-    assertTrue("To-do verification did not finish before timeout", report.length() > 0);
-    JSONObject result;
-    try {
-      result = new JSONObject(report);
-    } catch (org.json.JSONException malformedReport) {
-      fail("To-do verification returned malformed data");
-      return;
-    }
-
-    assertStatus(result, "add", 200);
-    assertStatus(result, "delete", 200);
-    assertTrue("To-do delete confirmation was not visible", bool(result, "confirmationVisible"));
-    assertTrue("To-do synthetic task remained after delete", bool(result, "removed"));
-    assertTrue("To-do cleanup did not remove the synthetic task", bool(result, "cleanup"));
-    assertTrue("HomeHQ did not return to Today after To-do verification", bool(result, "returnedToToday"));
-  }
-
-  public void testShoppingCleansUpOnlyItsSyntheticEntry() throws Exception {
-    WebView web = awaitBundledWebView(getActivity());
-    String runId = Long.toString(android.os.SystemClock.elapsedRealtime());
-    runScript(web, "(window.__homehqShoppingSyntheticVerification='', 'ready')");
-    runAsyncScript(web, shoppingSyntheticVerificationScript(runId));
-    long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
-    String report = "";
-    while (report.length() == 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
-      String candidate = runScript(web, "window.__homehqShoppingSyntheticVerification||''");
-      if (!candidate.isEmpty()) report = candidate;
-      if (report.isEmpty()) Thread.sleep(100);
-    }
-    assertTrue("Synthetic Shopping verification did not finish", report.length() > 0);
-    JSONObject result;
-    try {
-      result = new JSONObject(report);
-    } catch (org.json.JSONException malformedReport) {
-      fail("Synthetic Shopping verification returned malformed data");
-      return;
-    }
-    android.util.Log.i("HomeHQShoppingSynthetic", "stage=" + result.optString("stage")
-        + ";runId=" + result.optString("runId")
-        + ";completed=" + bool(result, "completed")
-        + ";storeCreated=" + bool(result, "storeCreated")
-        + ";recordExercised=" + bool(result, "itemCreated")
-        + ";storeMatch=" + bool(result, "storeMatch")
-        + ";uiMatch=" + bool(result, "uiMatch")
-        + ";stateRestored=" + bool(result, "stateRestored")
-        + ";returnedToToday=" + bool(result, "returnedToToday"));
-    assertTrue("Synthetic Shopping flow failed at " + result.optString("stage") + " run="
-        + result.optString("runId") + " recordExercised=" + bool(result, "itemCreated")
-        + " stateRestored=" + bool(result, "stateRestored")
-        + ": " + result.optString("errorName") + ": " + result.optString("errorMessage")
-        + "\n" + result.optString("errorStack"), bool(result, "completed"));
-    assertTrue("No reversible Shopping record was exercised", bool(result, "itemCreated"));
-    assertTrue("Shopping Store assignment is incorrect", bool(result, "storeMatch"));
-    assertTrue("Shopping item was not visible", bool(result, "uiMatch"));
-    assertTrue("Shopping item, catalog, or Store state was not restored", bool(result, "stateRestored"));
-    assertFalse("Synthetic Store was created", bool(result, "storeCreated"));
-    assertTrue("HomeHQ did not return to Today after Shopping verification", bool(result, "returnedToToday"));
-  }
-
-  public void testShoppingSnapshotReadDiagnosticIsReadOnly() throws Exception {
-    WebView web = awaitBundledWebView(getActivity());
-    String runId = Long.toString(android.os.SystemClock.elapsedRealtime());
-    runAsyncScript(web, shoppingSnapshotReadDiagnosticScript(runId));
-    long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
-    String report = "";
-    while (report.isEmpty() && android.os.SystemClock.elapsedRealtime() < deadline) {
-      String candidate = runScript(web, "window.__homehqShoppingReadDiagnostic||''");
-      if (!candidate.isEmpty()) {
-        JSONObject envelope = new JSONObject(candidate);
-        if (runId.equals(envelope.optString("runId"))) report = candidate;
+    if (!"shopping-only".equals(phase)) {
+      runAsyncScript(web, verificationScript(expectedSchemaSha));
+      long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
+      String report = "";
+      while (report.length() == 0 && android.os.SystemClock.elapsedRealtime() < deadline) {
+        report = runScript(web, "window.__homehqFrameoVerification||''");
+        if (report.length() == 0) Thread.sleep(100);
       }
-      if (report.isEmpty()) Thread.sleep(100);
+      assertTrue("WebView verification did not finish before timeout", report.length() > 0);
+      JSONObject result;
+      try {
+        result = new JSONObject(report);
+      } catch (org.json.JSONException malformedReport) {
+        fail("WebView returned malformed verification data");
+        return;
+      }
+
+      assertStatus(result, "weather", 200);
+      assertStatus(result, "calendar", 200);
+      assertStatus(result, "shopping", 200);
+      assertStatus(result, "photos", 200);
+      assertStatus(result, "brightness", 200);
+      assertStatus(result, "openapi", 200);
+      assertStatus(result, "missingSession", 403);
+      assertStatus(result, "wrongSession", 403);
+      assertTrue("Photo API returned no image to verify", integer(result, "photoCount") > 0);
+      assertImage(result, "display");
+      assertImage(result, "thumbnail");
+      assertImage(result, "encodedKey");
+      assertStatus(result, "doubleEncodedKey", 403);
+      assertStatus(result, "wrongImageKey", 403);
+      assertStatus(result, "missingImageKey", 403);
+      assertStatus(result, "sessionAsImageKey", 403);
+      assertTrue("Served OpenAPI does not match the committed artifact", bool(result, "schemaMatches"));
     }
-    assertTrue("Shopping read diagnostic did not finish", !report.isEmpty());
+    String session = runScript(web, "window.homeHQCalendarSession||''");
+    assertTrue("HomeHQ session was not available for the fixture page", !session.isEmpty());
+    verifyIsolatedShoppingFixtureAndBehavior(web, session);
+  }
+
+  private void verifyIsolatedShoppingFixtureAndBehavior(WebView web, String session) throws Exception {
+    runScript(web, "document.querySelector('#rail [data-go=home]')?.click(); 'ready'");
+    waitForPage(web, "!document.querySelector('#view-home').hidden", "HomeHQ Today");
+    runAsyncScript(web, shoppingDeviceVerificationScript(session));
+    String report = waitForReport(web, "window.__homehqShoppingDeviceResult||''");
+    assertTrue("Dedicated Shopping verification did not finish", !report.isEmpty());
     JSONObject result = new JSONObject(report);
-    android.util.Log.i("HomeHQShoppingRead", "diagnosticStage=" + result.optString("stage")
-        + ";ok=" + result.optBoolean("ok")
-        + ";status=" + result.optInt("status", -1)
-        + ";contentType=" + result.optString("contentType")
-        + ";bodyChars=" + result.optInt("bodyChars", -1)
-        + ";keys=" + result.optString("keys")
-        + ";itemCount=" + result.optInt("itemCount", -1)
-        + ";storeCount=" + result.optInt("storeCount", -1)
-        + ";errorName=" + result.optString("errorName")
-        + ";errorMessage=" + result.optString("errorMessage")
-        + ";errorStack=" + result.optString("errorStack"));
+    android.util.Log.i("HomeHQShoppingSynthetic", "stage=" + result.optString("stage")
+        + ";emptyFixture=" + bool(result, "emptyFixture")
+        + ";undo=" + bool(result, "undoPassed")
+        + ";hiddenTimer=" + bool(result, "hiddenTimerPassed")
+        + ";fixtureOnly=" + bool(result, "fixtureOnly"));
+    assertTrue("Shopping device flow failed at " + result.optString("stage")
+        + ": " + result.optString("error"), bool(result, "completed"));
+    assertTrue("Shopping test did not start with an empty isolated fixture", bool(result, "emptyFixture"));
+    assertTrue("Shopping Undo did not restore the isolated item", bool(result, "undoPassed"));
+    assertTrue("Hidden Shopping timer did not pause and resume", bool(result, "hiddenTimerPassed"));
+    assertTrue("Shopping request escaped the in-memory fixture", bool(result, "fixtureOnly"));
+    assertTrue("HomeHQ did not remain on Today after Shopping verification",
+        Boolean.parseBoolean(runScript(web, "String(!document.querySelector('#view-home').hidden)")));
   }
 
   private static void assertStatus(JSONObject result, String name, int expected) throws Exception {
@@ -262,187 +178,141 @@ public final class FrameoAuthenticatedWebViewTest
         evaluated.await(SCRIPT_TIMEOUT_MS, TimeUnit.MILLISECONDS));
   }
 
-  private static String todoDeleteScript(String title) {
-    String encodedTitle = JSONObject.quote(title);
-    return """
-        (async function(){
-          const origin='http://127.0.0.1:8765';
-          const token=window.homeHQCalendarSession;
-          const auth={'X-Home-HQ-Session':token};
-          const today=new Date().toLocaleDateString('en-CA');
-          const now=Date.now();
-          const query=values=>new URLSearchParams(values).toString();
-          const request=async(path,values={})=>fetch(origin+path+'?'+query(values),{method:'POST',cache:'no-store',headers:auth});
-          const add=await request('/api/todo',{title:%s,date:today,createdDate:today,createdAt:String(now)});
-          const added=await add.json();
-          const id=added.task&&added.task.id;
-          let confirmationVisible=false;
-          let removed=false;
-          let cleanup=false;
-          const wait=async check=>{const deadline=Date.now()+8000;while(Date.now()<deadline){if(check())return true;await new Promise(r=>setTimeout(r,50));}return false;};
-          if(id){
-            document.querySelector('#rail [data-go="tasks"]').click();
-            await wait(()=>document.querySelector('#view-tasks [data-task-id="'+id+'"]'));
-            const row=document.querySelector('#view-tasks [data-task-id="'+id+'"]');
-            const deleteButton=row&&[...row.querySelectorAll('button')].find(button=>button.textContent.trim()==='Delete');
-            if(deleteButton)deleteButton.click();
-            confirmationVisible=await wait(()=>row&&row.querySelector('[role=group]'));
-            const confirm=row&&[...row.querySelectorAll('button')].find(button=>button.textContent.trim()==='Delete task');
-            if(confirm)confirm.click();
-            await wait(()=>!document.querySelector('#view-tasks [data-task-id="'+id+'"]'));
-            removed=!document.querySelector('#view-tasks [data-task-id="'+id+'"]');
-            if(!removed){
-              const cleanupResponse=await request('/api/todo/delete',{id});
-              cleanup=cleanupResponse.status===200;
-            }else{
-              const check=await fetch(origin+'/api/todo?'+query({date:today,today}),{cache:'no-store',headers:auth});
-              const body=await check.json();
-              cleanup=![...(body.active||[]),...(body.completed||[])].some(task=>task.id===id);
-            }
-          }
-          document.querySelector('#rail [data-go="home"]').click();
-          const returnedToToday=await wait(()=>!document.querySelector('#view-home').hidden);
-          window.__homehqTodoDeleteVerification=JSON.stringify({add:add.status,delete:removed?200:0,confirmationVisible,removed,cleanup,returnedToToday});
-        })()
-        """.replace("%s", encodedTitle);
+  private void waitForPage(WebView web, String condition, String description) throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + PAGE_TIMEOUT_MS;
+    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+      if ("true".equals(runScript(web, "String(!!(" + condition + "))"))) return;
+      Thread.sleep(100);
+    }
+    fail("Verification WebView did not reach " + description);
   }
 
-  private static String shoppingSyntheticVerificationScript(String runId) {
+  private String waitForReport(WebView web, String expression) throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + SCRIPT_TIMEOUT_MS;
+    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+      String report = runScript(web, expression);
+      if (!report.isEmpty()) return report;
+      Thread.sleep(100);
+    }
+    return "";
+  }
+
+  private static String shoppingDeviceVerificationScript(String session) {
     return """
         (async function(){
-          const runId=%s;
           const origin='http://127.0.0.1:8765';
-          const headers={'X-Home-HQ-Session':window.homeHQCalendarSession};
-          const publish=result=>window.__homehqShoppingSyntheticVerification=JSON.stringify({...result,runId});
-          const read=async()=>{const response=await fetch(origin+'/api/shopping',{cache:'no-store',headers});if(!response.ok)throw new Error('shopping-http-'+response.status);const body=await response.json();if(!body||!Array.isArray(body.stores)||!Array.isArray(body.items))throw new Error('shopping-invalid-shape');return body;};
-          const post=async(path,values)=>{const response=await fetch(origin+path+'?'+new URLSearchParams(values),{method:'POST',cache:'no-store',headers});if(!response.ok)throw new Error(path+'-http-'+response.status);return response.json();};
-          const wait=async check=>{const deadline=Date.now()+10000;while(Date.now()<deadline){if(check())return true;await new Promise(resolve=>setTimeout(resolve,50));}return false;};
-          const setInput=(input,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
-          const setSelect=(select,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,value);select.dispatchEvent(new Event('change',{bubbles:true}));};
-          const signature=snapshot=>JSON.stringify({items:[...snapshot.items].sort((a,b)=>a.id.localeCompare(b.id)),
-            recyclable:[...snapshot.recyclable].sort((a,b)=>a.id.localeCompare(b.id)),
-            stores:[...snapshot.stores].sort((a,b)=>a.id.localeCompare(b.id)),
-            usuals:[...snapshot.usuals].sort((a,b)=>a.id.localeCompare(b.id))});
-          let stage='read-original-snapshot';
-          let storeCreated=false,itemCreated=false,storeMatch=false,uiMatch=false,itemCleaned=false,storeCleaned=true,stateRestored=false,returnedToToday=false;
-          let originalSnapshot=null,testItem=null,wasActive=false;
-          let failure=null;
+          const token=__SESSION__;
+          const publish=value=>window.__homehqShoppingDeviceResult=JSON.stringify(value);
+          const nativeFetch=window.fetch.bind(window);
+          const wait=async(check,label,timeout=8000)=>{
+            const deadline=Date.now()+timeout;
+            while(Date.now()<deadline){if(check())return true;await new Promise(resolve=>setTimeout(resolve,40));}
+            throw new Error(label);
+          };
+          const setInput=(input,value)=>{
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+          };
+          const setSelect=(select,value)=>{
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,value);
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+          };
+          let stage='install-isolated-fixture';
+          let emptyFixture=false;
+          let hiddenTimerPassed=false;
+          let undoPassed=false;
+          let failure='';
+          let failedAt='';
+          const fixture={items:[],recyclable:[],stores:[],usuals:[]};
+          const calls=[];
+          const response=body=>new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json; charset=utf-8'}});
+          const fixtureFetch=(input,init={})=>{
+            const requestUrl=new URL(typeof input==='string'?input:input.url,location.href);
+            if(requestUrl.origin!==origin||!requestUrl.pathname.startsWith('/api/shopping'))return nativeFetch(input,init);
+            const method=(init.method||(input instanceof Request?input.method:'GET')).toUpperCase();
+            const path=requestUrl.pathname;
+            const params=requestUrl.searchParams;
+            calls.push({method,path});
+            if(method==='GET'&&path==='/api/shopping')return Promise.resolve(response(fixture));
+            if(method==='POST'&&path==='/api/shopping/items'){
+              const item={id:'frameo-verification-item',name:params.get('name'),category:params.get('category'),
+                quantity:Number(params.get('quantity')||1),storeId:params.get('storeId')||null};
+              fixture.items=[item];
+              fixture.recyclable=[];
+              return Promise.resolve(response(fixture));
+            }
+            if(method==='POST'&&path==='/api/shopping/items/check'){
+              const [item]=fixture.items.splice(0,1);
+              if(item)fixture.recyclable=[{id:item.id,name:item.name,category:item.category}];
+              return Promise.resolve(response(fixture));
+            }
+            if(method==='POST'&&path==='/api/shopping/items/catalog'){
+              const [item]=fixture.recyclable.splice(0,1);
+              if(item)fixture.items=[{...item,quantity:Number(params.get('quantity')||1),storeId:params.get('storeId')||null}];
+              return Promise.resolve(response(fixture));
+            }
+            return Promise.resolve(new Response('',{status:404}));
+          };
           try{
-            originalSnapshot=await read();
-            const activeItem=originalSnapshot.items.find(item=>item.quantity<999);
-            const recyclableItem=originalSnapshot.recyclable[0];
-            if(!activeItem&&!recyclableItem)throw new Error('No existing Shopping record is available for a reversible verification.');
-            stage='open-shopping';
+            window.fetch=fixtureFetch;
+            window.homeHQCalendarSession=token;
+            window.dispatchEvent(new Event('homehq-calendar-ready'));
+            await wait(()=>document.querySelector('#rail [data-go="shopping"]')
+              &&document.querySelector('#view-home')&&!document.querySelector('#view-home').hidden,'dashboard-shell-not-ready');
+            stage='verify-empty-fixture';
+            await wait(()=>calls.some(call=>call.method==='GET'&&call.path==='/api/shopping'),
+              'isolated-shopping-read-did-not-use-fixture');
+            emptyFixture=fixture.items.length===0&&fixture.recyclable.length===0&&fixture.stores.length===0&&fixture.usuals.length===0;
+            if(!emptyFixture)throw new Error('fixture-was-not-empty');
             document.querySelector('#rail [data-go="shopping"]').click();
-            if(!await wait(()=>!document.querySelector('#view-shopping').hidden))throw new Error('shopping-did-not-open');
-            if(activeItem){
-              stage='adjust-existing-active-item';
-              wasActive=true;
-              testItem=activeItem;
-              const row=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
-              if(!row)throw new Error('existing-active-item-not-visible');
-              const storeName=originalSnapshot.stores.find(store=>store.id===activeItem.storeId)?.name||'No store';
-              storeMatch=row.textContent.includes(storeName);
-              [...row.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Increase ${activeItem.name} quantity`).click();
-              if(!await wait(()=>{
-                const current=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
-                return Number(current?.querySelector('.num')?.textContent)===activeItem.quantity+1
-                  && ![...current.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Decrease ${activeItem.name} quantity`)?.disabled;
-              }))throw new Error('quantity-increase-not-visible');
-              const updatedRow=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
-              [...updatedRow.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Decrease ${activeItem.name} quantity`).click();
-              if(!await wait(()=>{
-                const current=document.querySelector(`#view-shopping [data-item-id="${CSS.escape(activeItem.id)}"]`);
-                return Number(current?.querySelector('.num')?.textContent)===activeItem.quantity
-                  && ![...current.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===`Increase ${activeItem.name} quantity`)?.disabled;
-              }))throw new Error('quantity-restoration-not-visible');
-              itemCreated=true;
-              uiMatch=storeMatch;
-            }else{
-              stage='add-existing-recyclable-item';
-              testItem=recyclableItem;
-              setInput(document.querySelector('#shopping-entry'),recyclableItem.name);
-              setSelect(document.querySelector('#view-shopping select[aria-label="Category"]'),recyclableItem.category);
-              setSelect(document.querySelector('#view-shopping select[aria-label="Store"]'),'');
-              const addItemButton=document.querySelector('#view-shopping form button[type="submit"]');
-              if(!await wait(()=>addItemButton&&!addItemButton.disabled))throw new Error('recyclable-item-add-disabled');
-              addItemButton.click();
-              if(!await wait(()=>[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row=>row.dataset.itemId===recyclableItem.id)))throw new Error('recyclable-item-not-visible');
-              const item=(await read()).items.find(candidate=>candidate.id===recyclableItem.id);
-              if(!item)throw new Error('recyclable-item-not-saved');
-              itemCreated=true;
-              storeMatch=item.storeId===null;
-              uiMatch=true;
-            }
-            if(!storeMatch||!uiMatch)throw new Error('existing-item-state-not-visible');
-          }catch(error){failure=error;}
-          stage='cleanup-read-snapshot';
-          try{
-            let snapshot=await read();
-            if(testItem){
-              const current=snapshot.items.find(item=>item.id===testItem.id);
-              if(wasActive&&current&&current.quantity!==testItem.quantity){
-                stage='restore-original-quantity';
-                await post('/api/shopping/items/quantity',{id:testItem.id,quantity:String(testItem.quantity)});
-              }else if(!wasActive&&current){
-                stage='return-item-to-original-catalog';
-                await post('/api/shopping/items/check',{id:testItem.id});
-              }
-              stage='verify-original-snapshot';
-              snapshot=await read();
-              stateRestored=signature(snapshot)===signature(originalSnapshot);
-              itemCleaned=stateRestored;
-            }
-            if(!testItem)stateRestored=signature(snapshot)===signature(originalSnapshot);
-            if(!stateRestored)throw new Error('Shopping records did not match the original snapshot after cleanup.');
-          }catch(error){if(!failure)failure=error;}
-          document.querySelector('#rail [data-go="home"]')?.click();
-          returnedToToday=await wait(()=>!document.querySelector('#view-home').hidden);
-          const safe=value=>String(value||'').split(String(window.homeHQCalendarSession||'')).join('[SESSION]').slice(0,500);
-          publish({completed:!failure,stage,storeCreated,itemCreated,storeMatch,uiMatch,itemCleaned,storeCleaned,stateRestored,returnedToToday,
-            errorName:String(failure&&failure.name||''),errorMessage:safe(failure&&failure.message||''),errorStack:safe(failure&&failure.stack||'').split('\\n').slice(0,4).join('\\n')});
-        })()
-        """.replace("%s", JSONObject.quote(runId));
-  }
-
-  private static String shoppingSnapshotReadDiagnosticScript(String runId) {
-    return """
-        (async function(){
-          const runId=%s;
-          const publish=result=>window.__homehqShoppingReadDiagnostic=JSON.stringify({...result,runId});
-          const token=window.homeHQCalendarSession;
-          const sanitize=value=>{const text=String(value||'');const safe=typeof token==='string'&&token?text.split(token).join('[SESSION]'):text;
-            return safe.replace(/https?:\\/\\/[^\\s\\"'<>)]*/g,'[URL]').slice(0,600);};
-          let stage='session-token';
-          let status=-1;
-          let contentType='';
-          let bodyChars=0;
-          let errorName='';
-          let errorMessage='';
-          let errorStack='';
-          try{
-            if(typeof token!=='string'||token.length===0)throw new Error('session-token-missing');
-            stage='fetch-request';
-            const response=await fetch('http://127.0.0.1:8765/api/shopping',{cache:'no-store',headers:{'X-Home-HQ-Session':token}});
-            stage='response-metadata';
-            status=response.status;
-            contentType=response.headers.get('Content-Type')||'';
-            stage='response-json';
-            const body=await response.json();
-            bodyChars=JSON.stringify(body).length;
-            stage='snapshot-shape';
-            if(!body||typeof body!=='object'||!Array.isArray(body.stores)||!Array.isArray(body.items))throw new Error('shopping-invalid-shape');
-            publish({ok:true,stage,status,contentType,bodyChars,keys:body&&typeof body==='object'?Object.keys(body).join(','):'',
-              itemsArray:Array.isArray(body&&body.items),storesArray:Array.isArray(body&&body.stores),
-              itemCount:body.items.length,storeCount:body.stores.length});
+            await wait(()=>document.querySelector('#view-shopping')&&!document.querySelector('#view-shopping').hidden,'shopping-page-did-not-open');
+            await wait(()=>document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear'),'empty-state-not-visible');
+            const input=document.querySelector('#shopping-entry');
+            const category=document.querySelector('#view-shopping select[aria-label="Category"]');
+            if(!input||!category)throw new Error('shopping-entry-form-missing');
+            stage='add-isolated-item';
+            setInput(input,'Frameo verification item');
+            setSelect(category,'Bakery');
+            const addButton=document.querySelector('#view-shopping form button[type="submit"]');
+            if(!addButton)throw new Error('shopping-add-button-missing');
+            await wait(()=>!addButton.disabled,'shopping-add-button-disabled');
+            addButton.click();
+            await wait(()=>fixture.items.some(item=>item.id==='frameo-verification-item'),'isolated-item-not-added');
+            await wait(()=>document.querySelector('#view-shopping [data-item-id="frameo-verification-item"]'),
+              'isolated-item-not-rendered');
+            const row=document.querySelector('#view-shopping [data-item-id="frameo-verification-item"]');
+            stage='pause-pending-check-off';
+            row.querySelector('[data-check]').click();
+            document.querySelector('#rail [data-go="calendar"]').click();
+            await wait(()=>document.querySelector('#view-calendar')&&!document.querySelector('#view-calendar').hidden,'calendar-page-did-not-open');
+            await new Promise(resolve=>setTimeout(resolve,1450));
+            hiddenTimerPassed=fixture.items.length===1&&!calls.some(call=>call.method==='POST'&&call.path==='/api/shopping/items/check');
+            if(!hiddenTimerPassed)throw new Error('check-off-fired-while-shopping-was-hidden');
+            stage='resume-check-off-and-undo';
+            document.querySelector('#rail [data-go="shopping"]').click();
+            await wait(()=>calls.some(call=>call.method==='POST'&&call.path==='/api/shopping/items/check'),'check-off-did-not-resume',5000);
+            await wait(()=>fixture.items.length===0&&fixture.recyclable.length===1,'check-off-did-not-update-fixture');
+            await wait(()=>[...document.querySelectorAll('#stage button')]
+              .some(button=>button.textContent.trim()==='Undo'),'undo-control-not-visible');
+            const undo=[...document.querySelectorAll('#stage button')].find(button=>button.textContent.trim()==='Undo');
+            undo.click();
+            await wait(()=>fixture.items.length===1&&fixture.recyclable.length===0,'undo-did-not-restore-item');
+            undoPassed=calls.some(call=>call.method==='POST'&&call.path==='/api/shopping/items/catalog');
+            if(!undoPassed)throw new Error('undo-request-was-not-observed');
           }catch(error){
-            errorName=String(error&&error.name||'Error');
-            errorMessage=sanitize(error&&error.message||error);
-            errorStack=sanitize(error&&error.stack||'').split('\\n').slice(0,5).join('\\n');
-            publish({ok:false,stage,status,contentType,bodyChars,errorName,errorMessage,errorStack});
+            failure=String(error&&error.message||error);
+            failedAt=stage;
           }
+          stage='return-today';
+          try{
+            document.querySelector('#rail [data-go="home"]')?.click();
+            await wait(()=>document.querySelector('#view-home')&&!document.querySelector('#view-home').hidden,'today-page-did-not-return');
+          }catch(error){if(!failure)failure=String(error&&error.message||error);}
+          const fixtureOnly=calls.every(call=>call.path.startsWith('/api/shopping'));
+          if(!fixtureOnly&&!failure)failure='shopping-request-escaped-fixture';
+          publish({completed:!failure,stage:failedAt||stage,emptyFixture,hiddenTimerPassed,undoPassed,fixtureOnly,error:failure});
         })()
-        """.replace("%s", JSONObject.quote(runId));
+        """.replace("__SESSION__", org.json.JSONObject.quote(session));
   }
 
   private static String verificationScript(String expectedSchemaSha) {

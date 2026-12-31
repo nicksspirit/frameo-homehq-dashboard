@@ -27,12 +27,18 @@ TEST_SOURCES=("$ROOT/tests/android/java/com/amoah/homehq/test/FrameoAuthenticate
 if [[ "${TEST_CLASS%%#*}" == "com.amoah.homehq.test.FrameoCroissantsOwnerEntryTest" ]]; then
   TEST_SOURCES+=("$ROOT/tests/android/java/com/amoah/homehq/test/FrameoCroissantsOwnerEntryTest.java")
 fi
+DEVICE_LOCK="${TMPDIR:-/tmp}/homehq-frameo-authenticated-test.lock"
+if ! mkdir "$DEVICE_LOCK" 2>/dev/null; then
+  printf '%s\n' 'Another HomeHQ Frameo verification is using the device.' >&2
+  exit 1
+fi
 
 cleanup() {
   adb -s "$SERIAL" shell am force-stop "$TEST_PACKAGE" >/dev/null 2>&1 || true
   adb -s "$SERIAL" uninstall "$TEST_PACKAGE" >/dev/null 2>&1 || true
   adb -s "$SERIAL" shell am start -W -n "$MAIN_ACTIVITY" >/dev/null 2>&1 || true
   rm -rf "$TEST_BUILD"
+  rmdir "$DEVICE_LOCK" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -101,6 +107,9 @@ command = [
     "-e", "class", test_class,
     f"{package}/{runner}",
 ]
+phase = os.environ.get("HOMEHQ_AUTH_TEST_PHASE")
+if phase:
+    command.extend(["-e", "phase", phase])
 try:
     result = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
 except subprocess.TimeoutExpired:
@@ -108,10 +117,13 @@ except subprocess.TimeoutExpired:
     raise SystemExit(124)
 if result.returncode == 0 and __import__("re").search(r"OK \([1-9][0-9]* tests?\)", result.stdout):
     method = os.environ.get("HOMEHQ_AUTH_TEST_METHOD")
-    if method:
+    phase = os.environ.get("HOMEHQ_AUTH_TEST_PHASE")
+    if phase == "shopping-only":
+        print("PASS: isolated Shopping fixture, empty state, hidden timer, and Undo")
+    elif method:
         print(f"PASS: {method}")
     else:
-        print("PASS: authenticated routes, synthetic To-do and Shopping cleanup, and keyed images")
+        print("PASS: read-only authenticated routes, isolated Shopping behavior, and keyed images")
     raise SystemExit(0)
 print("FAIL: authenticated Frameo instrumentation did not pass")
 for line in result.stdout.splitlines():
@@ -131,8 +143,12 @@ failure = next((line.split("stack=", 1)[1] for line in result.stdout.splitlines(
 failure_type = __import__("re").match(r"([A-Za-z_$][A-Za-z0-9_$.]*(?:Exception|Error))", failure)
 if failure_type:
     print(f"Failure type: {failure_type.group(1)}")
+    if failure_type.group(1) in ("java.lang.RuntimeException", "java.lang.SecurityException") and failure:
+        print(f"Failure: {failure[:300].replace(chr(10), ' ')}")
     if failure_type.group(1) in ("java.lang.AssertionError", "junit.framework.AssertionFailedError"):
         message = failure.split(": ", 1)[1] if ": " in failure else ""
+        if message:
+            print(f"Failure: {message[:300].replace(chr(10), ' ')}")
         safe_messages = {
             "Expected OpenAPI digest was not supplied",
             "Expected OpenAPI digest is invalid",
@@ -165,6 +181,13 @@ if failure_type:
             "WebView script did not finish before timeout",
             "WebView script returned no result",
             "HomeHQ WebView was not created",
+            "Dedicated verification WebView was not created",
+            "Dedicated verification Activity did not start",
+            "Dedicated Shopping verification did not finish",
+            "Shopping test did not start with an empty isolated fixture",
+            "Shopping Undo did not restore the isolated item",
+            "Hidden Shopping timer did not pause and resume",
+            "HomeHQ did not remain on Today after Shopping verification",
             "Bundled dashboard did not become ready before timeout",
             "Bundled dashboard readiness check returned malformed data",
             "WebView returned malformed verification data",
@@ -188,7 +211,10 @@ if failure_type:
             "missingImageKey result field was missing or invalid",
             "sessionAsImageKey result field was missing or invalid",
         }
-        if message in safe_messages or message.startswith("Synthetic Shopping flow failed at "):
+        if message in safe_messages or message.startswith((
+            "Synthetic Shopping flow failed at ",
+            "Shopping device flow failed at ",
+        )):
             print(f"Failure: {message}")
         if message.startswith((
             "Croissants verification timed out at stage ",
