@@ -11,6 +11,7 @@ public final class CalendarPolicyTest {
     parsesRangesWithAnExplicitTimezone();
     rejectsInvalidDatesAndRanges();
     parsesStateOnlyRequestsWhenRangeFieldsAreMissing();
+    syncPolicyHonorsOwnershipAndRetryWindows();
   }
 
   private static void parsesRangesWithAnExplicitTimezone() {
@@ -41,6 +42,27 @@ public final class CalendarPolicyTest {
     equal(true, request.isOk());
     equal(CalendarRequest.Kind.STATE_ONLY, request.value.kind);
     equal("8", request.value.revision);
+  }
+
+  private static void syncPolicyHonorsOwnershipAndRetryWindows() {
+    equal(CalendarSyncPolicy.Action.START, CalendarSyncPolicy.plan(
+        false, true, true, false, false, false, false, false, 1000, 1000, 0).action);
+    equal(CalendarSyncPolicy.Reason.NOT_DUE, CalendarSyncPolicy.plan(
+        false, true, true, false, false, false, false, false, 999, 1000, 0).reason);
+    equal(CalendarSyncPolicy.Action.START, CalendarSyncPolicy.plan(
+        false, true, true, false, false, false, true, false, 999, 1000, 0).action);
+    equal(CalendarSyncPolicy.Action.START, CalendarSyncPolicy.plan(
+        false, true, true, false, false, false, false, true, 500, 1000, 0).action);
+    equal(CalendarSyncPolicy.Reason.SOURCE_RETRY, CalendarSyncPolicy.plan(
+        false, true, true, false, false, false, false, true, 1999, 1000, 2000).reason);
+    equal(CalendarSyncPolicy.Reason.SOURCE_RETRY, CalendarSyncPolicy.plan(
+        false, true, true, false, false, false, true, true, 1999, 1000, 2000).reason);
+    equal(CalendarSyncPolicy.Reason.BUSY, CalendarSyncPolicy.plan(
+        false, true, true, false, true, false, true, true, 2000, 1000, 0).reason);
+    equal(CalendarSyncPolicy.Reason.INACTIVE, CalendarSyncPolicy.plan(
+        false, false, true, false, false, false, true, true, 2000, 1000, 0).reason);
+    equal(CalendarSyncPolicy.Reason.NOT_DUE, CalendarSyncPolicy.plan(
+        false, true, false, false, false, false, true, true, 2000, 1000, 0).reason);
   }
 
   private static void equal(Object expected, Object actual) {

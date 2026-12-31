@@ -21,6 +21,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/WebViewPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/TouchHoldPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRangePolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarSyncPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequest.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequestParser.java",
                 ROOT / "src/android/src/com/amoah/homehq/photos/PhotoPolicy.java",

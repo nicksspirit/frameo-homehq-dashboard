@@ -80,9 +80,10 @@ public final class CalendarRepository implements AutoCloseable {
   }
 
   public synchronized void refresh(boolean manual, boolean reconnected) {
-    if (closed || !active || feed == null || loading || checking || replacing) return;
     long now = System.currentTimeMillis();
-    if (now < sourceRetryAt || (!manual && !reconnected && now < dueAt)) return;
+    CalendarSyncPolicy.Plan plan = CalendarSyncPolicy.plan(closed, active, feed != null, loading,
+        checking, replacing, manual, reconnected, now, dueAt, sourceRetryAt);
+    if (plan.action == CalendarSyncPolicy.Action.WAIT) return;
     checking = true;
     schedule();
     Feed previous = feed;
