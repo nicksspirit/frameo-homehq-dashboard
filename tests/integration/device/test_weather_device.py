@@ -55,10 +55,11 @@ class WeatherDeviceTest(unittest.TestCase):
         self.assertIn(state["temperatureUnit"], ("fahrenheit", "celsius"))
         self.assertIn(state["status"], ("loading", "unavailable", "available"))
         self.assertIsInstance(state["hourly"], list)
-        if state["status"] == "available":
+        if state["current"] is not None:
             self.assertIsInstance(state["current"], dict)
-        else:
+        if state["status"] == "unavailable":
             self.assertIsNone(state["current"])
+            self.assertEqual(state["hourly"], [])
 
 
 class WeatherProviderSmokeTest(unittest.TestCase):

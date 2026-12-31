@@ -35,11 +35,11 @@ class DashboardHttpContractTests(unittest.TestCase):
     def test_json_operations_keep_their_paths_methods_and_wire_shapes(self):
         requests = (
             ("GET", "/api/weather", self.weather_shape()),
-            ("POST", "/api/weather/refresh", {"status": "loading"}),
-            ("POST", "/api/weather/unit?value=fahrenheit", {"temperatureUnit": "fahrenheit"}),
-            ("POST", "/api/weather/location/automatic", {"status": "loading"}),
-            ("GET", "/api/weather/places?query=Oslo", {"query": "Oslo"}),
-            ("POST", "/api/weather/location/select?id=place-1", {"location": "place-1"}),
+            ("POST", "/api/weather/refresh", self.weather_shape("loading", "Oslo")),
+            ("POST", "/api/weather/unit?value=fahrenheit", self.weather_shape(unit="fahrenheit")),
+            ("POST", "/api/weather/location/automatic", self.weather_shape(label="Bergen")),
+            ("GET", "/api/weather/places?query=Oslo", self.places_shape("Oslo")),
+            ("POST", "/api/weather/location/select?id=place-1", self.weather_shape(label="place-1")),
             ("GET", "/api/calendar", self.calendar_shape(False)),
             ("POST", "/api/calendar/refresh?manual=1", self.calendar_shape(True)),
             ("GET", "/api/photos", self.photo_shape(False)),
@@ -66,20 +66,22 @@ class DashboardHttpContractTests(unittest.TestCase):
     def test_current_raw_query_parser_keeps_its_exact_value_rules(self):
         cases = (
             ("percent", "/api/weather/places?query=North%20Bay", "North%20Bay"),
+            ("unicode", "/api/weather/places?query=M%C3%BCnchen", "M%C3%BCnchen"),
+            ("ampersand", "/api/weather/places?query=One%26Two", "One%26Two"),
             ("double", "/api/weather/places?query=North%2520Bay", "North%2520Bay"),
             ("plus-escape", "/api/weather/places?query=one%2Btwo", "one%2Btwo"),
             ("equals-escape", "/api/weather/places?query=one%3Dtwo", "one%3Dtwo"),
             ("literal-plus", "/api/weather/places?query=one+two", "one+two"),
             ("duplicate", "/api/weather/places?query=first&query=last", "last"),
             ("empty", "/api/weather/places?query=", ""),
-            ("bare", "/api/weather/places?query", ""),
+            ("bare", "/api/weather/places?query", None),
         )
 
         for name, path, expected in cases:
             with self.subTest(name=name, path=path):
                 status, _, body = self.server.request("GET", path, self.server.api_headers())
                 self.assertEqual(status, 200)
-                self.assertEqual(json.loads(body), {"query": expected})
+                self.assertEqual(json.loads(body), self.places_shape(expected))
 
     def test_api_accepts_the_canonical_origin_and_same_origin_fetch_metadata(self):
         headers = self.server.api_headers(Origin="http://127.0.0.1:8765", **{"Sec-Fetch-Site": "same-origin"})
@@ -143,6 +145,20 @@ class DashboardHttpContractTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"actionError": "Photo not found."})
+
+    def test_favourite_io_failure_stays_a_success_body_with_action_error(self):
+        status, _, body = self.server.request(
+            "POST", "/api/photos/favourite?id=missing&value=1", self.server.api_headers())
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"actionError": "Photo not found."})
+
+    def test_settings_action_error_keeps_its_exact_json_body(self):
+        status, _, body = self.server.request(
+            "POST", "/api/settings/action?action=brightness&level=101", self.server.api_headers())
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"error": "Invalid brightness."})
 
     def test_favourite_json_serialization_failure_is_an_empty_bad_request(self):
         status, _, body = self.server.request(
@@ -280,25 +296,46 @@ class DashboardHttpContractTests(unittest.TestCase):
                 self.assertEqual(headers["referrer-policy"], "no-referrer")
                 self.assertEqual(headers["x-content-type-options"], "nosniff")
                 self.assertEqual(int(headers["content-length"]), len(body))
+        self.assertEqual(responses[0][1]["content-type"], "application/json; charset=utf-8")
+        self.assertEqual(responses[1][1]["content-type"], "text/plain; charset=utf-8")
+        self.assertEqual(responses[2][1]["content-type"], "text/plain; charset=utf-8")
+        self.assertEqual(responses[3][1]["content-type"], "text/plain; charset=utf-8")
+        self.assertEqual(responses[4][1]["content-type"], "text/plain; charset=utf-8")
+        self.assertEqual(responses[5][1]["content-type"], "text/html")
+        self.assertEqual(responses[6][1]["content-type"], "image/jpeg")
 
     @staticmethod
-    def weather_shape():
+    def weather_shape(status="available", label="Oslo", unit="celsius"):
         return {
-            "status": "available", "location": {"name": "Oslo"}, "temperatureUnit": "celsius",
+            "status": status,
+            "location": {"source": "automatic" if label == "Bergen" else "manual", "label": label,
+                         "latitude": 59.9, "longitude": 10.7, "timezone": "Europe/Oslo",
+                         "updatedAt": 1743670000},
+            "temperatureUnit": unit,
             "lastSuccess": 1743670000, "failureCategory": None, "diagnostics": None,
-            "current": {"temperature_2m": 18.5, "conditionCode": 2, "precipitation": 0},
-            "hourly": [{"time": "2025-04-03T12:00", "temperature_2m": 19.0, "conditionCode": 2}],
-            "clock": {"warning": False, "detail": "HomeHQ uses the Frameo's Android time and time zone."},
+            "current": {"temperature_2m": 18.5, "weatherCode": 2, "conditionCode": 2, "precipitation": 0},
+            "hourly": [{"time": "2025-04-03T12:00", "temperature_2m": 19.0,
+                        "weatherCode": 2, "conditionCode": 2}],
+            "clock": {"warning": False, "category": None, "lastChecked": 1743670000,
+                      "verification": "available", "verificationDetail": "Trusted time checked.",
+                      "recoveryReason": None, "automaticTimeEnabled": True,
+                      "automaticTimeZoneEnabled": True, "secureSettingsGranted": True,
+                      "wifiConnected": True, "timeZoneId": "Europe/Oslo",
+                      "detail": "HomeHQ uses the Frameo's Android time and time zone."},
         }
 
     @staticmethod
     def calendar_shape(manual):
         return {
             "revision": 4, "configured": True, "hasSnapshot": True, "loading": False,
-            "checking": False, "lastChecked": 1743670000, "dueAt": 1743673600, "error": None,
-            "manualRefresh": manual,
-            "events": [{"id": "event-1", "title": "Fixture event", "startsAt": 1743670800}],
+            "checking": manual, "lastChecked": 1743670000, "dueAt": 1743673600, "error": None,
         }
+
+    @staticmethod
+    def places_shape(query):
+        if query is None:
+            return {"places": []}
+        return {"places": [{"id": "fixture-place", "name": query, "latitude": 59.9, "longitude": 10.7}]}
 
     @staticmethod
     def photo_shape(favourite):

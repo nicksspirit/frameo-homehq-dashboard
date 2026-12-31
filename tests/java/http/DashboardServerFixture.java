@@ -17,7 +17,7 @@ public final class DashboardServerFixture {
     final boolean[] failPhotoSerialization = {false};
     final boolean[] favourite = {false};
     final boolean[] deleted = {false};
-    final boolean[] manualRefresh = {false};
+    final boolean[] calendarChecking = {false};
     File display = photoFile("display", new byte[]{(byte) 0xff, (byte) 0xd8, 0x11, 0x22, (byte) 0xff, (byte) 0xd9});
     File thumbnail = photoFile("thumbnail", new byte[]{(byte) 0xff, (byte) 0xd8, 0x33, 0x44, (byte) 0xff, (byte) 0xd9});
     DashboardServer server = new DashboardServer(
@@ -31,12 +31,12 @@ public final class DashboardServerFixture {
           @Override public String read(Map<String, String> query) throws IOException {
             if (query.containsKey("database")) throw new android.database.SQLException("Fixture database failure.");
             if ("io-failure".equals(query.get("from"))) throw new IOException("Invalid calendar range.");
-            return calendarState(manualRefresh[0]);
+            return calendarState(false);
           }
-          @Override public void refresh(boolean manual) { manualRefresh[0] = manual; }
+          @Override public void refresh(boolean manual) { calendarChecking[0] = manual; }
           @Override public String state() {
-            String result = calendarState(manualRefresh[0]);
-            manualRefresh[0] = false;
+            String result = calendarState(calendarChecking[0]);
+            calendarChecking[0] = false;
             return result;
           }
         },
@@ -89,17 +89,16 @@ public final class DashboardServerFixture {
           @Override public int brightness() { return 73; }
         },
         new DashboardServer.WeatherActions() {
-          @Override public String state() { return "{\"status\":\"available\",\"location\":{\"name\":\"Oslo\"},"
-              + "\"temperatureUnit\":\"celsius\",\"lastSuccess\":1743670000,\"failureCategory\":null,"
-              + "\"diagnostics\":null,\"current\":{\"temperature_2m\":18.5,\"conditionCode\":2,"
-              + "\"precipitation\":0},\"hourly\":[{\"time\":\"2025-04-03T12:00\","
-              + "\"temperature_2m\":19.0,\"conditionCode\":2}],\"clock\":{\"warning\":false,"
-              + "\"detail\":\"HomeHQ uses the Frameo's Android time and time zone.\"}}"; }
-          @Override public String refresh() { return "{\"status\":\"loading\"}"; }
-          @Override public String unit(String value) { return "{\"temperatureUnit\":" + quote(value) + "}"; }
-          @Override public String automaticLocation() { return "{\"status\":\"loading\"}"; }
-          @Override public String places(String query) { return "{\"query\":" + quote(query) + "}"; }
-          @Override public String selectPlace(String id) { return "{\"location\":" + quote(id) + "}"; }
+          @Override public String state() { return weatherJson("available", "Oslo", "celsius"); }
+          @Override public String refresh() { return weatherJson("loading", "Oslo", "celsius"); }
+          @Override public String unit(String value) { return weatherJson("available", "Oslo", value); }
+          @Override public String automaticLocation() { return weatherJson("available", "Bergen", "celsius"); }
+          @Override public String places(String query) {
+            if (query == null) return "{\"places\":[]}";
+            return "{\"places\":[{\"id\":\"fixture-place\",\"name\":" + quote(query)
+                + ",\"latitude\":59.9,\"longitude\":10.7}]}";
+          }
+          @Override public String selectPlace(String id) { return weatherJson("available", id, "celsius"); }
         }, 0, SESSION, IMAGE);
     Runtime.getRuntime().addShutdownHook(new Thread(() -> {
       server.close();
@@ -110,11 +109,26 @@ public final class DashboardServerFixture {
     System.out.flush();
   }
 
-  private static String calendarState(boolean manual) {
+  private static String calendarState(boolean checking) {
     return "{\"revision\":4,\"configured\":true,\"hasSnapshot\":true,\"loading\":false,"
-        + "\"checking\":false,\"lastChecked\":1743670000,\"dueAt\":1743673600,\"error\":null,"
-        + "\"manualRefresh\":" + manual + ",\"events\":[{\"id\":\"event-1\","
-        + "\"title\":\"Fixture event\",\"startsAt\":1743670800}]}";
+        + "\"checking\":" + checking + ",\"lastChecked\":1743670000,\"dueAt\":1743673600,\"error\":null}";
+  }
+
+  private static String weatherJson(String status, String label, String unit) {
+    String source = "Bergen".equals(label) ? "automatic" : "manual";
+    return "{\"status\":" + quote(status) + ",\"location\":{\"source\":" + quote(source)
+        + ",\"label\":" + quote(label) + ",\"latitude\":59.9,\"longitude\":10.7,"
+        + "\"timezone\":\"Europe/Oslo\",\"updatedAt\":1743670000},\"temperatureUnit\":" + quote(unit)
+        + ",\"lastSuccess\":1743670000,\"failureCategory\":null,\"diagnostics\":null,"
+        + "\"current\":{\"temperature_2m\":18.5,\"weatherCode\":2,\"conditionCode\":2,"
+        + "\"precipitation\":0},\"hourly\":[{\"time\":\"2025-04-03T12:00\","
+        + "\"temperature_2m\":19.0,\"weatherCode\":2,\"conditionCode\":2}],"
+        + "\"clock\":{\"warning\":false,\"category\":null,\"lastChecked\":1743670000,"
+        + "\"verification\":\"available\",\"verificationDetail\":\"Trusted time checked.\","
+        + "\"recoveryReason\":null,\"automaticTimeEnabled\":true,"
+        + "\"automaticTimeZoneEnabled\":true,\"secureSettingsGranted\":true,"
+        + "\"wifiConnected\":true,\"timeZoneId\":\"Europe/Oslo\","
+        + "\"detail\":\"HomeHQ uses the Frameo's Android time and time zone.\"}}";
   }
 
   private static File photoFile(String name, byte[] contents) throws IOException {
