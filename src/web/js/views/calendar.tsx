@@ -78,7 +78,7 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
   clock: Date; select: SelectEvent; showOverlap: (ids: string[]) => void; period: string; scrollToClock: number;
   active: boolean;
 }) {
-  const grid = useRef<HTMLDivElement>(null);
+  const firstTrack = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const [columnWidth, setColumnWidth] = useState(150);
   const schedules = useMemo(() => days.map(day => ({
@@ -88,7 +88,7 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
 
   useLayoutEffect(() => {
     if (!active) return;
-    const column = grid.current?.querySelector<HTMLElement>('.p-cal-track');
+    const column = firstTrack.current;
     const measure = () => {
       if (column?.offsetWidth) setColumnWidth(column.offsetWidth);
     };
@@ -116,10 +116,13 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
         <EventButton key={event.id} event={event} select={select} />)}</div>)}</div>
     <div class={styles['p-cal-scroll']} ref={scroll} aria-label="Timed events" tabIndex={0}
       onScroll={event => { saveCalendarScroll(period, event.currentTarget.scrollTop); }}>
-      <div class={styles['p-cal-grid']} ref={grid}>
+      <div class={styles['p-cal-grid']}>
         <div class={styles['p-cal-hours']}>{Array.from({ length: 24 }, (_, hour) =>
           <div key={hour}>{hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}</div>)}</div>
-        {days.map((day, index) => <div class={styles['p-cal-track']} key={dateKey(day)}>
+        {days.map((day, index) => <div class={styles['p-cal-track']} key={dateKey(day)}
+          ref={index === 0 ? firstTrack : undefined}
+          data-testid={index === 0 ? 'calendar-track' : undefined}
+          data-column-width={index === 0 ? columnWidth : undefined}>
           {schedules[index].timed.map(group =>
             group.lanes.length > 1 && columnWidth / group.lanes.length < minimumLane
               ? <button type="button" key={group.slots[0].event.id} class={`${styles['p-cal-event']} ${styles['p-cal-overflow']}`}

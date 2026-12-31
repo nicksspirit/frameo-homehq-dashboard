@@ -99,6 +99,8 @@ async function startFixture() {
   let weather = availableWeather();
   let calendarEvents = [];
   let photoRecords = [];
+  let holdPhotoLoad = false;
+  const pendingPhotoResponses = [];
   const slowPhotoResponses = [];
   let brightness = 65;
   let placesError = null;
@@ -132,6 +134,10 @@ async function startFixture() {
         return;
       }
       if (url.pathname === '/api/photos' && request.method === 'GET') {
+        if (holdPhotoLoad) {
+          pendingPhotoResponses.push(() => json(response, 200, photoPayload(photoRecords)));
+          return;
+        }
         json(response, 200, photoPayload(photoRecords));
         return;
       }
@@ -242,6 +248,8 @@ async function startFixture() {
     setWeather(value) { weather = value; },
     setCalendarEvents(value) { calendarEvents = value; },
     setPhotos(value) { photoRecords = value; },
+    holdPhotoLoad(value) { holdPhotoLoad = value; },
+    releasePhotoLoad() { holdPhotoLoad = false; while (pendingPhotoResponses.length) pendingPhotoResponses.shift()(); },
     get slowPhotoCount() { return slowPhotoResponses.length; },
     releaseSlowPhotos() { while (slowPhotoResponses.length) slowPhotoResponses.shift()(); },
     async stop() { await new Promise(resolve => server.close(resolve)); },
@@ -764,6 +772,9 @@ test('Calendar opens event details and selects an event from the overlap Floatin
     { id: 'overlap-three', title: 'Repair estimate', start: at(11, 30), end: at(12, 30), allDay: false },
   ]);
   await withFixtureDashboard(fixture, async browser => {
+    await browser.send('Emulation.setDeviceMetricsOverride', {
+      width: 900, height: 800, deviceScaleFactor: 1, mobile: false,
+    });
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 8, 0) })");
     await browser.clickText('Calendar', 'nav');
     await browser.waitFor("document.querySelector('#view-calendar [aria-label^=\"Library visit\"]')");
@@ -776,12 +787,60 @@ test('Calendar opens event details and selects an event from the overlap Floatin
     await browser.clickText('Close', '#floating-dialog');
 
     await browser.clickText('Week', '#view-calendar');
+    await browser.waitFor("document.querySelector('#view-calendar [data-testid=calendar-track][data-column-width]')");
+    const track = await browser.evaluate(`(() => {
+      const column = document.querySelector('#view-calendar [data-testid=calendar-track]');
+      return { actual: column.offsetWidth, measured: Number(column.dataset.columnWidth) };
+    })()`);
+    assert.equal(track.measured, track.actual);
+    assert.ok(track.measured < 150, JSON.stringify(track));
     await browser.waitFor("document.querySelector('#view-calendar [aria-label=\"Show 3 overlapping events\"]')");
     await browser.evaluate("document.querySelector('#view-calendar [aria-label=\"Show 3 overlapping events\"]').click()");
     await browser.waitFor("document.querySelector('#floating-dialog h2')?.textContent === 'Overlapping events'");
     assert.match(await browser.evaluate("document.querySelector('#floating-dialog').textContent"), /Garden delivery/);
     await browser.clickText('School call', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog h2')?.textContent === 'School call'");
+  });
+});
+
+test('Hidden Photos reconciles a late library response without advancing an empty deck', async () => {
+  const fixture = await startFixture();
+  fixture.holdPhotoLoad(true);
+  fixture.setPhotos(photoSet('late-library', 3));
+  await withFixtureDashboard(fixture, async browser => {
+    await waitForFixtureCall(fixture, call => call.path === '/api/photos');
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-stage][data-active=true]')");
+    await browser.clickText('Calendar', 'nav');
+    fixture.releasePhotoLoad();
+    await browser.waitFor("!document.querySelector('#view-photos').textContent.includes('Loading photos…')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide]') === null"), true);
+
+    await browser.clickText('Photos', 'nav');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').naturalWidth"), 160);
+  });
+});
+
+test('Portrait Cover photos fit within the slideshow without cropping', async () => {
+  const fixture = await startFixture();
+  const photo = {
+    id: 'portrait-cover', title: 'Portrait photo', fav: false, width: 600, height: 900,
+    url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='900'%3E%3Crect width='600' height='900' fill='%23345446'/%3E%3C/svg%3E",
+    thumbnailUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='120'%3E%3Crect width='80' height='120' fill='%23345446'/%3E%3C/svg%3E",
+  };
+  fixture.setPhotos([photo]);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Cover', '#view-photos [aria-label="Photo layout"]');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=cover] img[data-primary-image=true]')?.naturalWidth === 600");
+    const image = await browser.evaluate(`(() => {
+      const element = document.querySelector('#view-photos [data-primary-image=true]');
+      const bounds = element.getBoundingClientRect();
+      return { fit: getComputedStyle(element).objectFit, ratio: bounds.width / bounds.height };
+    })()`);
+    assert.equal(image.fit, 'contain');
+    assert.ok(Math.abs(image.ratio - 2 / 3) < 0.02, JSON.stringify(image));
   });
 });
 

@@ -69,12 +69,27 @@ function safeLayout(layout: RenderedLayout, count: number): RenderedLayout {
 
 function takePhoto(queue: string[], photos: DeckPhoto[], excluded: Set<string>): string | undefined {
   const found = queue.findIndex(id => !excluded.has(id) && photos.some(photo => photo.id === id));
-  if (found < 0) return photos.find(photo => !excluded.has(photo.id))?.id;
+  if (found < 0) return undefined;
   return queue.splice(found, 1)[0];
 }
 
+function takeAdditionalPhoto(
+  queue: string[],
+  photos: DeckPhoto[],
+  preferred: DeckPhoto[],
+  excluded: Set<string>,
+  now: Date,
+  random: RandomSource,
+): string | undefined {
+  const take = () => takePhoto(queue, preferred, excluded) ?? takePhoto(queue, photos, excluded);
+  const selected = take();
+  if (selected) return selected;
+  queue.push(...queueFor(photos, now, random));
+  return take();
+}
+
 function pickSlide(deck: SlideshowDeck, photos: DeckPhoto[], now: Date, random: RandomSource) {
-  if (!deck.queue.length) deck.queue = queueFor(photos, now, random);
+  if (!deck.queue.some(id => photos.some(photo => photo.id === id))) deck.queue = queueFor(photos, now, random);
   const firstId = takePhoto(deck.queue, photos, new Set());
   if (!firstId) return null;
   const first = photos.find(photo => photo.id === firstId)!;
@@ -86,11 +101,14 @@ function pickSlide(deck: SlideshowDeck, photos: DeckPhoto[], now: Date, random: 
   if (layout === 'pair' || layout === 'collage') {
     const excluded = new Set(selected);
     const similar = photos.filter(photo => (photo.height > photo.width) === (first.height > first.width));
-    const sibling = similar.find(photo => !excluded.has(photo.id)) ?? photos.find(photo => !excluded.has(photo.id));
-    if (sibling) selected.push(sibling.id);
+    const sibling = takeAdditionalPhoto(deck.queue, photos, similar, excluded, now, random);
+    if (sibling) {
+      selected.push(sibling);
+      excluded.add(sibling);
+    }
     if (layout === 'collage') {
-      const third = photos.find(photo => !selected.includes(photo.id));
-      if (third) selected.push(third.id);
+      const third = takeAdditionalPhoto(deck.queue, photos, photos, excluded, now, random);
+      if (third) selected.push(third);
     }
   }
   const safe = safeLayout(layout, selected.length);

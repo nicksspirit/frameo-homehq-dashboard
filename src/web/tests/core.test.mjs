@@ -55,6 +55,25 @@ test('manual layout changes and captions stay in deck state', () => {
   assert.equal(toggleDeckCaptions(collage).showCaptions, false);
 });
 
+test('Pair and Collage select every photo from the weighted queue', () => {
+  const now = new Date(2026, 0, 1);
+  const photos = [
+    { id: 'anchor', fav: false, width: 1200, height: 800, url: '/anchor', thumbnailUrl: '/anchor-thumb' },
+    { id: 'regular', fav: false, width: 1200, height: 800, url: '/regular', thumbnailUrl: '/regular-thumb' },
+    { id: 'favourite', fav: true, width: 1200, height: 800, url: '/favourite', thumbnailUrl: '/favourite-thumb' },
+    { id: 'on-this-day', fav: false, date: '2024-01-01', width: 1200, height: 800,
+      url: '/on-this-day', thumbnailUrl: '/on-this-day-thumb' },
+  ];
+  const pairDeck = { ...createSlideshowDeck('pair'), queue: ['anchor', 'favourite', 'favourite', 'regular'] };
+  const pair = advanceDeck(pairDeck, photos, now, () => 0.5);
+  assert.deepEqual(pair.current.photoIds, ['anchor', 'favourite']);
+
+  const collageDeck = { ...createSlideshowDeck('collage'),
+    queue: ['anchor', 'on-this-day', 'on-this-day', 'favourite', 'favourite', 'regular'] };
+  const collage = advanceDeck(collageDeck, photos, now, () => 0.5);
+  assert.deepEqual(collage.current.photoIds, ['anchor', 'on-this-day', 'favourite']);
+});
+
 test('Auto chooses a layout for each photo and falls back when the library is small', () => {
   const now = new Date(2026, 0, 1);
   const randomValues = [0, 0, 0.3, 0.8];

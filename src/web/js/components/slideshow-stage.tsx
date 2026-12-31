@@ -67,7 +67,7 @@ function Slide({ deck, library, revealed, now }: { deck: SlideshowDeck; library:
         <time dateTime={first.date || ''}>{first.date || ''}</time></figcaption>
     </figure>
   </div>;
-  if (first.height > first.width) return <div class={slideClass} data-testid="slideshow-slide" data-layout="cover" data-revealed={revealed}>
+  if (first.height > first.width) return <div class={`${slideClass} ${styles['slide--fit']}`} data-testid="slideshow-slide" data-layout="cover" data-revealed={revealed}>
     <SlideImage photo={first} className={styles.blurfill} /><SlideImage photo={first} full className={styles.fitimg} />{caption}
   </div>;
   return <div class={slideClass} data-testid="slideshow-slide" data-layout="cover" data-revealed={revealed}><KineticPhoto photo={first} />{caption}</div>;
@@ -92,10 +92,10 @@ export function SlideshowStage({
 
   useEffect(() => {
     const synchronized = syncDeckLibrary(deck.peek(), library);
-    deck.value = synchronized.current || library.length === 0
-      ? synchronized
-      : advanceDeck(synchronized, library, now);
-  }, [deck, library]);
+    deck.value = active && !synchronized.current && library.length > 0
+      ? advanceDeck(synchronized, library, now)
+      : synchronized;
+  }, [active, deck, library]);
 
   useEffect(() => {
     if (!active || !library.length) return;
