@@ -8,18 +8,19 @@ import {
 } from '../core/slideshow-deck';
 import { photos } from '../photo-client';
 import type { PhotoRecord } from '../photo-client';
+import styles from '../../css/views/photos.module.css';
 
 function photoFor(id: string, library: PhotoRecord[]) {
   return library.find(photo => photo.id === id);
 }
 
 function SlideImage({ photo, full = false, className = '' }: { photo: PhotoRecord; full?: boolean; className?: string }) {
-  return <img class={className} src={full ? photo.url : photo.thumbnailUrl || photo.url} alt=""
-    onError={event => event.currentTarget.classList.add('is-broken')} />;
+  return <img class={className} data-primary-image={full ? 'true' : undefined} src={full ? photo.url : photo.thumbnailUrl || photo.url} alt=""
+    onError={event => event.currentTarget.classList.add(styles['is-broken'])} />;
 }
 
 function KineticPhoto({ photo, still = false }: { photo: PhotoRecord; still?: boolean }) {
-  return <div class={`kb${still ? ' kb--still' : ''}`}>
+  return <div class={still ? `${styles.kb} ${styles['kb--still']}` : styles.kb}>
     <SlideImage photo={photo} full />
   </div>;
 }
@@ -35,9 +36,10 @@ function Caption({ photos: slidePhotos, layout, now }: { photos: PhotoRecord[]; 
   const captionParts = [onThisDay ? 'On this day' : '', yearDifference > 0 ? `${yearDifference} ${yearDifference === 1 ? 'year' : 'years'} ago` : '', first.place || '']
     .filter(Boolean);
   if (!label && !captionParts.length) return null;
-  return <div class={`cap cap--${layout === 'pair' || layout === 'collage' ? 'm' : 'l'}`}>
-    <div class="cap-kicker">{captionParts.join(' · ')}</div>
-    <div class="cap-date serif">{slidePhotos.length > 1 && validDate
+  const captionSize = layout === 'pair' || layout === 'collage' ? 'm' : 'l';
+  return <div class={`${styles.cap} ${styles['cap--' + captionSize]}`}>
+    <div class={styles['cap-kicker']}>{captionParts.join(' · ')}</div>
+    <div class={`serif ${styles['cap-date']}`}>{slidePhotos.length > 1 && validDate
       ? validDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : label}</div>
   </div>;
 }
@@ -48,27 +50,27 @@ function Slide({ deck, library, revealed, now }: { deck: SlideshowDeck; library:
   if (!slidePhotos.length) return null;
   const first = slidePhotos[0];
   const caption = deck.showCaptions ? <Caption photos={slidePhotos} layout={deck.current.layout} now={now} /> : null;
-  const slideClass = `slide slide--${deck.current.layout}${revealed ? ' is-in' : ''}`;
-  if (deck.current.layout === 'pair') return <div class={slideClass}>
-    {slidePhotos.slice(0, 2).map(photo => <div class="pane" key={photo.id}><KineticPhoto photo={photo} still /></div>)}{caption}
+  const slideClass = `${styles.slide} ${styles['slide--' + deck.current.layout]}`;
+  if (deck.current.layout === 'pair') return <div class={slideClass} data-testid="slideshow-slide" data-layout="pair" data-revealed={revealed}>
+    {slidePhotos.slice(0, 2).map(photo => <div class={styles.pane} key={photo.id}><KineticPhoto photo={photo} still /></div>)}{caption}
   </div>;
-  if (deck.current.layout === 'collage') return <div class={slideClass}>
-    {slidePhotos.slice(0, 3).map((photo, index) => <div class={`pane pane--${['a', 'b', 'c'][index]}`} key={photo.id}>
+  if (deck.current.layout === 'collage') return <div class={slideClass} data-testid="slideshow-slide" data-layout="collage" data-revealed={revealed}>
+    {slidePhotos.slice(0, 3).map((photo, index) => <div class={`${styles.pane} ${styles['pane--' + ['a', 'b', 'c'][index]]}`} key={photo.id}>
       <KineticPhoto photo={photo} still />
     </div>)}{caption}
   </div>;
-  if (deck.current.layout === 'polaroid') return <div class={slideClass}>
-    <SlideImage photo={first} className="blurfill" />
-    <figure class={`polaroid polaroid--${first.height > first.width ? 'p' : 'l'}`}>
-      <div class="polaroid-img"><SlideImage photo={first} full /></div>
+  if (deck.current.layout === 'polaroid') return <div class={slideClass} data-testid="slideshow-slide" data-layout="polaroid" data-revealed={revealed}>
+    <SlideImage photo={first} className={styles.blurfill} />
+    <figure class={`${styles.polaroid} ${styles['polaroid--' + (first.height > first.width ? 'p' : 'l')]}`}>
+      <div class={styles['polaroid-img']}><SlideImage photo={first} full /></div>
       <figcaption class="serif"><span>{first.title || first.place || ''}</span>
         <time dateTime={first.date || ''}>{first.date || ''}</time></figcaption>
     </figure>
   </div>;
-  if (first.height > first.width) return <div class={slideClass}>
-    <SlideImage photo={first} className="blurfill" /><SlideImage photo={first} full className="fitimg" />{caption}
+  if (first.height > first.width) return <div class={slideClass} data-testid="slideshow-slide" data-layout="cover" data-revealed={revealed}>
+    <SlideImage photo={first} className={styles.blurfill} /><SlideImage photo={first} full className={styles.fitimg} />{caption}
   </div>;
-  return <div class={slideClass}><KineticPhoto photo={first} />{caption}</div>;
+  return <div class={slideClass} data-testid="slideshow-slide" data-layout="cover" data-revealed={revealed}><KineticPhoto photo={first} />{caption}</div>;
 }
 
 export function SlideshowStage({
@@ -92,7 +94,7 @@ export function SlideshowStage({
     const synchronized = syncDeckLibrary(deck.peek(), library);
     deck.value = synchronized.current || library.length === 0
       ? synchronized
-    : advanceDeck(synchronized, library, now);
+      : advanceDeck(synchronized, library, now);
   }, [deck, library]);
 
   useEffect(() => {
@@ -106,7 +108,7 @@ export function SlideshowStage({
 
   useEffect(() => {
     if (!active || !currentKey) return;
-    const image = root.current?.querySelector<HTMLImageElement>('.slide img:not(.blurfill)');
+    const image = root.current?.querySelector<HTMLImageElement>(`.${styles.slide} img:not(.${styles.blurfill})`);
     if (!image) return;
     let complete = false;
     const reveal = () => {
@@ -129,7 +131,7 @@ export function SlideshowStage({
     };
   }, [active, currentKey]);
 
-  return <div class="photo-slides" aria-label="Photo slideshow" data-active={active} ref={root}>
+  return <div class={styles['photo-slides']} aria-label="Photo slideshow" data-testid="slideshow-stage" data-active={active} ref={root}>
     <Slide deck={state} library={library} revealed={revealedSlide === currentKey && Boolean(currentKey)} now={now} />
   </div>;
 }

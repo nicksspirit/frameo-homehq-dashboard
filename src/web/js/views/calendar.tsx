@@ -4,30 +4,32 @@ import { computed, signal } from '@preact/signals';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { calendarSnapshot, calendarStatus, dateKey, requestCalendarRange, refreshCalendar } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
-import '../../css/views/calendar.css';
-import '../../css/views/calendar-live.css';
+import {
+  calendarDateRange,
+  calendarOverlapGroups,
+  calendarPeriodKey,
+  eventsForCalendarDay,
+  shiftCalendarFocus,
+  type CalendarViewMode,
+} from '../core/calendar';
+import { calendarViewState, focusCalendarDate, resetCalendarScroll, saveCalendarScroll, selectCalendarMode } from '../calendar-store';
+import styles from '../../css/views/calendar.module.css';
 
 const views = [['day', 'Today', 1], ['3day', '3 Day', 3], ['week', 'Week', 7], ['month', 'Month', 1]] as const;
-type ViewMode = typeof views[number][0];
+type ViewMode = CalendarViewMode;
 type SelectEvent = (id: string) => void;
 type Schedule = { days: Date[]; events: CalendarEvent[] };
-type TimedSlot = { event: CalendarEvent; top: number; bottom: number; lane: number };
-type OverlapGroup = { slots: TimedSlot[]; lanes: number[]; top: number; bottom: number };
 
 let app: Dashboard;
 const hourHeight = 80;
 const minimumCard = 36;
 const minimumLane = 110;
 const colors = new Set(['transparent', 'inherit', 'initial', 'unset', 'currentcolor']);
-const mode = signal<ViewMode>('day');
-const selected = signal<Date | null>(null);
 const now = signal<Date | null>(null);
 const connected = computed(() => calendarStatus.value.hasSnapshot ?? calendarStatus.value.configured);
-let scrollPosition: { period: string; top: number } | null = null;
 
 const add = (date: Date, days: number) => app.addDays(date, days);
 const sameDay = (left: Date, right: Date) => app.sameDay(left, right);
-const weekday = (day: Date) => (day.getDay() + 6) % 7;
 const hourPoint = (time: Date) => (time.getHours() + time.getMinutes() / 60) * hourHeight;
 const dayLabel = (date: Date) => app.fmt.month(date) + ' ' + date.getDate();
 
@@ -37,15 +39,7 @@ function eventColor(event: CalendarEvent) {
 }
 
 function datesFor(view: ViewMode, focus: Date) {
-  const count = views.find(([key]) => key === view)?.[2] ?? 1;
-  if (view === 'month') {
-    const first = new Date(focus.getFullYear(), focus.getMonth(), 1);
-    const last = new Date(focus.getFullYear(), focus.getMonth() + 1, 0);
-    const start = add(first, -weekday(first));
-    return Array.from({ length: Math.ceil((weekday(first) + last.getDate()) / 7) * 7 }, (_, i) => add(start, i));
-  }
-  const start = view === 'week' ? add(focus, -weekday(focus)) : focus;
-  return Array.from({ length: count }, (_, i) => add(start, i));
+  return calendarDateRange(view, focus).days;
 }
 
 function dateHeading(view: ViewMode, focus: Date, days: Date[]) {
@@ -57,10 +51,7 @@ function dateHeading(view: ViewMode, focus: Date, days: Date[]) {
 }
 
 function eventsOn(events: CalendarEvent[], day: Date, allDay: boolean) {
-  const end = add(day, 1);
-  return events.filter(event => event.allDay === allDay && event.start < end
-    && (event.end > day || (event.start >= day && +event.start === +event.end)))
-    .sort((left, right) => +left.start - +right.start || +right.end - +left.end);
+  return eventsForCalendarDay(events, day, allDay);
 }
 
 function eventTime(event: CalendarEvent, date = event.start) {
@@ -73,30 +64,11 @@ function eventTime(event: CalendarEvent, date = event.start) {
 }
 
 function placeEvents(events: CalendarEvent[], day: Date) {
-  const nextDay = add(day, 1);
-  const slots = events.map(event => {
-    const top = event.start <= day ? 0 : hourPoint(event.start);
-    const stop = event.end >= nextDay ? 24 * hourHeight : hourPoint(event.end);
-    return { event, top, bottom: Math.max(stop, top + minimumCard) };
-  }).sort((a, b) => a.top - b.top || b.bottom - a.bottom);
-  const groups: OverlapGroup[] = [];
-  for (const slot of slots) {
-    let group = groups[groups.length - 1];
-    if (!group || group.bottom <= slot.top) {
-      group = { slots: [], lanes: [], top: slot.top, bottom: slot.bottom };
-      groups.push(group);
-    }
-    let lane = group.lanes.findIndex(end => end <= slot.top);
-    if (lane < 0) lane = group.lanes.length;
-    group.lanes[lane] = slot.bottom;
-    group.bottom = Math.max(group.bottom, slot.bottom);
-    group.slots.push({ ...slot, lane });
-  }
-  return groups;
+  return calendarOverlapGroups(events, day, hourHeight, minimumCard);
 }
 
 function EventButton({ event, style, select }: { event: CalendarEvent; style?: JSX.CSSProperties; select: SelectEvent }) {
-  return <button type="button" class="p-cal-event" style={{ ...style, '--event-color': eventColor(event) }}
+  return <button type="button" class={styles['p-cal-event']} style={{ ...style, '--event-color': eventColor(event) }}
     aria-label={event.title + ', ' + eventTime(event)} onClick={() => select(event.id)}>
     <span>{event.title}</span>{!event.allDay && <small>{eventTime(event)}</small>}
   </button>;
@@ -130,25 +102,27 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
     if (!active) return;
     const includesToday = days.some(day => sameDay(day, clock));
     if (!scroll.current) return;
-    scroll.current.scrollTop = scrollPosition?.period === period ? scrollPosition.top
+    const saved = calendarViewState.value.scrollPositions[period];
+    scroll.current.scrollTop = saved !== undefined ? saved
       : includesToday ? Math.max(0, hourPoint(clock) - hourHeight) : 0;
   }, [period, scrollToClock, active]);
 
-  return <div class="p-cal-timeline" style={{ '--days': days.length, '--hour': hourHeight + 'px' }}>
-    <div class="p-cal-days"><span />{days.map(day => <div key={dateKey(day)}
-      class={sameDay(day, clock) ? 'p-cal-today' : ''}>{app.fmt.dayShort(day)} <strong>{day.getDate()}</strong></div>)}</div>
-    <div class="p-cal-all"><span>All day</span>{days.map((day, index) =>
+  return <div class={styles['p-cal-timeline']} style={{ '--days': days.length, '--hour': hourHeight + 'px' }}>
+    <div class={styles['p-cal-days']}><span />{days.map(day => <div key={dateKey(day)}
+      class={sameDay(day, clock) ? styles['p-cal-today'] : ''} data-calendar-today={sameDay(day, clock) ? 'true' : undefined}>
+      {app.fmt.dayShort(day)} <strong>{day.getDate()}</strong></div>)}</div>
+    <div class={styles['p-cal-all']} data-testid="calendar-all-day"><span>All day</span>{days.map((day, index) =>
       <div key={dateKey(day)}>{schedules[index].allDay.map(event =>
         <EventButton key={event.id} event={event} select={select} />)}</div>)}</div>
-    <div class="p-cal-scroll" ref={scroll} aria-label="Timed events" tabIndex={0}
-      onScroll={event => { scrollPosition = { period, top: event.currentTarget.scrollTop }; }}>
-      <div class="p-cal-grid" ref={grid}>
-        <div class="p-cal-hours">{Array.from({ length: 24 }, (_, hour) =>
+    <div class={styles['p-cal-scroll']} ref={scroll} aria-label="Timed events" tabIndex={0}
+      onScroll={event => { saveCalendarScroll(period, event.currentTarget.scrollTop); }}>
+      <div class={styles['p-cal-grid']} ref={grid}>
+        <div class={styles['p-cal-hours']}>{Array.from({ length: 24 }, (_, hour) =>
           <div key={hour}>{hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}</div>)}</div>
-        {days.map((day, index) => <div class="p-cal-track" key={dateKey(day)}>
+        {days.map((day, index) => <div class={styles['p-cal-track']} key={dateKey(day)}>
           {schedules[index].timed.map(group =>
             group.lanes.length > 1 && columnWidth / group.lanes.length < minimumLane
-              ? <button type="button" key={group.slots[0].event.id} class="p-cal-event p-cal-overflow"
+              ? <button type="button" key={group.slots[0].event.id} class={`${styles['p-cal-event']} ${styles['p-cal-overflow']}`}
                 aria-label={'Show ' + group.slots.length + ' overlapping events'}
                 style={{ top: group.top, '--event-color': eventColor(group.slots[0].event) }}
                 onClick={() => showOverlap(group.slots.map(slot => slot.event.id))}>+{group.slots.length} more</button>
@@ -159,7 +133,7 @@ function TimedGrid({ days, events, clock, select, showOverlap, period, scrollToC
                   width: 'calc(' + 100 / group.lanes.length + '% - 6px)',
                 }} />)
           )}
-          {sameDay(day, clock) && <div class="p-cal-now" style={{ top: hourPoint(clock) }}>
+          {sameDay(day, clock) && <div class={styles['p-cal-now']} style={{ top: hourPoint(clock) }}>
             <span>{app.fmt.time(clock)}</span></div>}
         </div>)}
       </div>
@@ -173,11 +147,12 @@ function MonthGrid({ days, events, focus, clock, openDay }: Schedule & {
   const schedules = useMemo(() => days.map(day => [
     ...eventsOn(events, day, true), ...eventsOn(events, day, false),
   ]), [days, events]);
-  return <div class="p-cal-month">
+  return <div class={styles['p-cal-month']}>
     {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(name => <span key={name} class="p-meta">{name}</span>)}
     {days.map((day, index) => {
       const items = schedules[index];
-      return <button type="button" key={dateKey(day)} class={sameDay(day, clock) ? 'p-cal-today' : ''}
+      return <button type="button" key={dateKey(day)} class={sameDay(day, clock) ? styles['p-cal-today'] : ''}
+        data-calendar-today={sameDay(day, clock) ? 'true' : undefined}
         aria-label={dayLabel(day) + ', ' + items.length + ' events'} onClick={() => openDay(day)}>
         <strong class={day.getMonth() === focus.getMonth() ? '' : 'p-meta'}>{day.getDate()}</strong>
         {items.slice(0, 3).map(event => <span key={event.id} style={{ '--event-color': eventColor(event) }}>{event.title}</span>)}
@@ -190,15 +165,15 @@ function MonthGrid({ days, events, focus, clock, openDay }: Schedule & {
 function EventDialog({ event, overlapping, select, close }: {
   event?: CalendarEvent; overlapping: CalendarEvent[]; select: SelectEvent; close: () => void;
 }) {
-  return <section class="p-event-detail" style={{ '--event-color': event ? eventColor(event) : '#527364' }}>
-      <button class="p-button cal-dialog-close" type="button" onClick={close}>Close</button>
+  return <section class={styles['p-event-detail']} style={{ '--event-color': event ? eventColor(event) : '#527364' }}>
+      <button class={`p-button ${styles['cal-dialog-close']}`} type="button" onClick={close}>Close</button>
       <h2 id="cal-dialog-title">{event ? event.title : 'Overlapping events'}</h2>
       {event ? <>
         <p>{app.fmt.day(event.start)}, {dayLabel(event.start)} · {eventTime(event)}</p>
         {event.allDay && +event.end > +add(event.start, 1) && <p>Through {dayLabel(add(event.end, -1))}</p>}
         {event.loc && <p>{event.loc}</p>}
-        {event.notes && <p class="calendar-notes">{event.notes}</p>}
-      </> : <ul class="p-list calendar-overlap-list">{overlapping.map(item =>
+        {event.notes && <p class={styles['calendar-notes']}>{event.notes}</p>}
+      </> : <ul class={`p-list ${styles['calendar-overlap-list']}`}>{overlapping.map(item =>
         <li key={item.id}><EventButton event={item} select={select} /></li>)}</ul>}
   </section>;
 }
@@ -231,12 +206,12 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
   else if (!scheduleAvailable) message = 'Loading dates…';
   else if (empty) message = 'No events scheduled.';
 
-  return <div class="calendar-sync">
+  return <div class={styles['calendar-sync']}>
     <div role="status">{message && <span>{message}</span>}
       {Boolean(status.lastChecked) && <span>Last checked {app.fmt.rel(new Date(status.lastChecked || 0))} at {app.fmt.time(new Date(status.lastChecked || 0))}</span>}
       {status.checking && <span>Checking for changes…</span>}
     </div>
-    <div class="calendar-sync-actions">
+    <div class={styles['calendar-sync-actions']}>
       {!status.browser && <a class="p-button" href="homehq://calendar-source">Calendar source</a>}
       {(status.configured || status.error) && <button type="button" class="p-button" disabled={status.checking}
         onClick={() => void refreshCalendar()}>Refresh</button>}
@@ -246,10 +221,11 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
 
 function CalendarView({ active }: { active: boolean }) {
   const clock = now.value || app.now();
-  const focus = selected.value || app.dayStart(clock);
-  const view = mode.value;
+  const viewState = calendarViewState.value;
+  const focus = viewState.focusDate || app.dayStart(clock);
+  const view = viewState.mode;
   const days = useMemo(() => datesFor(view, focus), [view, +focus]);
-  const period = view + '/' + dateKey(days[0]);
+  const period = calendarPeriodKey(view, days[0]);
   const snapshot = calendarSnapshot.value;
   const selectedRange = 'from=' + dateKey(days[0]) + '&until=' + dateKey(add(days[days.length - 1], 1)) + '&';
   const scheduleAvailable = snapshot.range.startsWith(selectedRange);
@@ -264,22 +240,20 @@ function CalendarView({ active }: { active: boolean }) {
   const showOverlap = (eventIds: string[]) => app.openFloatingView?.({ kind: 'calendar-overlap', eventIds });
 
   function shift(direction: number) {
-    const count = views.find(([key]) => key === view)?.[2] ?? 1;
-    const date = view === 'month'
-      ? new Date(focus.getFullYear(), focus.getMonth() + direction, 1) : add(focus, direction * count);
-    if (date.getFullYear() >= 1901 && date.getFullYear() < 9999) selected.value = date;
+    const date = shiftCalendarFocus(view, focus, direction as -1 | 1);
+    if (date.getFullYear() >= 1901 && date.getFullYear() < 9999) focusCalendarDate(date);
   }
 
-  return <div class="p-detail p-calendar">
+  return <div class={`p-detail ${styles['p-calendar']}`} data-testid="calendar-page">
     <header class="p-detail-head"><div><h1>Calendar</h1><p>{dateHeading(view, focus, days)}</p></div>
-      <div class="p-cal-controls">
-        <div class="p-cal-modes" aria-label="Calendar view">{views.map(([key, name]) =>
-          <button type="button" key={key} aria-pressed={key === view} onClick={() => { mode.value = key; }}>{name}</button>)}</div>
-        <div class="p-cal-nav">
+      <div class={styles['p-cal-controls']}>
+        <div class={styles['p-cal-modes']} aria-label="Calendar view">{views.map(([key, name]) =>
+          <button type="button" key={key} aria-pressed={key === view} onClick={() => selectCalendarMode(key)}>{name}</button>)}</div>
+        <div class={styles['p-cal-nav']}>
           <button type="button" class="p-button" aria-label="Previous period" onClick={() => shift(-1)}>‹</button>
           <button type="button" class="p-button" onClick={() => {
-            scrollPosition = null;
-            selected.value = null;
+            resetCalendarScroll();
+            focusCalendarDate(null);
             scrollTo(value => value + 1);
           }}>Go to today</button>
           <button type="button" class="p-button" aria-label="Next period" onClick={() => shift(1)}>›</button>
@@ -289,7 +263,7 @@ function CalendarView({ active }: { active: boolean }) {
     <CalendarSync days={days} events={events} scheduleAvailable={scheduleAvailable} />
     {connected.value && (view === 'month'
       ? <MonthGrid days={days} events={events} focus={focus} clock={clock}
-        openDay={day => { selected.value = day; mode.value = 'day'; }} />
+        openDay={day => { focusCalendarDate(day); selectCalendarMode('day'); }} />
       : <TimedGrid days={days} events={events} clock={clock} select={select} showOverlap={showOverlap}
         period={period} scrollToClock={scrollToClock} active={active} />)}
   </div>;

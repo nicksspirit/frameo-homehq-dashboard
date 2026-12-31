@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'preact/hooks';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import { nextAmbientStart, scheduledMode } from '../display-settings';
 import type { Dashboard } from '../calendar-types';
+import { SlideshowStage } from '../components/slideshow-stage';
+import { ambientDeck } from '../slideshow-store';
 import { AmbientWeather, ClockWarning, NightWeather } from '../weather-ui';
 import styles from './ambient.module.css';
 
@@ -23,21 +25,13 @@ function usePixelShift() {
 }
 
 function AmbientScreen({ app }: { app: Dashboard }) {
-  const stage = useRef<HTMLDivElement>(null);
   const panel = usePixelShift();
   const now = clock.value ?? app.now();
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
   const color = next?.color && CSS.supports('color', next.color) ? next.color : '#527364';
 
-  useEffect(() => {
-    if (!stage.current) return;
-    const slideshow = new app.Slideshow(stage.current, { layout: 'cover', captions: false, interval: 14000 });
-    slideshow.start();
-    return () => slideshow.stop();
-  }, [app]);
-
   return <>
-    <div class={styles.ambientStage} ref={stage} />
+    <div class={styles.ambientStage}><SlideshowStage deck={ambientDeck} active intervalMs={14000} now={now} /></div>
     <div class={styles.ambientScrim} />
     <div class={styles.ambientInfo} ref={panel}>
       <div class={styles.ambientClock}>

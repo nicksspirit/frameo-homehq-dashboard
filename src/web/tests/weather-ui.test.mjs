@@ -16,7 +16,7 @@ const DIST = process.env.HOMEHQ_DASHBOARD_DIST;
 const CHROME = process.env.CHROME_PATH;
 
 const weatherTimes = Array.from({ length: 12 }, (_, index) => NOW + index * HOUR);
-const conditionCodes = [0, 1, 2, 3, 61, 63, 80, 2, 1, 0, 3];
+const conditionCodes = [0, 1, 2, 3, 61, 63, 80, 2, 1, 0, 3, 1];
 
 function availableWeather(overrides = {}) {
   return {
@@ -102,6 +102,7 @@ async function startFixture() {
   const slowPhotoResponses = [];
   let brightness = 65;
   let placesError = null;
+  let unitFailure = false;
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, ORIGIN);
@@ -147,9 +148,8 @@ async function startFixture() {
         json(response, 200, { brightness });
         return;
       }
-      if (url.pathname === '/api/settings/action' && request.method === 'POST'
-          && url.searchParams.get('action') === 'brightness') {
-        brightness = Number(url.searchParams.get('level'));
+      if (url.pathname === '/api/settings/action' && request.method === 'POST') {
+        if (url.searchParams.get('action') === 'brightness') brightness = Number(url.searchParams.get('level'));
         json(response, 200, {});
         return;
       }
@@ -162,6 +162,10 @@ async function startFixture() {
         return;
       }
       if (url.pathname === '/api/weather/unit' && request.method === 'POST') {
+        if (unitFailure) {
+          json(response, 503, { error: 'Temperature Unit could not be saved.' });
+          return;
+        }
         const unit = url.searchParams.get('value');
         const convert = value => unit === 'celsius' ? (value - 32) * 5 / 9 : value;
         weather = {
@@ -224,6 +228,7 @@ async function startFixture() {
   return {
     calls,
     setMode(value) { mode = value; },
+    setUnitFailure(value) { unitFailure = value; },
     setPlacesError(value) { placesError = value; },
     setWeather(value) { weather = value; },
     setCalendarEvents(value) { calendarEvents = value; },
@@ -613,7 +618,7 @@ test('rail navigation retains page state and the FloatingView host uses one dial
     assert.equal(await browser.evaluate("document.querySelector('#view-calendar [aria-pressed=true]')?.textContent"), 'Week');
 
     await browser.clickText('Photos', 'nav');
-    await browser.evaluate("document.querySelector('#view-photos .photo-gallery-trigger').focus()");
+    await browser.evaluate("document.querySelector('#view-photos [data-testid=gallery-trigger]').focus()");
     await browser.clickText('Gallery', '#view-photos');
     await browser.waitFor("document.querySelector('#floating-dialog')?.open");
     const dialog = await browser.evaluate(`(() => ({
@@ -626,14 +631,14 @@ test('rail navigation retains page state and the FloatingView host uses one dial
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await browser.waitFor("!document.querySelector('#floating-dialog').open");
-    assert.equal(await browser.evaluate("document.activeElement.classList.contains('photo-gallery-trigger')"), true);
+    assert.equal(await browser.evaluate("document.activeElement.matches('[data-testid=gallery-trigger]')"), true);
 
     await browser.clickText('Gallery', '#view-photos');
     await browser.waitFor("document.querySelector('#floating-dialog')?.open");
     await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 10, y: 10, button: 'left', clickCount: 1 });
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 10, y: 10, button: 'left', clickCount: 1 });
     await browser.waitFor("!document.querySelector('#floating-dialog').open");
-    assert.equal(await browser.evaluate("document.activeElement.classList.contains('photo-gallery-trigger')"), true);
+    assert.equal(await browser.evaluate("document.activeElement.matches('[data-testid=gallery-trigger]')"), true);
   });
 });
 
@@ -709,9 +714,9 @@ test('calendar fills and scrolls its final all-day rows at 1280 by 800', async (
   await withFixtureDashboard(fixture, async browser => {
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
     await browser.clickText('Calendar', 'nav');
-    await browser.waitFor("document.querySelector('#view-calendar .p-cal-all button')?.textContent.includes('All day event')");
+    await browser.waitFor("document.querySelector('#view-calendar [data-testid=calendar-all-day] button')?.textContent.includes('All day event')");
     const metrics = await browser.evaluate(`(() => {
-      const columns = [...document.querySelectorAll('#view-calendar .p-cal-all > div')];
+      const columns = [...document.querySelectorAll('#view-calendar [data-testid=calendar-all-day] > div')];
       const column = columns.find(node => node.querySelectorAll('button').length === 24);
       if (!column) return null;
       const content = document.querySelector('#view-calendar [data-page-content]');
@@ -721,7 +726,7 @@ test('calendar fills and scrolls its final all-day rows at 1280 by 800', async (
       return {
         context: document.querySelector('#stage').hasAttribute('data-calendar-v1'),
         contentHeight: content.clientHeight,
-        calendarHeight: document.querySelector('#view-calendar .p-calendar').clientHeight,
+        calendarHeight: document.querySelector('#view-calendar [data-testid=calendar-page]').clientHeight,
         scrollHeight: column.scrollHeight,
         clientHeight: column.clientHeight,
         atBottom: column.scrollTop + column.clientHeight >= column.scrollHeight,
@@ -743,12 +748,12 @@ test('Noticeboard and Calendar refresh the injected clock when they resume', asy
   await withFixtureDashboard(fixture, async browser => {
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
     await browser.clickText('Calendar', 'nav');
-    await browser.waitFor("document.querySelector('#view-calendar .p-cal-today')");
+    await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')");
     await browser.clickText('Settings', 'nav');
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 0) })");
     await browser.clickText('Calendar', 'nav');
-    await browser.waitFor("document.querySelector('#view-calendar .p-cal-today')?.textContent.includes('31')");
-    assert.equal(await browser.evaluate("document.querySelector('#view-calendar .p-cal-today')?.textContent.includes('31')"), true);
+    await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('31')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('31')"), true);
 
     await browser.clickText('Settings', 'nav');
     await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 31, 16, 5) })");
@@ -811,17 +816,17 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
   })));
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')");
-    const first = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== ${JSON.stringify(first)}`);
-    const second = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
+    const first = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(first)}`);
+    const second = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
-    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), second);
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') === ${JSON.stringify(first)}`);
-    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), first);
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), second);
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') === ${JSON.stringify(first)}`);
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), first);
   });
 });
 
@@ -835,34 +840,34 @@ test('Photos remove deleted photos from current, queue, and history before resum
   fixture.setPhotos(records);
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')");
-    const historySource = await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
+    const historySource = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     const removed = records.find(photo => photo.url === historySource);
     assert.ok(removed);
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== ${JSON.stringify(historySource)}`);
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(historySource)}`);
 
     await browser.clickText('Gallery', '#view-photos');
     await browser.waitFor("document.querySelector('#floating-dialog')?.open");
     await browser.evaluate(`(() => {
-      const thumbnail = [...document.querySelectorAll('#floating-dialog .photo-thumbnail')]
+      const thumbnail = [...document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]')]
         .find(button => button.querySelector('img')?.getAttribute('src') === ${JSON.stringify(removed.thumbnailUrl)});
       thumbnail?.click();
     })()`);
     await browser.clickText('Delete photo', '#floating-dialog');
     await browser.clickText('Delete photo', '#floating-dialog');
-    await browser.waitFor("document.querySelectorAll('#floating-dialog .photo-thumbnail').length === 2");
-    await browser.evaluate("document.querySelector('#floating-dialog .photo-gallery-close').click()");
+    await browser.waitFor("document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length === 2");
+    await browser.evaluate("document.querySelector('#floating-dialog [data-testid=gallery-close]').click()");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')");
-    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), historySource);
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
+    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), historySource);
 
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
-    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), historySource);
+      await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
+    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), historySource);
     for (let index = 0; index < 6; index++) {
-      await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
-      assert.notEqual(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').getAttribute('src')"), historySource);
+      await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
+      assert.notEqual(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), historySource);
     }
   });
 });
@@ -871,14 +876,14 @@ async function deletePhotoFromGallery(browser, photo) {
   await browser.clickText('Gallery', '#view-photos');
   await browser.waitFor("document.querySelector('#floating-dialog')?.open");
   await browser.evaluate(`(() => {
-    const thumbnail = [...document.querySelectorAll('#floating-dialog .photo-thumbnail')]
+    const thumbnail = [...document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]')]
       .find(button => button.querySelector('img')?.getAttribute('src') === ${JSON.stringify(photo.thumbnailUrl)});
     thumbnail?.click();
   })()`);
   await browser.clickText('Delete photo', '#floating-dialog');
   await browser.clickText('Delete photo', '#floating-dialog');
-  await browser.waitFor(`document.querySelectorAll('#floating-dialog .photo-thumbnail').length === ${photo._remainingCount}`);
-  await browser.evaluate("document.querySelector('#floating-dialog .photo-gallery-close').click()");
+  await browser.waitFor(`document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length === ${photo._remainingCount}`);
+  await browser.evaluate("document.querySelector('#floating-dialog [data-testid=gallery-close]').click()");
 }
 
 function photoSet(prefix, count) {
@@ -895,21 +900,21 @@ test('Pair history falls back to Cover after one photo is deleted', async () => 
   fixture.setPhotos(records);
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
-    await browser.clickText('Pair', '#view-photos .photo-layouts');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide--pair')");
-    const historicalSource = (await browser.evaluate(`([...document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')]
+    await browser.clickText('Pair', '#view-photos [aria-label="Photo layout"]');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=pair]')");
+    const historicalSource = (await browser.evaluate(`([...document.querySelectorAll('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')]
       .map(image => image.getAttribute('src')))`))[0];
     const removed = records.find(photo => photo.url === historicalSource);
     assert.ok(removed);
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor("document.querySelectorAll('#view-photos .photo-slides .slide--pair').length > 0");
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor("document.querySelectorAll('#view-photos [data-testid=slideshow-slide][data-layout=pair]').length > 0");
 
     await deletePhotoFromGallery(browser, { ...removed, _remainingCount: records.length - 1 });
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide--cover')");
-    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')?.getAttribute('src') !== null"), true);
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=cover]')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') !== null"), true);
   });
 });
 
@@ -919,13 +924,13 @@ test('Collage current and history recalculate to Pair after a shared photo is de
   fixture.setPhotos(records);
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
-    await browser.clickText('Collage', '#view-photos .photo-layouts');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide--collage')");
-    const historySources = await browser.evaluate(`([...document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')]
+    await browser.clickText('Collage', '#view-photos [aria-label="Photo layout"]');
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=collage]')");
+    const historySources = await browser.evaluate(`([...document.querySelectorAll('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')]
       .map(image => image.getAttribute('src')))`);
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--collage')");
-    const currentSources = await browser.evaluate(`([...document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)')]
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.layout === 'collage'");
+    const currentSources = await browser.evaluate(`([...document.querySelectorAll('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')]
       .map(image => image.getAttribute('src')))`);
     const sharedSource = historySources.find(source => currentSources.includes(source));
     assert.ok(sharedSource, JSON.stringify({ historySources, currentSources }));
@@ -933,13 +938,13 @@ test('Collage current and history recalculate to Pair after a shared photo is de
     assert.ok(removed);
 
     await deletePhotoFromGallery(browser, { ...removed, _remainingCount: records.length - 1 });
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--pair')");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.layout === 'pair'");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--pair')");
-    await browser.evaluate("document.querySelector('#view-photos .photo-action[aria-label=\"Previous photo\"]').click()");
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('slide--pair')");
-    assert.equal(await browser.evaluate("document.querySelectorAll('#view-photos .photo-slides .slide:last-child img:not(.blurfill)').length"), 2);
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.layout === 'pair'");
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.layout === 'pair'");
+    assert.equal(await browser.evaluate("document.querySelectorAll('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').length"), 2);
   });
 });
 
@@ -969,23 +974,23 @@ test('Photos cancel hidden image callbacks and fallback timers, then reveal on r
       };
     })()`);
     await browser.clickText('Photos', 'nav');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)')?.getAttribute('src') === '/slow.svg'");
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') === '/slow.svg'");
     await waitForFixtureCondition(() => fixture.slowPhotoCount > 0);
     await browser.clickText('Calendar', 'nav');
     await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 2600');
     await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
     const hiddenReveal = await browser.evaluate(`(() => ({
-      visible: document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in'),
+      visible: document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.revealed === 'true',
       timers: window.homeHQRevealTimers,
       hidden: document.querySelector('#view-photos').hidden,
     }))()`);
     assert.equal(hiddenReveal.visible, false, JSON.stringify(hiddenReveal));
     fixture.releaseSlowPhotos();
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)').complete");
-    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in')"), false);
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').complete");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.revealed === 'true'"), false);
     await browser.clickText('Photos', 'nav');
-    await browser.waitFor("document.querySelector('#view-photos .photo-slides .slide:last-child')?.classList.contains('is-in')");
-    assert.equal(await browser.evaluate("document.querySelector('#view-photos .photo-slides .slide img:not(.blurfill)').naturalWidth"), 160);
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide]')?.dataset.revealed === 'true'");
+    assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').naturalWidth"), 160);
   });
 });
 
@@ -1149,11 +1154,11 @@ test('brightness applies without saving the display schedule', async () => {
     await browser.evaluate(`document.querySelector('#homehq-brightness').focus()`);
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-    await browser.waitFor("document.querySelector('.brightness-field[aria-busy=false] output')?.textContent === '5%'", 8000)
+    await browser.waitFor("document.querySelector('[data-testid=brightness-field][aria-busy=false] [data-testid=brightness-output]')?.textContent === '5%'", 8000)
       .catch(async failure => {
         const state = await browser.evaluate(`(() => ({ value: document.querySelector('#homehq-brightness')?.value,
-          output: document.querySelector('.brightness-field output')?.textContent,
-          busy: document.querySelector('.brightness-field')?.getAttribute('aria-busy') }))()`);
+          output: document.querySelector('[data-testid=brightness-output]')?.textContent,
+          busy: document.querySelector('[data-testid=brightness-field]')?.getAttribute('aria-busy') }))()`);
         throw new Error(`${failure.message}; brightness state: ${JSON.stringify(state)}`);
       });
     const readBrightness = () => browser.evaluate(`
@@ -1163,7 +1168,7 @@ test('brightness applies without saving the display schedule', async () => {
     assert.equal(await readBrightness(), 5);
 
     await browser.clickText('Use system brightness', '#view-settings');
-    await browser.waitFor("document.querySelector('.brightness-field[aria-busy=false] output')?.textContent === 'System'");
+    await browser.waitFor("document.querySelector('[data-testid=brightness-field][aria-busy=false] [data-testid=brightness-output]')?.textContent === 'System'");
     assert.equal(await readBrightness(), 0);
     assert.equal(await browser.evaluate(`localStorage.getItem('homehq-display-schedule')`), null);
   });
@@ -1178,7 +1183,7 @@ test('available weather renders on Noticeboard with four forecast rows and the 1
       // Act
       const snapshot = await browser.evaluate(`(() => ({
         text: document.querySelector('#view-home').textContent,
-        rows: document.querySelectorAll('#view-home .weather-hour').length,
+        rows: document.querySelectorAll('#view-home [data-testid=weather-preview-hour]').length,
         credit: Boolean(document.querySelector('#view-home a[href="https://open-meteo.com/"]')),
       }))()`);
 
@@ -1369,6 +1374,57 @@ test('Settings applies and persists Fahrenheit to Celsius through the API', asyn
     });
 });
 
+test('failed Temperature Unit save rolls the selected control back', async () => {
+  const fixture = await startFixture();
+  fixture.setUnitFailure(true);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Settings', 'nav');
+    await browser.clickText('Celsius', '#view-settings');
+    await waitForFixtureCall(fixture, call => call.path === '/api/weather/unit');
+    await browser.waitFor(() => document.querySelector('#view-settings')?.textContent.includes('Temperature Unit could not be saved.'));
+    const units = await browser.evaluate(`(() => [...document.querySelectorAll('#view-settings [aria-label="Temperature Unit"] button')]
+      .map(button => ({ label: button.textContent, selected: button.getAttribute('aria-pressed') })))()`);
+    assert.deepEqual(units.map(unit => unit.selected), ['true', 'false']);
+    assert.match(units[0].label, /Fahrenheit/);
+  });
+});
+
+test('Manage Frameo dispatches each native action once through the settings endpoint', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Settings', 'nav');
+    const actions = [
+      ['Change calendar', 'calendar'],
+      ['Change Wi-Fi', 'wifi'],
+      ['Open Android settings', 'android'],
+      ['Reload HomeHQ', 'reload'],
+      ['Open frame launcher', 'launcher'],
+    ];
+    for (const [label, action] of actions) {
+      await browser.clickText(label, '#view-settings');
+      await waitForFixtureCall(fixture, call => call.path === '/api/settings/action' && call.search === `?action=${action}`);
+    }
+    const requests = fixture.calls.filter(call => call.path === '/api/settings/action');
+    assert.deepEqual(requests.map(call => new URLSearchParams(call.search).get('action')),
+      actions.map(([, action]) => action));
+    assert.ok(requests.every(call => call.method === 'POST' && call.session === SESSION));
+  });
+});
+
+test('repeated Settings navigation does not duplicate initial Weather or brightness reads', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    for (let index = 0; index < 3; index++) {
+      await browser.clickText('Settings', 'nav');
+      await browser.clickText('Today', 'nav');
+    }
+    await browser.clickText('Settings', 'nav');
+    await browser.waitFor(() => document.querySelector('#homehq-brightness:enabled'));
+    assert.equal(fixture.calls.filter(call => call.path === '/api/weather').length, 1);
+    assert.equal(fixture.calls.filter(call => call.path === '/api/settings/brightness').length, 1);
+  });
+});
+
 test('Celsius keeps four Noticeboard forecast rows and converts the temperatures', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
@@ -1384,7 +1440,7 @@ test('Celsius keeps four Noticeboard forecast rows and converts the temperatures
       await browser.waitFor(() => document.querySelector('#view-home')?.textContent.includes('20°'));
       const snapshot = await browser.evaluate(`(() => ({
         text: document.querySelector('#view-home').textContent,
-        rows: document.querySelectorAll('#view-home .weather-hour').length,
+        rows: document.querySelectorAll('#view-home [data-testid=weather-preview-hour]').length,
       }))()`);
 
       // Assert
@@ -1405,7 +1461,7 @@ test('Weather Details retains all 12 hourly entries after the Noticeboard previe
       await browser.waitFor(() => document.querySelector('dialog')?.open);
       const snapshot = await browser.evaluate(`(() => ({
         text: document.querySelector('dialog').textContent,
-        hours: document.querySelectorAll('dialog .weather-details-hour').length,
+        hours: document.querySelectorAll('dialog [data-testid=weather-detail-hour]').length,
       }))()`);
 
       // Assert

@@ -6,7 +6,7 @@ import { SlideshowStage } from '../components/slideshow-stage';
 import { advanceDeck, changeDeckLayout, previousDeck, toggleDeckCaptions } from '../core/slideshow-deck';
 import { photosDeck } from '../slideshow-store';
 import type { Dashboard } from '../calendar-types';
-import '../../css/views/photos.css';
+import styles from '../../css/views/photos.module.css';
 
 const layouts = [['auto', 'Auto'], ['cover', 'Cover'], ['pair', 'Pair'], ['collage', 'Collage'], ['polaroid', 'Polaroid']] as const;
 
@@ -50,65 +50,66 @@ export function PhotoGalleryFloatingView({ close }: { close: () => void }) {
     setWorking(false);
   }
 
-  return <section class="photo-gallery" aria-labelledby="photo-gallery-title">
-      <header class="photo-gallery-head">
+  return <section class={styles['photo-gallery']} aria-labelledby="photo-gallery-title">
+      <header class={styles['photo-gallery-head']}>
         <div>
-          <p class="photo-gallery-kicker">Photo library</p>
+          <p class={styles['photo-gallery-kicker']}>Photo library</p>
           <h1 id="photo-gallery-title">Gallery</h1>
           <p>{library.length} of 50 photos · {library.filter(photo => photo.fav).length} of 10 favourites</p>
         </div>
-        <div class="photo-gallery-head-actions">
-          <button type="button" class="photo-gallery-upload" disabled title="Phone upload is not available yet">
+        <div class={styles['photo-gallery-head-actions']}>
+          <button type="button" class={styles['photo-gallery-upload']} disabled title="Phone upload is not available yet">
             <Icon name="plus" size={22} /> Upload photo
           </button>
-          <button type="button" class="photo-gallery-close" aria-label="Close Gallery" onClick={close}>
+          <button type="button" class={styles['photo-gallery-close']} data-testid="gallery-close" aria-label="Close Gallery" onClick={close}>
             ×
           </button>
         </div>
       </header>
 
-      {library.length ? <div class="photo-gallery-library">
-        <div class="photo-gallery-grid" role="list" aria-label="Photos">
-          {library.map(photo => <button key={photo.id} type="button" role="listitem"
-            class={'photo-thumbnail' + (selected?.id === photo.id ? ' is-selected' : '')}
+      {library.length ? <div class={styles['photo-gallery-library']}>
+        <div class={styles['photo-gallery-grid']} role="list" aria-label="Photos">
+          {library.map(photo => <button key={photo.id} type="button" role="listitem" data-testid="photo-thumbnail"
+            class={styles['photo-thumbnail']}
+            aria-pressed={selected?.id === photo.id}
             aria-label={dateLabel(photo) + (photo.fav ? ', favourite' : '')}
             onClick={() => { setSelectedId(photo.id); setConfirmDelete(false); setError(''); }}>
             <img src={photo.thumbnailUrl} alt="" />
-            {photo.fav && <span class="photo-thumbnail-fav" aria-hidden="true"><Icon name="heart" size={17} /></span>}
+            {photo.fav && <span class={styles['photo-thumbnail-fav']} aria-hidden="true"><Icon name="heart" size={17} /></span>}
             <span>{dateLabel(photo)}</span>
           </button>)}
         </div>
-        <aside class="photo-gallery-detail" aria-live="polite">
+        <aside class={styles['photo-gallery-detail']} aria-live="polite">
           {selected ? <>
-            <div class="photo-gallery-preview"><img src={selected.url} alt="" /></div>
-            <div class="photo-gallery-detail-copy">
-              <p class="photo-gallery-kicker">Selected photo</p>
+            <div class={styles['photo-gallery-preview']}><img src={selected.url} alt="" /></div>
+            <div class={styles['photo-gallery-detail-copy']}>
+              <p class={styles['photo-gallery-kicker']}>Selected photo</p>
               <h2>{dateLabel(selected)}</h2>
               {selected.place && <p>{selected.place}</p>}
             </div>
-            <div class="photo-gallery-actions">
-              <button type="button" class="photo-gallery-action" disabled={working} onClick={() => void favourite()}>
+            <div class={styles['photo-gallery-actions']}>
+              <button type="button" class={styles['photo-gallery-action']} disabled={working} onClick={() => void favourite()}>
                 <Icon name="heart" size={25} /> {selected.fav ? 'Remove favourite' : 'Add favourite'}
               </button>
-              {confirmDelete ? <div class="photo-gallery-confirm">
+              {confirmDelete ? <div class={styles['photo-gallery-confirm']}>
                 <p>Delete this photo from Gallery and future slideshows?</p>
                 <div>
                   <button type="button" onClick={() => setConfirmDelete(false)} disabled={working}>Keep photo</button>
-                  <button type="button" class="photo-gallery-action--delete" onClick={() => void remove()} disabled={working}>Delete photo</button>
+                  <button type="button" class={styles['photo-gallery-action--delete']} onClick={() => void remove()} disabled={working}>Delete photo</button>
                 </div>
-              </div> : <button type="button" class="photo-gallery-action photo-gallery-action--delete"
+              </div> : <button type="button" class={`${styles['photo-gallery-action']} ${styles['photo-gallery-action--delete']}`}
                 disabled={working} onClick={() => setConfirmDelete(true)}>
                 Delete photo
               </button>}
             </div>
-            {error && <p class="photo-gallery-error" role="alert">{error}</p>}
-          </> : <div class="photo-gallery-empty">
+            {error && <p class={styles['photo-gallery-error']} role="alert">{error}</p>}
+          </> : <div class={styles['photo-gallery-empty']}>
             <Icon name="photo" size={42} />
             <h2>Select a photo</h2>
             <p>Choose a thumbnail to manage the photo.</p>
           </div>}
         </aside>
-      </div> : <div class="photo-gallery-empty photo-gallery-empty--all">
+      </div> : <div class={`${styles['photo-gallery-empty']} ${styles['photo-gallery-empty--all']}`}>
         <Icon name="photo" size={48} />
         <h2>{status.loading ? 'Loading photos…' : status.error || 'No photos yet'}</h2>
       </div>}
@@ -121,49 +122,49 @@ function PhotosStage({ active }: { active: boolean }) {
   const photo = photos.value.find(item => item.id === current);
   const next = () => { photosDeck.value = advanceDeck(photosDeck.peek(), photos.peek(), app.now()); };
   const previous = () => { photosDeck.value = previousDeck(photosDeck.peek(), photos.peek()); };
-  return <div class="photo-stage" aria-label="Photo slideshow">
+  return <div class={styles['photo-stage']} aria-label="Photo slideshow">
     <SlideshowStage deck={photosDeck} active={active} intervalMs={15000} now={app.now()} />
-    {photos.value.length === 0 && <div class="photo-stage-empty">
+    {photos.value.length === 0 && <div class={styles['photo-stage-empty']}>
       <Icon name="photo" size={44} />
       <h2>{photoStatus.value.loading ? 'Loading photos…' : photoStatus.value.error || 'No photos yet'}</h2>
     </div>}
-    <button class="photo-zone photo-zone--prev" type="button" aria-label="Previous photo"
+    <button class={`${styles['photo-zone']} ${styles['photo-zone--prev']}`} type="button" aria-label="Previous photo"
       onClick={previous} />
-    <button class="photo-zone photo-zone--next" type="button" aria-label="Next photo"
+    <button class={`${styles['photo-zone']} ${styles['photo-zone--next']}`} type="button" aria-label="Next photo"
       onClick={next} />
-    <div class="photo-topbar">
-      <button class="photo-gallery-trigger" type="button" onClick={() => app.openFloatingView?.({ kind: 'photo-gallery' })}>
+    <div class={styles['photo-topbar']}>
+      <button class={styles['photo-gallery-trigger']} type="button" data-testid="gallery-trigger" onClick={() => app.openFloatingView?.({ kind: 'photo-gallery' })}>
         <Icon name="photo" size={25} /><span>Gallery</span>
       </button>
-      <div class="photo-layouts" aria-label="Photo layout">
-        {layouts.map(([id, label]) => <button key={id} type="button" class={id === deck.layout ? 'is-on' : ''}
+      <div class={styles['photo-layouts']} aria-label="Photo layout">
+        {layouts.map(([id, label]) => <button key={id} type="button"
           aria-pressed={id === deck.layout} onClick={() => {
             photosDeck.value = changeDeckLayout(photosDeck.peek(), id, photos.peek(), app.now());
           }}>{label}</button>)}
       </div>
     </div>
-    <div class="photo-actions">
-      <button class="photo-action" type="button" aria-label="Previous photo" onClick={previous}>
+    <div class={styles['photo-actions']}>
+      <button class={styles['photo-action']} type="button" aria-label="Previous photo" onClick={previous}>
         ‹
       </button>
-      <button class={'photo-action photo-action--fav' + (photo?.fav ? ' is-on' : '')} type="button"
+      <button class={`${styles['photo-action']} ${styles['photo-action--fav']}`} aria-pressed={Boolean(photo?.fav)} type="button"
         disabled={!photo} onClick={() => photo && void setPhotoFavourite(photo.id, !photo.fav).then(result => {
           if (result.ok) app.toast(photo.fav ? 'Removed from favourites' : 'Added to favourites', { icon: 'heart', ms: 2500 });
           else app.toast(result.error.message || 'Could not save favourite.');
         })}>
         <Icon name="heart" size={29} /><span>{photo?.fav ? 'Favourited' : 'Favourite'}</span>
       </button>
-      <button class="photo-action" type="button" aria-label="Next photo" onClick={next}>
+      <button class={styles['photo-action']} type="button" aria-label="Next photo" onClick={next}>
         ›
       </button>
     </div>
-    <button class="photo-details-hotspot" type="button" aria-label={deck.showCaptions ? 'Hide photo details' : 'Show photo details'}
+    <button class={styles['photo-details-hotspot']} type="button" aria-label={deck.showCaptions ? 'Hide photo details' : 'Show photo details'}
       onClick={() => { photosDeck.value = toggleDeckCaptions(photosDeck.peek()); }} />
   </div>;
 }
 
 function PhotosView({ active }: { active: boolean }) {
-  return <section class="p-photos">
+  return <section class={styles['p-photos']}>
     <PhotosStage active={active} />
   </section>;
 }

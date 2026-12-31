@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { Dashboard } from './calendar-types';
 import { frameApi } from './frame-api';
 import { err, ok, type Result } from './result';
@@ -28,6 +28,11 @@ export interface PhotoResponse {
 
 export interface PhotoClientError { message: string; }
 
+export type PhotoLibraryState =
+  | { kind: 'loading'; photos: PhotoRecord[] }
+  | { kind: 'ready'; photos: PhotoRecord[]; syncing: boolean; error?: string | null }
+  | { kind: 'unavailable'; photos: PhotoRecord[]; error: string };
+
 export function parsePhotoResponse(payload: unknown): Result<PhotoResponse, PhotoClientError> {
   if (!payload || typeof payload !== 'object') return err({ message: 'Photo response is invalid.' });
   const response = payload as Partial<PhotoResponse>;
@@ -43,8 +48,14 @@ let app: Dashboard;
 let pending: Promise<void> | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
 
-export const photos = signal<PhotoRecord[]>([]);
-export const photoStatus = signal<{ loading: boolean; error?: string | null }>({ loading: true });
+export const photoLibrary = signal<PhotoLibraryState>({ kind: 'loading', photos: [] });
+export const photos = computed(() => photoLibrary.value.photos);
+export const photoStatus = computed(() => ({
+  loading: photoLibrary.value.kind === 'loading'
+    || (photoLibrary.value.kind === 'ready' && photoLibrary.value.syncing),
+  error: photoLibrary.value.kind === 'unavailable' ? photoLibrary.value.error
+    : photoLibrary.value.kind === 'ready' ? photoLibrary.value.error : undefined,
+}));
 
 async function api(path = '', method = 'GET'): Promise<Result<PhotoResponse, PhotoClientError>> {
   const response = await frameApi<unknown>('/api/photos' + path, { method: method as 'GET' | 'POST' });
@@ -59,8 +70,7 @@ function apply(response: PhotoResponse): Result<void, PhotoClientError> {
     o: record.height > record.width ? 'p' : 'l',
     tag: record.date || '',
   }));
-  photos.value = records;
-  photoStatus.value = { loading: response.loading, error: response.error };
+  photoLibrary.value = { kind: 'ready', photos: records, syncing: response.loading, error: response.error };
   return ok(undefined);
 }
 
@@ -77,7 +87,7 @@ function load() {
     } else {
       failureMessage = result.error.message;
     }
-    photoStatus.value = { loading: false, error: failureMessage };
+    photoLibrary.value = { kind: 'unavailable', photos: photos.peek(), error: failureMessage };
     retry = setTimeout(load, 3000);
   }).finally(() => { pending = undefined; });
   return pending;
@@ -109,7 +119,7 @@ export function startPhotoClient(dashboard: Dashboard) {
   if (app) return;
   app = dashboard;
   if (readHostSession().origin !== FRAME_ORIGIN) {
-    photoStatus.value = { loading: false };
+    photoLibrary.value = { kind: 'ready', photos: [], syncing: false };
     return;
   }
   onHostSessionReady(() => { void load(); });
