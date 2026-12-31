@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class WeatherDeviceTest(unittest.TestCase):
-    def test_homehq_database_contains_weather_tables(self):
+    def test_homehq_database_contains_feature_tables(self):
         # Arrange
         serial = subprocess.check_output([ROOT / "scripts/adb-device.sh"], text=True).strip()
         command = shlex.join([
@@ -27,8 +27,9 @@ class WeatherDeviceTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(lines[:1], ["2"])
-        self.assertLessEqual({"photos", "weather_preferences", "frame_location"}, set(lines[1:]))
+        self.assertEqual(lines[:1], ["3"])
+        self.assertLessEqual(
+            {"photos", "photo_deletions", "weather_preferences", "frame_location"}, set(lines[1:]))
 
     def test_weather_api_returns_consistent_state(self):
         # Arrange
