@@ -105,6 +105,18 @@ public final class DashboardServer implements AutoCloseable {
   }
   public String imageKey() { return imageToken; }
 
+  public static String[] routeCatalog() {
+    String[] operations = new String[DashboardRouteCatalog.ROUTES.size() + DashboardRouteCatalog.IMAGE_ROUTES.size()];
+    int index = 0;
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.ROUTES) {
+      operations[index++] = route.method + " " + route.path;
+    }
+    for (DashboardRouteCatalog.Route route : DashboardRouteCatalog.IMAGE_ROUTES) {
+      operations[index++] = route.method + " " + route.path;
+    }
+    return operations;
+  }
+
   private void accept() {
     while (!listener.isClosed()) {
       try {
@@ -142,7 +154,11 @@ public final class DashboardServer implements AutoCloseable {
 
       URI uri = URI.create(ORIGIN + request.target);
       String path = uri.getRawPath();
-      if (path.startsWith("/api/")) {
+      Result<DashboardRouteCatalog.Route, DashboardRouteCatalog.Error> route =
+          DashboardRouteCatalog.find(request.method, path);
+      if (route.isOk() && route.value.handler == DashboardRouteCatalog.Handler.OPENAPI) {
+        openapi(output, headers);
+      } else if (path.startsWith("/api/")) {
         api(output, request.method, uri, headers);
       } else if (path.startsWith("/photo/") && request.method.equals("GET")) {
         image(output, uri, headers);
@@ -160,13 +176,7 @@ public final class DashboardServer implements AutoCloseable {
 
   private void api(OutputStream output, String method, URI uri, Map<String, String> headers)
       throws IOException {
-    String origin = headers.get("origin");
-    String site = headers.get("sec-fetch-site");
-    String supplied = headers.get("x-home-hq-session");
-    if ((origin != null && !ORIGIN.equals(origin))
-        || (site != null && !"same-origin".equals(site))
-        || supplied == null || !MessageDigest.isEqual(
-            sessionToken.getBytes(StandardCharsets.US_ASCII), supplied.getBytes(StandardCharsets.US_ASCII))) {
+    if (!authorized(headers, sessionToken)) {
       status(output, "403 Forbidden");
       return;
     }
@@ -191,6 +201,34 @@ public final class DashboardServer implements AutoCloseable {
       status(output, "500 Internal Server Error");
       return;
     }
+  }
+
+  private void openapi(OutputStream output, Map<String, String> headers) throws IOException {
+    if (!authorized(headers, sessionToken)) {
+      status(output, "403 Forbidden");
+      return;
+    }
+    byte[] document;
+    try (InputStream input = assets.open("openapi.json")) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      for (int count; (count = input.read(buffer)) != -1;) bytes.write(buffer, 0, count);
+      document = bytes.toByteArray();
+    } catch (IOException missing) {
+      status(output, "404 Not Found");
+      return;
+    }
+    send(output, "200 OK", "application/json", document);
+  }
+
+  private static boolean authorized(Map<String, String> headers, String expectedToken) {
+    String origin = headers.get("origin");
+    String site = headers.get("sec-fetch-site");
+    String supplied = headers.get("x-home-hq-session");
+    return (origin == null || ORIGIN.equals(origin))
+        && (site == null || "same-origin".equals(site))
+        && supplied != null && MessageDigest.isEqual(
+            expectedToken.getBytes(StandardCharsets.US_ASCII), supplied.getBytes(StandardCharsets.US_ASCII));
   }
 
   private void image(OutputStream output, URI uri, Map<String, String> headers) throws IOException {

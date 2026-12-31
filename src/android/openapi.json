@@ -1,0 +1,1576 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "HomeHQ Dashboard Loopback API",
+    "description" : "Authenticated loopback contract served by HomeHQ at http://127.0.0.1:8765. Protected operations require X-Home-HQ-Session. If Origin is present it must equal http://127.0.0.1:8765; if Sec-Fetch-Site is present it must equal same-origin. Photo downloads use a separate key query token and do not require Origin. Static dashboard assets are excluded. Transport errors have empty bodies; some mutation failures return HTTP 200 with actionError or error in JSON.",
+    "version" : "0.1.0"
+  },
+  "servers" : [ {
+    "url" : "http://127.0.0.1:8765"
+  } ],
+  "paths" : {
+    "/api/weather" : {
+      "get" : {
+        "tags" : [ "weather" ],
+        "summary" : "Read dashboard weather state",
+        "operationId" : "getWeather",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherState"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/weather/refresh" : {
+      "post" : {
+        "tags" : [ "weather" ],
+        "summary" : "Request a weather refresh",
+        "operationId" : "refreshWeather",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherState"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/weather/unit" : {
+      "post" : {
+        "tags" : [ "weather" ],
+        "summary" : "Set the temperature unit",
+        "operationId" : "setWeatherUnit",
+        "parameters" : [ {
+          "name" : "value",
+          "in" : "query",
+          "description" : "Temperature unit.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "celsius", "fahrenheit" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherState"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/weather/location/automatic" : {
+      "post" : {
+        "tags" : [ "weather" ],
+        "summary" : "Use automatic frame location",
+        "operationId" : "useAutomaticLocation",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherState"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/weather/places" : {
+      "get" : {
+        "tags" : [ "weather" ],
+        "summary" : "Search for weather places",
+        "operationId" : "searchWeatherPlaces",
+        "parameters" : [ {
+          "name" : "query",
+          "in" : "query",
+          "description" : "Place search text.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PlacesResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/weather/location/select" : {
+      "post" : {
+        "tags" : [ "weather" ],
+        "summary" : "Select a weather place",
+        "operationId" : "selectWeatherPlace",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable photo or place identifier.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WeatherState"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/calendar" : {
+      "get" : {
+        "tags" : [ "calendar" ],
+        "summary" : "Read calendar state and events",
+        "operationId" : "getCalendar",
+        "parameters" : [ {
+          "name" : "revision",
+          "in" : "query",
+          "description" : "Known calendar revision.",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "description" : "Inclusive range start.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "until",
+          "in" : "query",
+          "description" : "Exclusive range end.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "preview",
+          "in" : "query",
+          "description" : "Preview range start.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "name" : "previewEnd",
+          "in" : "query",
+          "description" : "Preview range end.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CalendarResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/calendar/refresh" : {
+      "post" : {
+        "tags" : [ "calendar" ],
+        "summary" : "Request a calendar refresh",
+        "operationId" : "refreshCalendar",
+        "parameters" : [ {
+          "name" : "manual",
+          "in" : "query",
+          "description" : "Set to 1 for a manual refresh.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CalendarResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/photos" : {
+      "get" : {
+        "tags" : [ "photos" ],
+        "summary" : "Read photo library state",
+        "operationId" : "getPhotos",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PhotosResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/photos/favourite" : {
+      "post" : {
+        "tags" : [ "photos" ],
+        "summary" : "Set a photo favourite",
+        "operationId" : "setPhotoFavourite",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable photo or place identifier.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "value",
+          "in" : "query",
+          "description" : "1 to favourite or 0 to clear favourite.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "0", "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PhotosResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/photos/delete" : {
+      "post" : {
+        "tags" : [ "photos" ],
+        "summary" : "Delete a photo",
+        "operationId" : "deletePhoto",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "query",
+          "description" : "Stable photo or place identifier.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PhotosResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/settings/brightness" : {
+      "get" : {
+        "tags" : [ "settings" ],
+        "summary" : "Read display brightness",
+        "operationId" : "getBrightness",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BrightnessResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/settings/action" : {
+      "post" : {
+        "tags" : [ "settings" ],
+        "summary" : "Run a settings action",
+        "operationId" : "runSettingsAction",
+        "parameters" : [ {
+          "name" : "action",
+          "in" : "query",
+          "description" : "Settings action name.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "level",
+          "in" : "query",
+          "description" : "Optional action level.",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettingsActionResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/openapi.json" : {
+      "get" : {
+        "tags" : [ "Documentation" ],
+        "summary" : "Read the generated OpenAPI document",
+        "operationId" : "getOpenApiDocument",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenApiDocument"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/photo/{id}/display.jpg" : {
+      "get" : {
+        "tags" : [ "Photos" ],
+        "summary" : "Download a keyed display image",
+        "operationId" : "getPhotoDisplay",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "description" : "64-character lowercase hexadecimal photo identifier.",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[a-f0-9]{64}$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "key",
+          "in" : "query",
+          "description" : "Temporary photo image access token.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "JPEG image bytes",
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JpegImage"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "405" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "PhotoImageToken" : [ ]
+        } ]
+      }
+    },
+    "/photo/{id}/thumb.jpg" : {
+      "get" : {
+        "tags" : [ "Photos" ],
+        "summary" : "Download a keyed photo thumbnail",
+        "operationId" : "getPhotoThumbnail",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "description" : "64-character lowercase hexadecimal photo identifier.",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[a-f0-9]{64}$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "key",
+          "in" : "query",
+          "description" : "Temporary photo image access token.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "JPEG image bytes",
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JpegImage"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "405" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "PhotoImageToken" : [ ]
+        } ]
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "EmptyError" : {
+        "type" : "string",
+        "description" : "The server sends zero bytes for this response."
+      },
+      "JpegImage" : {
+        "type" : "string",
+        "description" : "JPEG image bytes.",
+        "format" : "binary"
+      },
+      "OpenApiDocument" : {
+        "type" : "object",
+        "properties" : {
+          "openapi" : {
+            "type" : "string"
+          },
+          "info" : {
+            "type" : "object"
+          },
+          "paths" : {
+            "type" : "object"
+          },
+          "components" : {
+            "type" : "object"
+          }
+        }
+      },
+      "WeatherLocation" : {
+        "type" : "object",
+        "properties" : {
+          "source" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "number"
+          },
+          "longitude" : {
+            "type" : "number"
+          },
+          "timezone" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          }
+        }
+      },
+      "CurrentWeather" : {
+        "type" : "object",
+        "properties" : {
+          "time" : {
+            "type" : "string"
+          },
+          "temperature" : {
+            "type" : "number"
+          },
+          "apparentTemperature" : {
+            "type" : "number"
+          },
+          "weatherCode" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "conditionCode" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "isDay" : {
+            "type" : "boolean"
+          },
+          "windSpeed" : {
+            "type" : "number"
+          },
+          "windDirection" : {
+            "type" : "number"
+          },
+          "precipitation" : {
+            "type" : "number"
+          }
+        }
+      },
+      "HourlyWeather" : {
+        "type" : "object",
+        "properties" : {
+          "time" : {
+            "type" : "string"
+          },
+          "temperature" : {
+            "type" : "number"
+          },
+          "precipitationProbability" : {
+            "type" : "number"
+          },
+          "weatherCode" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "conditionCode" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "windSpeed" : {
+            "type" : "number"
+          }
+        }
+      },
+      "ClockStatus" : {
+        "type" : "object",
+        "properties" : {
+          "warning" : {
+            "type" : "boolean"
+          },
+          "category" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "lastChecked" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "verification" : {
+            "type" : "string"
+          },
+          "verificationDetail" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "recoveryReason" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "automaticTimeEnabled" : {
+            "type" : "boolean"
+          },
+          "automaticTimeZoneEnabled" : {
+            "type" : "boolean"
+          },
+          "secureSettingsGranted" : {
+            "type" : "boolean"
+          },
+          "wifiConnected" : {
+            "type" : "boolean"
+          },
+          "timeZoneId" : {
+            "type" : "string"
+          },
+          "detail" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "WeatherState" : {
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "available", "loading", "unavailable" ]
+          },
+          "location" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/WeatherLocation"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "temperatureUnit" : {
+            "type" : "string"
+          },
+          "lastSuccess" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "failureCategory" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "diagnostics" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "current" : {
+            "oneOf" : [ {
+              "$ref" : "#/components/schemas/CurrentWeather"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "hourly" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/HourlyWeather"
+            }
+          },
+          "clock" : {
+            "$ref" : "#/components/schemas/ClockStatus"
+          },
+          "actionError" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "PlacesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "places" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Place"
+            }
+          },
+          "error" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "Place" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "latitude" : {
+            "type" : "number"
+          },
+          "longitude" : {
+            "type" : "number"
+          },
+          "timezone" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CalendarResponse" : {
+        "type" : "object",
+        "properties" : {
+          "revision" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "configured" : {
+            "type" : "boolean"
+          },
+          "hasSnapshot" : {
+            "type" : "boolean"
+          },
+          "loading" : {
+            "type" : "boolean"
+          },
+          "checking" : {
+            "type" : "boolean"
+          },
+          "lastChecked" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "dueAt" : {
+            "type" : "integer",
+            "format" : "int32",
+            "nullable" : true
+          },
+          "error" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "rangeError" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "events" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CalendarEvent"
+            }
+          }
+        }
+      },
+      "CalendarEvent" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "start" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "integer",
+              "format" : "int32"
+            } ]
+          },
+          "end" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "integer",
+              "format" : "int32"
+            } ]
+          },
+          "allDay" : {
+            "type" : "boolean"
+          },
+          "color" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "location" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "notes" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "PhotosResponse" : {
+        "type" : "object",
+        "properties" : {
+          "photos" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Photo"
+            }
+          },
+          "loading" : {
+            "type" : "boolean"
+          },
+          "error" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "actionError" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "Photo" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "thumbnailUrl" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "date" : {
+            "type" : "string"
+          },
+          "place" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "title" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "fav" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "BrightnessResponse" : {
+        "type" : "object",
+        "properties" : {
+          "brightness" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "SettingsActionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "error" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      }
+    },
+    "securitySchemes" : {
+      "HomeHQSession" : {
+        "type" : "apiKey",
+        "description" : "Temporary dashboard session token supplied by the Android host.",
+        "name" : "X-Home-HQ-Session",
+        "in" : "header"
+      },
+      "PhotoImageToken" : {
+        "type" : "apiKey",
+        "description" : "Temporary image token. This token is separate from the dashboard session token.",
+        "name" : "key",
+        "in" : "query"
+      }
+    }
+  }
+}

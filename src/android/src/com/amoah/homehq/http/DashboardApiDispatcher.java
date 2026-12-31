@@ -37,7 +37,7 @@ final class DashboardApiDispatcher {
     Result<DashboardRouteCatalog.Route, DashboardRouteCatalog.Error> match =
         DashboardRouteCatalog.find(method, path);
     if (!match.isOk()) return new Response("404 Not Found", null);
-    switch (match.value) {
+    switch (match.value.handler) {
       case WEATHER: return ok(weather.state());
       case WEATHER_REFRESH: return ok(weather.refresh());
       case WEATHER_UNIT: return ok(weather.unit(query.get("value")));
@@ -56,7 +56,7 @@ final class DashboardApiDispatcher {
       case SETTINGS_ACTION:
         return ok(new org.json.JSONObject().put("error",
             settings.run(query.get("action"), query.get("level"))).toString());
-      default: throw new IllegalStateException("Unmapped dashboard route");
+      default: return new Response("404 Not Found", null);
     }
   }
 

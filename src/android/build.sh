@@ -25,6 +25,7 @@ bash ../../scripts/fetch-calendar-deps.sh
 rm -rf build && mkdir -p build/gen build/classes
 
 mkdir -p build/assets/licenses
+cp openapi.json build/assets/openapi.json
 for license in biweekly commons-codec google-rfc-2445; do
   unzip -p "${DEPS[0]}" "biweekly/$license.license" > "build/assets/licenses/$license.txt"
 done
