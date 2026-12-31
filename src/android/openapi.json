@@ -1388,12 +1388,48 @@
         "additionalProperties" : false
       },
       "WeatherStateActionError" : {
-        "required" : [ "actionError", "hourly", "status", "temperatureUnit" ],
+        "required" : [ "actionError", "attribution", "checking", "error", "lastAttemptAt", "lastSuccessAt", "loading", "location", "searching", "snapshot", "status", "temperatureUnit", "unavailable", "updatingLocation" ],
         "type" : "object",
         "properties" : {
+          "loading" : {
+            "type" : "boolean"
+          },
+          "checking" : {
+            "type" : "boolean"
+          },
           "status" : {
-            "type" : "string",
-            "enum" : [ "available", "loading", "unavailable" ]
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "searching" : {
+            "type" : "boolean"
+          },
+          "updatingLocation" : {
+            "type" : "boolean"
+          },
+          "temperatureUnit" : {
+            "type" : "string"
+          },
+          "lastSuccessAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "lastAttemptAt" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "error" : {
+            "oneOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "unavailable" : {
+            "type" : "boolean"
           },
           "location" : {
             "oneOf" : [ {
@@ -1402,46 +1438,136 @@
               "type" : "null"
             } ]
           },
-          "temperatureUnit" : {
-            "type" : "string"
-          },
-          "lastSuccess" : {
+          "snapshot" : {
             "oneOf" : [ {
-              "type" : "integer",
-              "format" : "int64"
+              "required" : [ "current", "fetchedAt", "hourly", "locationLabel", "locationSource", "timezone", "timezoneAbbreviation", "utcOffsetSeconds" ],
+              "type" : "object",
+              "properties" : {
+                "current" : {
+                  "required" : [ "apparentTemperature", "isDay", "temperature", "time", "weatherCode", "windDirection", "windSpeed" ],
+                  "type" : "object",
+                  "properties" : {
+                    "time" : {
+                      "type" : "integer",
+                      "format" : "int64"
+                    },
+                    "temperature" : {
+                      "type" : "number"
+                    },
+                    "apparentTemperature" : {
+                      "type" : "number"
+                    },
+                    "weatherCode" : {
+                      "type" : "integer",
+                      "format" : "int32"
+                    },
+                    "isDay" : {
+                      "type" : "boolean"
+                    },
+                    "windSpeed" : {
+                      "type" : "number"
+                    },
+                    "windDirection" : {
+                      "type" : "number"
+                    }
+                  },
+                  "additionalProperties" : false
+                },
+                "hourly" : {
+                  "type" : "array",
+                  "items" : {
+                    "required" : [ "precipitationProbability", "temperature", "time", "weatherCode", "windSpeed" ],
+                    "type" : "object",
+                    "properties" : {
+                      "time" : {
+                        "type" : "integer",
+                        "format" : "int64"
+                      },
+                      "temperature" : {
+                        "type" : "number"
+                      },
+                      "precipitationProbability" : {
+                        "type" : "number"
+                      },
+                      "weatherCode" : {
+                        "type" : "integer",
+                        "format" : "int32"
+                      },
+                      "windSpeed" : {
+                        "type" : "number"
+                      }
+                    },
+                    "additionalProperties" : false
+                  }
+                },
+                "timezone" : {
+                  "type" : "string"
+                },
+                "timezoneAbbreviation" : {
+                  "type" : "string"
+                },
+                "utcOffsetSeconds" : {
+                  "type" : "integer",
+                  "format" : "int32"
+                },
+                "locationLabel" : {
+                  "type" : "string"
+                },
+                "locationSource" : {
+                  "type" : "string"
+                },
+                "fetchedAt" : {
+                  "type" : "integer",
+                  "format" : "int64"
+                }
+              },
+              "additionalProperties" : false
             }, {
               "type" : "null"
             } ]
           },
-          "failureCategory" : {
+          "attribution" : {
+            "required" : [ "place", "placeUrl", "weather", "weatherUrl" ],
+            "type" : "object",
+            "properties" : {
+              "weather" : {
+                "type" : "string"
+              },
+              "weatherUrl" : {
+                "type" : "string"
+              },
+              "place" : {
+                "type" : "string"
+              },
+              "placeUrl" : {
+                "type" : "string"
+              }
+            },
+            "additionalProperties" : false
+          },
+          "details" : {
             "oneOf" : [ {
-              "type" : "string"
+              "required" : [ "category", "message", "technical" ],
+              "type" : "object",
+              "properties" : {
+                "category" : {
+                  "type" : "string"
+                },
+                "message" : {
+                  "type" : "string"
+                },
+                "technical" : {
+                  "oneOf" : [ {
+                    "type" : "string"
+                  }, {
+                    "type" : "null"
+                  } ]
+                }
+              },
+              "additionalProperties" : false
             }, {
               "type" : "null"
             } ]
-          },
-          "diagnostics" : {
-            "oneOf" : [ {
-              "type" : "string"
-            }, {
-              "type" : "null"
-            } ]
-          },
-          "current" : {
-            "oneOf" : [ {
-              "$ref" : "#/components/schemas/CurrentWeather"
-            }, {
-              "type" : "null"
-            } ]
-          },
-          "hourly" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/HourlyWeather"
-            }
-          },
-          "clock" : {
-            "$ref" : "#/components/schemas/ClockStatus"
           },
           "actionError" : {
             "type" : "string"

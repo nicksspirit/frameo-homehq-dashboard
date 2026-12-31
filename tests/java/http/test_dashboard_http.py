@@ -80,6 +80,8 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual({item["name"] for item in parameters}, {"revision", "from", "until", "preview", "previewEnd"})
         self.assertTrue(all(item["in"] == "query" and not item.get("required", False) for item in parameters))
         self.assertEqual(paths["/api/photos/favourite"]["post"]["parameters"][1]["schema"]["enum"], ["0", "1"])
+        self.assertIn("400", paths["/api/photos/favourite"]["post"]["responses"])
+        self.assertIn("400", paths["/api/photos/delete"]["post"]["responses"])
         self.assertEqual(paths["/photo/{id}/display.jpg"]["get"]["parameters"][0]["schema"]["pattern"], "^[a-f0-9]{64}$")
         self.assertIn("PhotoImageToken", paths["/photo/{id}/display.jpg"]["get"]["security"][0])
         self.assertIn("405", paths["/photo/{id}/thumb.jpg"]["get"]["responses"])
@@ -105,7 +107,7 @@ class DashboardHttpContractTests(unittest.TestCase):
         cases = (
             ("POST", "/api/weather/unit?value=action-error", {"actionError": "Fixture weather action failed."}),
             ("POST", "/api/weather/unit?value=state-error",
-             dict(self.weather_shape(), actionError="Fixture weather action failed.")),
+             self.weather_repository_action_error()),
             ("POST", "/api/weather/location/select?id=action-error", {"actionError": "Fixture place selection failed."}),
             ("POST", "/api/photos/favourite?id=missing&value=1", {"actionError": "Photo not found."}),
             ("POST", "/api/photos/delete?id=missing", {"actionError": "Photo not found."}),
@@ -262,6 +264,19 @@ class DashboardHttpContractTests(unittest.TestCase):
                 self.assertEqual(body, b"")
                 self.server.validate_response("POST", "/api/photos/favourite", status, headers, body)
 
+    def test_photo_mutations_document_and_validate_invalid_query_failures(self):
+        cases = (
+            ("/api/photos/favourite?id=" + PHOTO_ID + "&value=yes", "/api/photos/favourite"),
+            ("/api/photos/favourite?id=%ZZ&value=1", "/api/photos/favourite"),
+            ("/api/photos/delete?id=%ZZ", "/api/photos/delete"),
+        )
+        for path, operation in cases:
+            with self.subTest(path=path):
+                status, headers, body = self.server.request("POST", path, self.server.api_headers())
+                self.assertEqual(status, 400)
+                self.assertEqual(body, b"")
+                self.server.validate_response("POST", operation, status, headers, body)
+
     def test_calendar_io_failure_is_an_empty_bad_request(self):
         status, headers, body = self.server.request(
             "GET", "/api/calendar?from=io-failure", self.server.api_headers())
@@ -405,6 +420,27 @@ class DashboardHttpContractTests(unittest.TestCase):
                       "automaticTimeZoneEnabled": True, "secureSettingsGranted": True,
                       "wifiConnected": True, "timeZoneId": "Europe/Oslo",
                       "detail": "HomeHQ uses the Frameo's Android time and time zone."},
+        }
+
+    @staticmethod
+    def weather_repository_action_error():
+        return {
+            "loading": False, "checking": False, "status": None, "searching": False,
+            "updatingLocation": False, "temperatureUnit": "celsius", "lastSuccessAt": 1743670000,
+            "lastAttemptAt": 1743670000, "error": None, "unavailable": False,
+            "location": {"source": "manual", "label": "Oslo", "latitude": 59.9, "longitude": 10.7,
+                         "timezone": "Europe/Oslo", "updatedAt": 1743670000},
+            "snapshot": {
+                "current": {"time": 1743670000000, "temperature": 18.5, "apparentTemperature": 18.0,
+                            "weatherCode": 2, "isDay": True, "windSpeed": 3.0, "windDirection": 180.0},
+                "hourly": [{"time": 1743673600000, "temperature": 19.0,
+                            "precipitationProbability": 10, "weatherCode": 2, "windSpeed": 3.0}],
+                "timezone": "Europe/Oslo", "timezoneAbbreviation": "CEST", "utcOffsetSeconds": 7200,
+                "locationLabel": "Oslo", "locationSource": "manual", "fetchedAt": 1743670000,
+            },
+            "attribution": {"weather": "Weather data by Open-Meteo.com", "weatherUrl": "https://open-meteo.com/",
+                            "place": "Place data by GeoNames", "placeUrl": "https://www.geonames.org/"},
+            "actionError": "Fixture weather action failed.",
         }
 
     @staticmethod

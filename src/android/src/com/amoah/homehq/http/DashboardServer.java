@@ -152,7 +152,13 @@ public final class DashboardServer implements AutoCloseable {
         return;
       }
 
-      URI uri = URI.create(ORIGIN + request.target);
+      URI uri;
+      try {
+        uri = URI.create(ORIGIN + request.target);
+      } catch (IllegalArgumentException malformedTarget) {
+        status(output, "400 Bad Request");
+        return;
+      }
       String path = uri.getRawPath();
       Result<DashboardRouteCatalog.Route, DashboardRouteCatalog.Error> route =
           DashboardRouteCatalog.find(request.method, path);

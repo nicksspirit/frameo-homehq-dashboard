@@ -103,11 +103,6 @@ public final class OpenApiGenerator {
     ApiResponses responses = new ApiResponses();
     responses.addApiResponse("200", response(route.successSchema));
     for (String status : route.errors) responses.addApiResponse(status, response("EmptyError"));
-    if (route.path.startsWith("/api/") || route.path.equals("/openapi.json")) {
-      for (String status : Arrays.asList("400", "403", "404", "500")) {
-        if (!responses.containsKey(status)) responses.addApiResponse(status, response("EmptyError"));
-      }
-    }
     operation.responses(responses);
     PathItem item = paths.get(route.path);
     if (item == null) item = new PathItem();
@@ -170,7 +165,7 @@ public final class OpenApiGenerator {
         property("secureSettingsGranted", bool()), property("wifiConnected", bool()),
         property("timeZoneId", string()), property("detail", nullableString())));
     components.addSchemas("WeatherState", weatherState());
-    components.addSchemas("WeatherStateActionError", weatherState(true));
+    components.addSchemas("WeatherStateActionError", weatherRepositoryState(true));
     components.addSchemas("ActionError", required(closed(object(property("actionError", string()))), "actionError"));
     components.addSchemas("WeatherMutationResult", oneOf(ref("WeatherState"),
         ref("WeatherStateActionError"), ref("ActionError")));
@@ -216,6 +211,36 @@ public final class OpenApiGenerator {
     if (actionError) schema.addProperties("actionError", string());
     return required(schema, actionError ? new String[]{"status", "temperatureUnit", "hourly", "actionError"}
         : new String[]{"status", "temperatureUnit", "hourly"});
+  }
+
+  private static ObjectSchema weatherRepositoryState(boolean actionError) {
+    ObjectSchema details = required(closed(object(property("category", string()), property("message", string()),
+        property("technical", nullableString()))), "category", "message", "technical");
+    ObjectSchema attribution = required(closed(object(property("weather", string()), property("weatherUrl", string()),
+        property("place", string()), property("placeUrl", string()))), "weather", "weatherUrl", "place", "placeUrl");
+    ObjectSchema snapshotCurrent = required(closed(object(property("time", longInteger()),
+        property("temperature", number()), property("apparentTemperature", number()),
+        property("weatherCode", integer()), property("isDay", bool()), property("windSpeed", number()),
+        property("windDirection", number()))), "time", "temperature", "apparentTemperature", "weatherCode",
+        "isDay", "windSpeed", "windDirection");
+    ObjectSchema snapshotHour = required(closed(object(property("time", longInteger()), property("temperature", number()),
+        property("precipitationProbability", number()), property("weatherCode", integer()), property("windSpeed", number()))),
+        "time", "temperature", "precipitationProbability", "weatherCode", "windSpeed");
+    ObjectSchema snapshot = required(closed(object(property("current", snapshotCurrent),
+        property("hourly", array(snapshotHour)), property("timezone", string()), property("timezoneAbbreviation", string()),
+        property("utcOffsetSeconds", integer()), property("locationLabel", string()),
+        property("locationSource", string()), property("fetchedAt", longInteger()))), "current", "hourly", "timezone",
+        "timezoneAbbreviation", "utcOffsetSeconds", "locationLabel", "locationSource", "fetchedAt");
+    ObjectSchema schema = closed(object(property("loading", bool()), property("checking", bool()),
+        property("status", nullableString()), property("searching", bool()), property("updatingLocation", bool()),
+        property("temperatureUnit", string()), property("lastSuccessAt", longInteger()), property("lastAttemptAt", longInteger()),
+        property("error", nullableString()), property("unavailable", bool()), property("location", nullable(ref("WeatherLocation"))),
+        property("snapshot", nullable(snapshot)), property("attribution", attribution), property("details", nullable(details))));
+    if (actionError) schema.addProperties("actionError", string());
+    ObjectSchema result = required(schema, "loading", "checking", "status", "searching", "updatingLocation",
+        "temperatureUnit", "lastSuccessAt", "lastAttemptAt", "error", "unavailable", "location", "snapshot", "attribution");
+    if (actionError) result.addRequiredItem("actionError");
+    return result;
   }
 
   private static ObjectSchema object(Map.Entry<String, Schema<?>>... properties) {

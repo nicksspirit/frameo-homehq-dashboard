@@ -96,7 +96,7 @@ public final class DashboardServerFixture {
           @Override public String refresh() { return weatherJson("loading", "Oslo", "celsius"); }
           @Override public String unit(String value) {
             if ("action-error".equals(value)) return "{\"actionError\":\"Fixture weather action failed.\"}";
-            if ("state-error".equals(value)) return weatherActionError("Fixture weather action failed.");
+            if ("state-error".equals(value)) return weatherRepositoryActionError("Fixture weather action failed.");
             return weatherJson("available", "Oslo", value);
           }
           @Override public String automaticLocation() { return weatherJson("available", "Bergen", "celsius"); }
@@ -144,9 +144,23 @@ public final class DashboardServerFixture {
         + "\"detail\":\"HomeHQ uses the Frameo's Android time and time zone.\"}}";
   }
 
-  private static String weatherActionError(String message) {
+  private static String weatherRepositoryActionError(String message) {
     try {
-      return new org.json.JSONObject(weatherJson("available", "Oslo", "celsius"))
+      String repositoryState = "{\"loading\":false,\"checking\":false,\"status\":null,"
+          + "\"searching\":false,\"updatingLocation\":false,\"temperatureUnit\":\"celsius\","
+          + "\"lastSuccessAt\":1743670000,\"lastAttemptAt\":1743670000,\"error\":null,"
+          + "\"unavailable\":false,\"location\":{\"source\":\"manual\",\"label\":\"Oslo\","
+          + "\"latitude\":59.9,\"longitude\":10.7,\"timezone\":\"Europe/Oslo\",\"updatedAt\":1743670000},"
+          + "\"snapshot\":{\"current\":{\"time\":1743670000000,\"temperature\":18.5,"
+          + "\"apparentTemperature\":18.0,\"weatherCode\":2,\"isDay\":true,\"windSpeed\":3.0,\"windDirection\":180.0},"
+          + "\"hourly\":[{\"time\":1743673600000,\"temperature\":19.0,\"precipitationProbability\":10,"
+          + "\"weatherCode\":2,\"windSpeed\":3.0}],\"timezone\":\"Europe/Oslo\","
+          + "\"timezoneAbbreviation\":\"CEST\",\"utcOffsetSeconds\":7200,\"locationLabel\":\"Oslo\","
+          + "\"locationSource\":\"manual\",\"fetchedAt\":1743670000},"
+          + "\"attribution\":{\"weather\":\"Weather data by Open-Meteo.com\","
+          + "\"weatherUrl\":\"https://open-meteo.com/\",\"place\":\"Place data by GeoNames\","
+          + "\"placeUrl\":\"https://www.geonames.org/\"}}";
+      return new org.json.JSONObject(repositoryState)
           .put("actionError", message).toString();
     } catch (org.json.JSONException failure) {
       return "{\"actionError\":\"Fixture weather action failed.\"}";
