@@ -11,6 +11,9 @@ import { PhotoGalleryFloatingView } from './views/photos';
 import styles from './shell.module.css';
 
 export const shellState = signal<ShellState>(initialShellState);
+const shellClock = signal(new Date());
+export const idleSeconds = signal(0);
+let floatingMount: ((root: HTMLElement, close: () => void) => void) | null = null;
 
 const pages: Array<{ id: PageView; label: string; icon: 'home' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
   { id: 'home', label: 'Today', icon: 'home' },
@@ -23,19 +26,56 @@ const pages: Array<{ id: PageView; label: string; icon: 'home' | 'calendar' | 'c
 
 function DashboardShell({ app }: { app: Dashboard }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const dialogReturnFocus = useRef<HTMLElement | null>(null);
+  const ambientLayer = useRef<HTMLButtonElement>(null);
+  const nightLayer = useRef<HTMLButtonElement>(null);
+  const focusBeforeScreensaver = useRef<HTMLElement | null>(null);
   const state = shellState.value;
-  const time = app.now();
+  const screensaverActive = state.displayMode === 'ambient' || state.displayMode === 'night';
 
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
-    if (state.floatingView.kind !== 'none' && !node.open) node.showModal();
-    if (state.floatingView.kind === 'none' && node.open) node.close();
+    if (state.floatingView.kind !== 'none' && !node.open) {
+      dialogReturnFocus.current = document.activeElement as HTMLElement | null;
+      node.showModal();
+    }
+    if (state.floatingView.kind === 'none' && node.open) {
+      node.close();
+      const previous = dialogReturnFocus.current;
+      dialogReturnFocus.current = null;
+      const visible = previous && previous !== document.body && previous !== document.documentElement
+        && previous.isConnected && !previous.closest('[hidden], [inert]');
+      (visible ? previous : document.querySelector<HTMLElement>('#rail [aria-current="page"], #railClock'))?.focus();
+    }
   }, [state.floatingView]);
 
-  return <div class={styles.stage} data-mode={state.displayMode} id="stage">
+  useLayoutEffect(() => {
+    if (state.floatingView.kind !== 'legacy' || !floatingMount) return;
+    const mount = floatingMount;
+    floatingMount = null;
+    const content = document.querySelector<HTMLElement>('[data-legacy-floating]');
+    if (content) mount(content, () => app.closeSheet());
+  }, [state.floatingView]);
+
+  useLayoutEffect(() => {
+    if (screensaverActive) {
+      if (!focusBeforeScreensaver.current) focusBeforeScreensaver.current = document.activeElement as HTMLElement | null;
+      (state.displayMode === 'ambient' ? ambientLayer.current : nightLayer.current)?.focus();
+      return;
+    }
+    if (focusBeforeScreensaver.current) {
+      const previous = focusBeforeScreensaver.current;
+      focusBeforeScreensaver.current = null;
+      const visible = previous !== document.body && previous !== document.documentElement
+        && previous.isConnected && !previous.closest('[hidden], [inert]');
+      (visible ? previous : document.querySelector<HTMLElement>('#rail [aria-current="page"], #railClock'))?.focus();
+    }
+  }, [state.displayMode]);
+
+  return <div class={styles.stage} data-mode={state.displayMode} data-calendar-v1 id="stage">
     <a class={styles.skipLink} href="#view-home">Skip to content</a>
-    <nav class={styles.rail} id="rail" aria-label="Sections">
+    <nav class={styles.rail} id="rail" aria-label="Sections" inert={screensaverActive} aria-hidden={screensaverActive}>
       {pages.filter(page => page.id !== 'settings').map(page => <button
         type="button" class={`${styles.railItem}${state.pageView === page.id ? ` ${styles.railItemActive}` : ''}`}
         data-go={page.id} aria-current={state.pageView === page.id ? 'page' : undefined}
@@ -45,7 +85,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
       </button>)}
       <button type="button" class={styles.clock} id="railClock"
         aria-label="Clock. Long press to toggle Night dashboard mode">
-        <b>{app.fmt.time(time, false)}</b><span>{app.fmt.ampm(time)}</span>
+        <ClockReadout app={app} />
       </button>
       <button type="button" class={`${styles.railItem}${state.pageView === 'settings' ? ` ${styles.railItemActive}` : ''}`}
         data-go="settings" aria-current={state.pageView === 'settings' ? 'page' : undefined}
@@ -55,18 +95,18 @@ function DashboardShell({ app }: { app: Dashboard }) {
       </button>
     </nav>
 
-    <main class={styles.views} id="page-host">
+    <main class={styles.views} id="page-host" inert={screensaverActive} aria-hidden={screensaverActive}>
       {(['home', 'settings', 'calendar', 'tasks', 'shopping', 'photos'] as const).map(page =>
         <section class={`${styles.page}${page === 'photos' ? ` ${styles.pageBleed}` : ''}${state.pageView === page ? ` ${styles.pageActive}` : ''}`}
           id={`view-${page}`} data-view={page} aria-label={pages.find(item => item.id === page)?.label}
           hidden={state.pageView !== page} aria-hidden={state.pageView !== page}>
-          <div data-page-content />
+          <div class={styles.pageContent} data-page-content />
         </section>)}
     </main>
 
-    <div class={styles.toasts} id="toasts" aria-live="polite">
+    <div class={styles.toasts} id="toasts" aria-live="polite" inert={screensaverActive} aria-hidden={screensaverActive}>
       {state.toast && <div class={`${styles.toast}${state.toast.tone === 'error' ? ` ${styles.toastError}` : ''}`} role="status">
-        <span class={styles.toastMessage} dangerouslySetInnerHTML={{ __html: state.toast.message }} />
+        <span class={styles.toastMessage}>{state.toast.message}</span>
         {state.toast.undo && <button class={styles.toastUndo} type="button" onClick={() => { state.toast?.undo?.(); app.toast(''); }}>Undo</button>}
       </div>}
     </div>
@@ -90,14 +130,19 @@ function DashboardShell({ app }: { app: Dashboard }) {
         </>}
       </div>
     </dialog>
-    {state.displayMode === 'ambient' && <div id="ambient" class={styles.ambientLayer} role="button" tabIndex={0} aria-label="Wake HomeHQ"
+    {state.displayMode === 'ambient' && <button ref={ambientLayer} id="ambient" class={styles.ambientLayer} type="button" aria-label="Wake HomeHQ"
       onClick={() => { app.setMode('day'); app.go('home'); }}
-      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); app.setMode('day'); app.go('home'); } }}>
+      >
       <Screensaver app={app} screen="ambient" />
-    </div>}
-    {state.displayMode === 'night' && <button id="night" type="button" class={styles.nightLayer} aria-label="Open Night dashboard"
+    </button>}
+    {state.displayMode === 'night' && <button ref={nightLayer} id="night" type="button" class={styles.nightLayer} aria-label="Open Night dashboard"
       onClick={() => app.setMode('nightdash')}><Screensaver app={app} screen="night" /></button>}
   </div>;
+}
+
+function ClockReadout({ app }: { app: Dashboard }) {
+  const time = shellClock.value;
+  return <><b>{app.fmt.time(time, false)}</b><span>{app.fmt.ampm(time)}</span></>;
 }
 
 function floatingTitle(state: ShellState) {
@@ -117,5 +162,23 @@ export function mountDashboardShell(app: Dashboard, root: Element) {
 }
 
 export function dispatchShell(action: Parameters<typeof transitionShell>[1]) {
-  shellState.value = transitionShell(shellState.value, action);
+  const next = transitionShell({ ...shellState.value, idleSeconds: idleSeconds.value }, action);
+  idleSeconds.value = next.idleSeconds;
+  const changed = next.pageView !== shellState.value.pageView
+    || next.displayMode !== shellState.value.displayMode
+    || next.floatingView !== shellState.value.floatingView
+    || next.toast !== shellState.value.toast;
+  if (changed) shellState.value = next;
+}
+
+export function currentShellState() {
+  return { ...shellState.value, idleSeconds: idleSeconds.value };
+}
+
+export function updateShellClock(now: Date) {
+  shellClock.value = now;
+}
+
+export function setFloatingMount(mount: ((root: HTMLElement, close: () => void) => void) | null) {
+  floatingMount = mount;
 }

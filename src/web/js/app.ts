@@ -1,6 +1,6 @@
 import { scheduledMode, screensaverDelay } from './display-settings';
 import { startIdleClock, type IdleScheduler } from './core/idle';
-import { mountDashboardShell, dispatchShell, shellState } from './shell';
+import { mountDashboardShell, dispatchShell, currentShellState, setFloatingMount, updateShellClock } from './shell';
 import type { PageView, DisplayMode } from './core/shell-state';
 
 // Core shell: router, demo clock, idle/ambient, toasts, sheets, helpers.
@@ -151,13 +151,13 @@ import type { PageView, DisplayMode } from './core/shell-state';
     view.show($('#view-' + name + ' [data-page-content]'), opts || {});
     view._built = true; view._dirty = false; view._min = minuteKey();
   }
-  App.go = function (name: string, opts: { rerender?: boolean } = {}) {
+  App.go = function (name: string, opts: { rerender?: boolean; preserveIdle?: boolean } = {}) {
     if (!App.views[name] || !['home', 'calendar', 'tasks', 'shopping', 'photos', 'settings'].includes(name)) name = 'home';
     const page = name as PageView;
-    if (shellState.value.floatingView.kind !== 'none') App.closeSheet();
+    if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
     if (App.current && App.current !== page) App.views[App.current]?.hide?.();
     App.current = name;
-    dispatchShell({ type: 'select-page', page });
+    dispatchShell({ type: 'select-page', page, resetIdle: !opts.preserveIdle });
     var view = App.views[name];
     if (!view._built || view._dirty || opts.rerender || (view.minutely && view._min !== minuteKey())) build(name, opts);
     else if (view.resume) view.resume($('#view-' + name + ' [data-page-content]'));
@@ -169,10 +169,10 @@ import type { PageView, DisplayMode } from './core/shell-state';
 
   // ------------------------------------------------------------ toasts (single, with undo)
   var toastTimer: ReturnType<typeof setTimeout> | null = null;
-  App.toast = function (html: string, opts: { icon?: string; ms?: number; tone?: string; undo?: () => void } = {}) {
+  App.toast = function (message: string, opts: { icon?: string; ms?: number; tone?: string; undo?: () => void } = {}) {
     if (toastTimer !== null) clearTimeout(toastTimer);
     var ms = opts.ms || 5000;
-    dispatchShell({ type: 'toast', toast: html ? { message: html, tone: opts.tone || '', undo: opts.undo } : null });
+    dispatchShell({ type: 'toast', toast: message ? { message, tone: opts.tone || '', undo: opts.undo } : null });
     toastTimer = setTimeout(kill, ms);
     function kill() { dispatchShell({ type: 'toast', toast: null }); }
   };
@@ -180,23 +180,22 @@ import type { PageView, DisplayMode } from './core/shell-state';
   // ------------------------------------------------------------ sheets (modal cards)
   var sheetClose: (() => void) | null = null;
   App.sheet = function (html: string, opts: { cls?: string; onClose?: () => void; onMount?: (root: HTMLElement, close: () => void) => void } = {}) {
-    var dialog = $('#floating-dialog') as HTMLDialogElement;
-    if (shellState.value.floatingView.kind !== 'none') App.closeSheet();
+    if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
     sheetClose = opts.onClose || null;
+    setFloatingMount(opts.onMount || null);
     dispatchShell({ type: 'open-floating', view: { kind: 'legacy', content: html, className: opts.cls || '' } });
     function close() { App.closeSheet(); }
-    var sheet = dialog.querySelector<HTMLElement>('[data-legacy-floating]');
-    if (opts.onMount && sheet) opts.onMount(sheet, close);
     return close;
   };
   App.closeSheet = function () {
     const onClose = sheetClose;
     sheetClose = null;
-    if (shellState.value.floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' });
+    setFloatingMount(null);
+    if (currentShellState().floatingView.kind !== 'none') dispatchShell({ type: 'close-floating' });
     onClose?.();
   };
   App.openFloatingView = function (view: import('./core/shell-state').FloatingView) {
-    if (shellState.value.floatingView.kind !== 'none') App.closeSheet();
+    if (currentShellState().floatingView.kind !== 'none') App.closeSheet();
     dispatchShell({ type: 'open-floating', view });
   };
 
@@ -228,26 +227,26 @@ import type { PageView, DisplayMode } from './core/shell-state';
 
   // ------------------------------------------------------------ modes: day / ambient / night
   App.setMode = function (m: DisplayMode) {
-    if ((m === 'ambient' || m === 'night') && shellState.value.floatingView.kind !== 'none') App.closeSheet();
+    if ((m === 'ambient' || m === 'night') && currentShellState().floatingView.kind !== 'none') App.closeSheet();
     dispatchShell({ type: 'set-display', mode: m });
     if ((m === 'ambient' || m === 'night') && App.current !== 'home') App.go('home');
-    App.mode = shellState.value.displayMode;
-    App.current = shellState.value.pageView;
+    App.mode = currentShellState().displayMode;
+    App.current = currentShellState().pageView;
     App.emit('mode', m);
   };
 
   // ------------------------------------------------------------ idle
   App.idle = { home: 60 };
   function onIdleTick(now: Date) {
-    const before = shellState.value;
+    const before = currentShellState();
     dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: App.idle.home,
       saverAfter: screensaverDelay() });
-    const after = shellState.value;
-    if (after.pageView !== before.pageView) App.go(after.pageView);
+    const after = currentShellState();
+    if (after.pageView !== before.pageView) App.go(after.pageView, { preserveIdle: true });
     if (after.displayMode !== before.displayMode) App.setMode(after.displayMode);
     if (before.floatingView.kind !== 'none' && after.floatingView.kind === 'none') App.closeSheet();
-    App.current = shellState.value.pageView;
-    App.mode = shellState.value.displayMode;
+    App.current = currentShellState().pageView;
+    App.mode = currentShellState().displayMode;
   }
   App.resetIdle = function () { dispatchShell({ type: 'activity' }); };
 
@@ -269,9 +268,10 @@ import type { PageView, DisplayMode } from './core/shell-state';
     App.emit('second', n);
     if (n.getMinutes() !== lastMin) {
       lastMin = n.getMinutes();
-      $('#railClock').innerHTML = '<b>' + App.fmt.time(n, false) + '</b><span>' + App.fmt.ampm(n) + '</span>';
+      updateShellClock(n);
       App.emit('minute', n);
     }
+    updateShellClock(n);
     onIdleTick(n);
   }
 
@@ -283,16 +283,6 @@ import type { PageView, DisplayMode } from './core/shell-state';
     mountDashboardShell(App, root);
     fit();
     window.addEventListener('resize', fit);
-    // Switch tabs the instant a finger lands (pointerdown), not on release. Keyboard "clicks"
-    // (detail === 0) still work.
-    $('#rail').addEventListener('pointerdown', function (e: PointerEvent) {
-      var b = (e.target as Element).closest('[data-go]') as HTMLElement | null;
-      if (b && e.button === 0) App.go(b.dataset.go || 'home');
-    });
-    $('#rail').addEventListener('click', function (e: MouseEvent) {
-      var b = (e.target as Element).closest('[data-go]') as HTMLElement | null;
-      if (b && e.detail === 0) App.go(b.dataset.go || 'home');
-    });
     var railClock = $('#railClock');
     App.hold(railClock, 800, {
       done: function () {

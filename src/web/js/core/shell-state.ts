@@ -22,7 +22,7 @@ export interface ShellState {
 }
 
 export type ShellAction =
-  | { type: 'select-page'; page: PageView }
+  | { type: 'select-page'; page: PageView; resetIdle: boolean }
   | { type: 'open-floating'; view: FloatingView }
   | { type: 'close-floating' }
   | { type: 'set-display'; mode: DisplayMode }
@@ -43,7 +43,7 @@ export const initialShellState: ShellState = {
 export function transitionShell(state: ShellState, action: ShellAction): ShellState {
   switch (action.type) {
     case 'select-page':
-      return { ...state, pageView: action.page, floatingView: { kind: 'none' }, idleSeconds: 0 };
+      return { ...state, pageView: action.page, floatingView: { kind: 'none' }, idleSeconds: action.resetIdle ? 0 : state.idleSeconds };
     case 'open-floating':
       return { ...state, floatingView: action.view };
     case 'close-floating':

@@ -72,6 +72,7 @@
 
 .views { position: relative; overflow: hidden; }
 .page { position: absolute; inset: 0; padding: var(--pad); z-index: 0; content-visibility: hidden; }
+.pageContent { height: 100%; min-height: 0; }
 .page[hidden] { display: none; }
 .pageActive { z-index: 1; content-visibility: visible; animation: pageEnter 220ms cubic-bezier(.2, .7, .25, 1); }
 .pageBleed { padding: 0; }

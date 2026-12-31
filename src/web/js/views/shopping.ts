@@ -1,7 +1,11 @@
 // Shopping: categorized list (left) + quick-add with usuals (right).
+import { PageTimers } from '../core/page-timers';
+
 (function () {
   'use strict';
   var D = window.DATA;
+  var timers = new PageTimers();
+  var pendingCancel: Record<string, () => void> = {};
   var V: { el: HTMLElement | null; store: string; query: string; drawer: boolean; pending: Record<string, boolean>; flash: string | null } = {
     el: null, store: 'all', query: '', drawer: false, pending: {}, flash: null,
   };
@@ -124,7 +128,7 @@
     r.classList.add('is-flash');
     if (r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
     var rowElement = r;
-    setTimeout(function () { rowElement.classList.remove('is-flash'); }, 1200);
+    timers.schedule(function () { rowElement.classList.remove('is-flash'); }, 1200);
   }
 
   function paintList() { var l = root().querySelector<HTMLElement>('.s-list'); if (!l) return; var st = l.scrollTop; l.innerHTML = listHTML(); l.scrollTop = st; paintHead(); }
@@ -164,19 +168,19 @@
     var g = find(name, false), msg;
     if (g) {
       g.qty++;
-      msg = 'Already on the list · now <b>×' + g.qty + '</b> ' + App.esc(g.name);
+      msg = 'Already on the list · now ×' + g.qty + ' ' + g.name;
       var q = root().querySelector<HTMLElement>('.s-list [data-id="' + g.id + '"] .s-qty .num');
       if (q) q.textContent = String(g.qty);
     } else if ((g = find(name, true))) {
       g.done = false; g.qty = 1;
-      msg = 'Added back <b>' + App.esc(g.name) + '</b>';
+      msg = 'Added back ' + g.name;
       paintList();
     } else {
       var cat = D.catalog.filter(function (c) { return c[0].toLowerCase() === name.toLowerCase(); })[0];
       var defaultStore = D.stores[0];
       g = { id: D._gid(), name: cat ? cat[0] : name.charAt(0).toUpperCase() + name.slice(1), cat: categorize(name), qty: 1, store: V.store === 'all' ? (defaultStore ? defaultStore.id : null) : V.store, done: false, note: '' };
       D.groceries.push(g);
-      msg = 'Added <b>' + App.esc(g.name) + '</b> to ' + g.cat;
+      msg = 'Added ' + g.name + ' to ' + g.cat;
       insertRow(g);
     }
     var hadQuery = !!V.query.trim();
@@ -194,7 +198,8 @@
     var rowEl = root().querySelector<HTMLElement>('[data-id="' + g.id + '"]');
     if (!rowEl) return;
     rowEl.classList.add('is-checking');
-    setTimeout(function () {
+    pendingCancel[g.id] = timers.schedule(function () {
+      delete pendingCancel[g.id];
       if (!V.pending[g.id]) return;
       delete V.pending[g.id];
       g.done = true;
@@ -202,10 +207,12 @@
       refreshSuggestFor(g);
       App.emit('data');
     }, 1200);
-    App.toast('<b>' + App.esc(g.name) + '</b> checked off', {
+    App.toast(g.name + ' checked off', {
       icon: 'check',
       undo: function () {
         var wasDone = g.done;
+        pendingCancel[g.id]?.();
+        delete pendingCancel[g.id];
         delete V.pending[g.id];
         g.done = false;
         if (wasDone) paintList();
@@ -247,7 +254,7 @@
       var r = D.groceries.find(function (x) { return x.id === t?.dataset.revive; });
       if (!r) return;
       r.done = false; paintList(); paintSuggest(); App.emit('data');
-      return App.toast('Added back <b>' + App.esc(r.name) + '</b>', { icon: 'cart', ms: 2500 });
+      return App.toast('Added back ' + r.name, { icon: 'cart', ms: 2500 });
     }
     if ((t = target.closest<HTMLElement>('[data-clear]'))) {
       var gone = done();
@@ -264,7 +271,10 @@
     show: function (el) {
       if (!V.el) { V.el = el; el.addEventListener('click', onClick); }
       if (V.store !== 'all' && !D.stores.some(function (s) { return s.id === V.store; })) V.store = 'all';
+      timers.resume();
       render();
-    }
+    },
+    resume: function () { timers.resume(); },
+    hide: function () { timers.pause(); },
   });
 })();

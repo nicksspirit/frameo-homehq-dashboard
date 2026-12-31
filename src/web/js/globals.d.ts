@@ -171,7 +171,7 @@ export interface LegacyDashboard {
   }): void;
   resetIdle(): void;
   setMode(mode: LegacyDashboard['mode']): void;
-  go(view: string, options?: { rerender?: boolean }): void;
+  go(view: string, options?: { rerender?: boolean; preserveIdle?: boolean }): void;
   rerender(): void;
   fmt: {
     time(date: Date, showPeriod?: boolean): string;

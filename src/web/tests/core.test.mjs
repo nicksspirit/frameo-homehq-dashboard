@@ -6,6 +6,7 @@ import { frameApi } from '../js/frame-api.ts';
 import { photoActionError, weatherPlaceSearchError } from '../js/core/response-errors.ts';
 import { installNativeNavigation } from '../js/native-navigation.ts';
 import { nextAmbientStartFor, scheduledDisplayMode } from '../js/core/display-schedule.ts';
+import { PageTimers } from '../js/core/page-timers.ts';
 
 const policy = {
   homeAfterSeconds: 60,
@@ -13,6 +14,49 @@ const policy = {
   nightDashboardAfterSeconds: 20,
   isNight: now => now.getHours() >= 20,
 };
+
+test('page timers pause once while hidden and resume with only the remaining delay', () => {
+  let now = 0;
+  let nextHandle = 0;
+  const scheduled = new Map();
+  const timers = new PageTimers({
+    now: () => now,
+    setTimeout(callback, delay) {
+      const handle = ++nextHandle;
+      scheduled.set(handle, { callback, due: now + delay });
+      return handle;
+    },
+    clearTimeout(handle) { scheduled.delete(handle); },
+  });
+  let fired = 0;
+  const advance = milliseconds => {
+    now += milliseconds;
+    for (const [handle, timer] of [...scheduled]) {
+      if (timer.due > now) continue;
+      scheduled.delete(handle);
+      timer.callback();
+    }
+  };
+
+  timers.schedule(() => { fired++; }, 100);
+  advance(40);
+  timers.pause();
+  timers.pause();
+  assert.equal(scheduled.size, 0);
+
+  advance(1000);
+  timers.resume();
+  timers.resume();
+  assert.equal(scheduled.size, 1);
+  advance(59);
+  assert.equal(fired, 0);
+
+  timers.pause();
+  timers.resume();
+  advance(1);
+  assert.equal(fired, 1);
+  assert.equal(scheduled.size, 0);
+});
 
 test('page navigation replaces one FloatingView and keeps display state', () => {
   const open = transitionShell(initialShellState, { type: 'open-floating', view: { kind: 'weather-details' } });

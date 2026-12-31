@@ -298,7 +298,10 @@ function CalendarView({ active }: { active: boolean }) {
 export function installCalendarView(dashboard: Dashboard) {
   app = dashboard;
   function show(root: HTMLElement) {
-    if (app.current === 'calendar') render(<CalendarView active />, root);
+    if (app.current === 'calendar') {
+      now.value = app.now();
+      render(<CalendarView active />, root);
+    }
   }
   function hide() { render(<CalendarView active={false} />, app.$('#view-calendar [data-page-content]')); }
   app.register('calendar', {

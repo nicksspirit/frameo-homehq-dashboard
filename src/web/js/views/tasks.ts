@@ -1,7 +1,10 @@
 // Tasks / chores: one lane per person + "Anyone", scoped to the current time-of-day routine.
+import { PageTimers } from '../core/page-timers';
+
 (function () {
   'use strict';
   var D = window.DATA;
+  var timers = new PageTimers();
   var V: { el: HTMLElement | null; routine: string | null; pending: Record<string, boolean> } = { el: null, routine: null, pending: {} };
   var LANES = ['alex', 'jordan', 'maya', 'otto', 'any'];
 
@@ -74,7 +77,7 @@
     var r = routine();
     V.pending[c.id] = true;
     btn.classList.add('is-checking');
-    setTimeout(function () {
+    timers.schedule(function () {
       delete V.pending[c.id];
       c.done = true;
       if (by) c.doneBy = by;
@@ -86,10 +89,10 @@
       var laneDone = laneList.every(function (x) { return x.done; });
       var allDone = D.chores.filter(function (x) { return x.r === r.id; }).every(function (x) { return x.done; });
       if (allDone) {
-        App.toast('<b>' + r.name + ' routine complete!</b> Everyone crushed it.', { icon: 'star', ms: 5000 });
+        App.toast(r.name + ' routine complete! Everyone crushed it.', { icon: 'star', ms: 5000 });
         return;
       }
-      App.toast('<b>' + App.esc(c.title) + '</b> done' + (earner && c.stars ? ' · +' + c.stars + '★ ' + App.person(earner).name : ''), {
+      App.toast(c.title + ' done' + (earner && c.stars ? ' · +' + c.stars + '★ ' + App.person(earner).name : ''), {
         icon: 'check',
         undo: function () {
           c.done = false;
@@ -146,8 +149,11 @@
   App.register('tasks', {
     show: function (el) {
       if (!V.el) { V.el = el; el.addEventListener('click', onClick); }
+      timers.resume();
       render();
-    }
+    },
+    resume: function () { timers.resume(); render(); },
+    hide: function () { timers.pause(); },
   });
   App.on('time', function () { V.routine = null; });
 })();

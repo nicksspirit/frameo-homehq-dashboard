@@ -163,7 +163,10 @@ function Noticeboard({ app, lists, active }: { app: Dashboard; lists: Noticeboar
 export function installNoticeboard(app: Dashboard) {
   const lists: NoticeboardLists = window.DATA;
   function show(root: HTMLElement) {
-    if (app.current === 'home') render(<Noticeboard app={app} lists={lists} active />, root);
+    if (app.current === 'home') {
+      clock.value = app.now();
+      render(<Noticeboard app={app} lists={lists} active />, root);
+    }
   }
 
   app.register('home', {

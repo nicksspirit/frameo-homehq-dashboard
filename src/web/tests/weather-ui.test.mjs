@@ -63,12 +63,12 @@ function unavailableWeather(overrides = {}) {
   };
 }
 
-function calendarPayload() {
+function calendarPayload(events = []) {
   return {
     configured: true,
     loading: false,
     revision: 1,
-    events: [],
+    events,
     range: '',
   };
 }
@@ -97,6 +97,7 @@ async function startFixture() {
   const calls = [];
   let mode = 'available';
   let weather = availableWeather();
+  let calendarEvents = [];
   let brightness = 65;
   let placesError = null;
 
@@ -116,7 +117,7 @@ async function startFixture() {
         session: request.headers['x-home-hq-session'],
       });
       if (url.pathname === '/api/calendar' && request.method === 'GET') {
-        json(response, 200, calendarPayload());
+        json(response, 200, calendarPayload(calendarEvents));
         return;
       }
       if (url.pathname === '/api/photos' && request.method === 'GET') {
@@ -210,6 +211,7 @@ async function startFixture() {
     setMode(value) { mode = value; },
     setPlacesError(value) { placesError = value; },
     setWeather(value) { weather = value; },
+    setCalendarEvents(value) { calendarEvents = value; },
     async stop() { await new Promise(resolve => server.close(resolve)); },
   };
 }
@@ -396,10 +398,10 @@ async function readDebugEndpoint(child, profile) {
   throw new Error(`Chrome did not open the debug port: ${stderr}`);
 }
 
-async function withFixtureDashboard(fixture, check) {
+async function withFixtureDashboard(fixture, check, url = ORIGIN + '/') {
   const browser = await Browser.launch();
   try {
-    await browser.open();
+    await browser.open(url);
     await check(browser);
   } finally {
     try {
@@ -583,6 +585,7 @@ test('rail navigation retains page state and the FloatingView host uses one dial
     assert.equal(await browser.evaluate("document.querySelector('#view-calendar [aria-pressed=true]')?.textContent"), 'Week');
 
     await browser.clickText('Photos', 'nav');
+    await browser.evaluate("document.querySelector('#view-photos .photo-gallery-trigger').focus()");
     await browser.clickText('Gallery', '#view-photos');
     await browser.waitFor("document.querySelector('#floating-dialog')?.open");
     const dialog = await browser.evaluate(`(() => ({
@@ -595,6 +598,150 @@ test('rail navigation retains page state and the FloatingView host uses one dial
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await browser.waitFor("!document.querySelector('#floating-dialog').open");
+    assert.equal(await browser.evaluate("document.activeElement.classList.contains('photo-gallery-trigger')"), true);
+
+    await browser.clickText('Gallery', '#view-photos');
+    await browser.waitFor("document.querySelector('#floating-dialog')?.open");
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 10, y: 10, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 10, y: 10, button: 'left', clickCount: 1 });
+    await browser.waitFor("!document.querySelector('#floating-dialog').open");
+    assert.equal(await browser.evaluate("document.activeElement.classList.contains('photo-gallery-trigger')"), true);
+  });
+});
+
+test('Who did it mounts its choices after the FloatingView content mounts', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.clickText('To-do', 'nav');
+    await browser.evaluate(`(() => {
+      const chore = window.DATA.chores.find(item => item.who === 'any' && !item.done);
+      window.homeHQWhoChore = chore;
+      document.querySelector('[data-ch="' + chore.id + '"]').click();
+    })()`);
+    await browser.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [data-by]')");
+    const choice = await browser.evaluate("document.querySelector('#floating-dialog [data-by]').dataset.by");
+    await browser.evaluate("document.querySelector('#floating-dialog [data-by]').click()");
+    await browser.waitFor("!document.querySelector('#floating-dialog').open");
+    await browser.waitFor("window.homeHQWhoChore.done");
+    assert.equal(await browser.evaluate('window.homeHQWhoChore.doneBy'), choice);
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('task completion pauses while hidden and resumes with its pending state', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.evaluate("App.configureRuntime({ now: () => new Date(2026, 11, 30, 15, 0) })");
+    await browser.clickText('To-do', 'nav');
+    await browser.clickText('After school', '#view-tasks');
+    await browser.evaluate(`(() => {
+      const row = document.querySelector('#view-tasks [data-ch]:not(.is-done)');
+      const chore = window.DATA.chores.find(item => item.id === row.dataset.ch);
+      window.homeHQPendingChore = chore;
+      document.querySelector('[data-ch="' + chore.id + '"]').click();
+      App.go('calendar');
+      window.homeHQHiddenUntil = Date.now() + 450;
+    })()`);
+    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
+    assert.equal(await browser.evaluate('window.homeHQPendingChore.done'), false);
+    await browser.evaluate("App.go('tasks')");
+    await browser.waitFor('window.homeHQPendingChore.done');
+    assert.equal(await browser.evaluate(`document.querySelector('[data-ch="' + window.homeHQPendingChore.id + '"]').classList.contains('is-done')`), true);
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('shopping completion pauses while hidden and resumes with its pending state', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.evaluate(`(() => {
+      const grocery = window.DATA.groceries.find(item => !item.done);
+      window.homeHQPendingGrocery = grocery;
+      document.querySelector('[data-check="' + grocery.id + '"]').click();
+      App.go('calendar');
+      window.homeHQHiddenUntil = Date.now() + 1300;
+    })()`);
+    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
+    assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), false);
+    await browser.evaluate("App.go('shopping')");
+    await browser.waitFor('window.homeHQPendingGrocery.done');
+    assert.equal(await browser.evaluate('window.homeHQPendingGrocery.done'), true);
+  }, ORIGIN + '/?homehqFixture=legacy');
+});
+
+test('Today auto-return keeps the full 120 second idle countdown', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Settings', 'nav');
+    await browser.evaluate(`(() => {
+      const delay = document.querySelector('#screensaver-delay');
+      delay.value = '2';
+      delay.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#ambient-start').value = '06:00';
+      document.querySelector('#ambient-start').dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#night-start').value = '22:00';
+      document.querySelector('#night-start').dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await browser.clickText('Save display', '#view-settings');
+    await browser.evaluate(`(() => {
+      window.homeHQTestNow = new Date(2026, 11, 30, 8, 0, 0);
+      window.homeHQTestIdleTick = null;
+      App.configureRuntime({
+        now: () => window.homeHQTestNow,
+        idleScheduler: {
+          setInterval(callback) { window.homeHQTestIdleTick = callback; return 1; },
+          clearInterval() { window.homeHQTestIdleTick = null; },
+        },
+      });
+    })()`);
+    await browser.clickText('Calendar', 'nav');
+    const result = await browser.evaluate(`(() => {
+      for (let second = 0; second < 60; second++) window.homeHQTestIdleTick();
+      const afterToday = { page: App.current, mode: App.mode };
+      for (let second = 0; second < 59; second++) window.homeHQTestIdleTick();
+      const beforeSaver = { page: App.current, mode: App.mode };
+      window.homeHQTestIdleTick();
+      return { afterToday, beforeSaver, afterSaver: { page: App.current, mode: App.mode } };
+    })()`);
+    assert.equal(result.afterToday.page, 'home');
+    assert.deepEqual(result.beforeSaver, { page: 'home', mode: 'day' });
+    assert.equal(result.afterSaver.mode, 'ambient');
+  });
+});
+
+test('screensaver hides covered controls and restores focus to a visible rail control', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate("App.setMode('ambient')");
+    await browser.waitFor("document.activeElement?.id === 'ambient'");
+    assert.deepEqual(await browser.evaluate(`(() => ({
+      mainInert: document.querySelector('#page-host').inert,
+      mainHidden: document.querySelector('#page-host').getAttribute('aria-hidden'),
+      railInert: document.querySelector('#rail').inert,
+      railHidden: document.querySelector('#rail').getAttribute('aria-hidden'),
+    }))()`), { mainInert: true, mainHidden: 'true', railInert: true, railHidden: 'true' });
+    await browser.evaluate("document.querySelector('#ambient').click()");
+    await browser.waitFor("document.activeElement?.matches('#rail [aria-current=page], #railClock')");
+    assert.equal(await browser.evaluate("document.activeElement.closest('#rail') !== null"), true);
+  });
+});
+
+test('toast markup is displayed as text and cannot create elements', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    const result = await browser.evaluate(`(() => {
+      const message = '<img src=x onerror=alert(1)> & hello';
+      App.toast(message);
+      return message;
+    })()`);
+    await browser.waitFor("document.querySelector('#toasts').textContent.includes('<img src=x onerror=alert(1)> & hello')");
+    const toast = await browser.evaluate(`(() => ({
+        text: document.querySelector('#toasts').textContent.trim(),
+        images: document.querySelectorAll('#toasts img').length,
+      }))()`);
+    assert.equal(result, '<img src=x onerror=alert(1)> & hello');
+    assert.deepEqual(toast, { text: result, images: 0 });
   });
 });
 
