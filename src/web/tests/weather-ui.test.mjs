@@ -1464,9 +1464,9 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
   const fixture = await startFixture();
   const initial = fixture.listState().shopping;
   fixture.setListState({
-    items: initial.items,
+    items: initial.items.map(item => item.name === 'Milk' ? { ...item, storeId: 'store-grocer' } : item),
     stores: initial.stores,
-    catalog: initial.recyclable,
+    catalog: [...initial.recyclable, ...initial.items.map(({ id, name, category }) => ({ id, name, category }))],
     usuals: [...initial.usuals,
       { id: 'usual-bread', name: 'Bread', category: 'Bakery', preferredStoreId: null },
       { id: 'usual-oat-milk', name: 'Oat milk', category: 'Dairy & Eggs', preferredStoreId: null }],
@@ -1484,6 +1484,16 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
     assert.equal(fixture.listState().shopping.items.find(item => item.name === 'Bread').storeId, 'store-whole-foods');
 
     await browser.clickText('All', '#view-shopping');
+    await browser.waitFor("Boolean(document.querySelector('#usuals-title')?.closest('section')?.querySelector('button b'))");
+    await browser.evaluate(`(() => {
+      const section = document.querySelector('#usuals-title')?.closest('section');
+      const usual = [...section.querySelectorAll('button')].find(button => button.querySelector('b')?.textContent.trim() === 'Milk');
+      usual?.click();
+    })()`);
+    await waitForFixtureCondition(() => fixture.listState().shopping.items.find(item => item.name === 'Milk')?.quantity === 2);
+    assert.equal(fixture.listState().shopping.items.find(item => item.name === 'Milk').storeId, 'store-grocer');
+    assert.equal(await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Choose a Store for Milk\"]') === null"), true);
+
     await browser.clickText('Oat milk', '#view-shopping');
     await browser.waitFor("document.querySelector('#view-shopping [role=group]')?.getAttribute('aria-label') === 'Choose a Store for Oat milk'");
     await browser.screenshot('/tmp/homehq-usability-shopping-store-choice.png');
@@ -1497,7 +1507,7 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
     await browser.clickText('Add to Store', '#view-shopping');
     await waitForFixtureCondition(() => fixture.listState().shopping.items.some(item => item.name === 'Oat milk'));
     assert.equal(fixture.listState().shopping.items.find(item => item.name === 'Oat milk').storeId, 'store-grocer');
-    assert.equal(fixture.calls.filter(call => call.path === '/api/shopping/items' && call.method === 'POST').length, 3);
+    assert.equal(fixture.calls.filter(call => call.path === '/api/shopping/items' && call.method === 'POST').length, 4);
   });
 });
 

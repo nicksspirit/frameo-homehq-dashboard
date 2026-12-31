@@ -115,6 +115,15 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   async function addUsual(id: string, selectedStoreId?: string) {
     const usual = usuals.find(item => item.id === id);
     if (!usual) return;
+    const activeItem = items.find(item => item.name.toLocaleLowerCase() === usual.name.toLocaleLowerCase());
+    if (activeItem) {
+      setPendingUsualId(null);
+      setPendingUsualStoreId('');
+      const result = await shoppingStore.add(usual.name, usual.category, activeItem.storeId);
+      if (result.ok) flash(activeItem.id);
+      report(result, `${usual.name} added`);
+      return;
+    }
     const storeId = selectedStoreId ?? storeForUsual(usual);
     if (!storeId) {
       setPendingUsualId(id);
