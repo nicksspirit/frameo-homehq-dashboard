@@ -13,16 +13,14 @@ import biweekly.util.DateTimeComponents;
 import biweekly.util.ICalDate;
 import biweekly.util.Period;
 import biweekly.util.com.google.ical.compat.javautil.DateIterator;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
@@ -72,8 +70,8 @@ final class CalendarEvents {
     }
   }
 
-  JSONArray project(long from, long until) throws IOException, JSONException {
-    Map<String, JSONObject> events = new LinkedHashMap<>();
+  List<CalendarOccurrence> project(long from, long until) throws IOException {
+    Map<String, CalendarOccurrence> events = new LinkedHashMap<>();
     for (Map.Entry<String, VEvent> entry : series.entrySet()) {
       String uid = entry.getKey();
       VEvent event = entry.getValue();
@@ -129,11 +127,11 @@ final class CalendarEvents {
             duration(event, base, allDay), from, until);
       }
     }
-    return new JSONArray(events.values());
+    return new ArrayList<>(events.values());
   }
 
-  private void append(Map<String, JSONObject> events, String uid, long occurrence, VEvent event,
-      VEvent base, long start, long duration, long from, long until) throws IOException, JSONException {
+  private void append(Map<String, CalendarOccurrence> events, String uid, long occurrence, VEvent event,
+      VEvent base, long start, long duration, long from, long until) throws IOException {
     if (start >= until) return;
     boolean allDay = !value(event.getDateStart()).hasTime();
     long end = allDay ? addDays(start, (int) (duration / DAY)) : start + duration;
@@ -145,18 +143,15 @@ final class CalendarEvents {
     String title = fallback(value(event.getSummary()), base == null ? null : value(base.getSummary()));
     String sourceColor = fallback(value(event.getColor()), base == null ? null : value(base.getColor()));
     String eventColor = color(sourceColor);
-    JSONObject item = new JSONObject()
-        .put("id", id).put("allDay", allDay)
-        .put("title", title == null || title.trim().isEmpty() ? "Untitled event" : title)
-        .put("color", eventColor == null ? calendarColor : eventColor)
-        .put("location", fallback(value(event.getLocation()), base == null ? null : value(base.getLocation())))
-        .put("notes", fallback(value(event.getDescription()), base == null ? null : value(base.getDescription())));
-    if (allDay) {
-      item.put("start", dayLabel(start)).put("end", dayLabel(end));
-    } else {
-      item.put("start", start).put("end", end);
-    }
-    events.put(id, item);
+    String eventTitle = title == null || title.trim().isEmpty() ? "Untitled event" : title;
+    String eventLocation = fallback(value(event.getLocation()), base == null ? null : value(base.getLocation()));
+    String notes = fallback(value(event.getDescription()), base == null ? null : value(base.getDescription()));
+    CalendarOccurrence projected = allDay
+        ? CalendarOccurrence.allDay(id, dayLabel(start), dayLabel(end), eventTitle,
+            eventColor == null ? calendarColor : eventColor, eventLocation, notes)
+        : CalendarOccurrence.timed(id, start, end, eventTitle,
+            eventColor == null ? calendarColor : eventColor, eventLocation, notes);
+    events.put(id, projected);
   }
 
   private long duration(VEvent event, VEvent base, boolean allDay) {

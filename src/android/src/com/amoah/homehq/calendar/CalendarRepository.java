@@ -16,7 +16,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
@@ -186,10 +188,11 @@ public final class CalendarRepository implements AutoCloseable {
     }
     CalendarRangePolicy.Range range = request.range;
     try {
-      JSONArray projection = source.project(range.from, range.until, range.previewFrom, range.previewUntil);
+      List<CalendarOccurrence> projection = source.project(
+          range.from, range.until, range.previewFrom, range.previewUntil);
       synchronized (this) {
         if (capturedRevision != revision) return state();
-        return state().put("events", projection);
+        return state().put("events", serialize(projection));
       }
     } catch (IOException | RuntimeException failure) {
       return data.put("rangeError", "This calendar period could not be displayed.");
@@ -368,6 +371,23 @@ public final class CalendarRepository implements AutoCloseable {
     events.project(now - DAY, now + 3 * DAY);
   }
 
+  private static JSONArray serialize(List<CalendarOccurrence> events) throws JSONException {
+    JSONArray result = new JSONArray();
+    for (CalendarOccurrence event : events) {
+      JSONObject item = new JSONObject().put("id", event.id)
+          .put("allDay", event.kind == CalendarOccurrence.Kind.ALL_DAY)
+          .put("title", event.title).put("color", event.color)
+          .put("location", event.location).put("notes", event.notes);
+      if (event.kind == CalendarOccurrence.Kind.ALL_DAY) {
+        item.put("start", event.startDate).put("end", event.endDate);
+      } else {
+        item.put("start", event.startMillis).put("end", event.endMillis);
+      }
+      result.put(item);
+    }
+    return result;
+  }
+
   private static String nullable(JSONObject object, String key) {
     return object.isNull(key) ? null : object.optString(key, null);
   }
@@ -394,21 +414,17 @@ public final class CalendarRepository implements AutoCloseable {
       this.lastModified = lastModified;
     }
 
-    synchronized JSONArray project(long from, long until, long preview, long previewEnd)
-        throws JSONException, IOException {
+    synchronized List<CalendarOccurrence> project(long from, long until, long preview, long previewEnd)
+        throws IOException {
       if (from <= previewEnd && preview <= until) {
         return events.project(Math.min(from, preview), Math.max(until, previewEnd));
       }
-      JSONArray result = events.project(preview, previewEnd);
-      JSONArray selected = events.project(from, until);
-      Map<String, JSONObject> merged = new LinkedHashMap<>();
-      for (JSONArray range : new JSONArray[] {result, selected}) {
-        for (int i = 0; i < range.length(); i++) {
-          JSONObject item = range.getJSONObject(i);
-          merged.put(item.getString("id"), item);
-        }
-      }
-      return new JSONArray(merged.values());
+      List<CalendarOccurrence> result = events.project(preview, previewEnd);
+      List<CalendarOccurrence> selected = events.project(from, until);
+      Map<String, CalendarOccurrence> merged = new LinkedHashMap<>();
+      for (CalendarOccurrence event : result) merged.put(event.id, event);
+      for (CalendarOccurrence event : selected) merged.put(event.id, event);
+      return new ArrayList<>(merged.values());
     }
   }
 }
