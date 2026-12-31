@@ -16,10 +16,10 @@ function photoFor(id: string, library: PhotoRecord[]) {
 
 function SlideImage({ photo, full = false, className = '' }: { photo: PhotoRecord; full?: boolean; className?: string }) {
   const src = full ? photo.url : photo.thumbnailUrl || photo.url;
-  const [brokenSource, setBrokenSource] = useState<string | null>(null);
-  const imageClass = [className, brokenSource === src ? styles['is-broken'] : ''].filter(Boolean).join(' ');
+  const [brokenImage, setBrokenImage] = useState<string | null>(null);
+  const imageClass = [className, brokenImage === src ? styles['is-broken'] : ''].filter(Boolean).join(' ');
   return <img class={imageClass} data-primary-image={full ? 'true' : undefined} src={src} alt=""
-    onError={() => setBrokenSource(src)} />;
+    onError={() => setBrokenImage(src)} onLoad={() => setBrokenImage(null)} />;
 }
 
 function KineticPhoto({ photo, still = false }: { photo: PhotoRecord; still?: boolean }) {

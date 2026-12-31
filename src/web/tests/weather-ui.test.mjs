@@ -898,7 +898,7 @@ test('Portrait Cover photos fit within the slideshow without cropping', async ()
   });
 });
 
-test('a failed reused slideshow image becomes visible when its source changes', async () => {
+test('a failed slideshow image becomes visible after returning to its source', async () => {
   const fixture = await startFixture();
   fixture.setPhotos(['failed-source', 'working-source'].map((id, index) => ({
     id,
@@ -911,13 +911,18 @@ test('a failed reused slideshow image becomes visible when its source changes', 
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
     await browser.clickText('Cover', '#view-photos [aria-label="Photo layout"]');
-    await browser.waitFor("document.querySelector('#view-photos [data-primary-image=true]')");
+    await browser.waitFor("document.querySelector('#view-photos [data-primary-image=true]')?.naturalWidth === 160");
     const firstSource = await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').getAttribute('src')");
     await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').dispatchEvent(new Event('error'))");
     await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility === 'hidden'");
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\\\"Next photo\\\"]').click()");
     await browser.waitFor(`document.querySelector('#view-photos [data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(firstSource)}`);
-    await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'");
+    await browser.waitFor("document.querySelector('#view-photos [data-primary-image=true]')?.naturalWidth === 160");
+    assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'"), true);
+
+    await browser.evaluate("document.querySelector('#view-photos button[aria-label=\\\"Previous photo\\\"]').click()");
+    await browser.waitFor(`document.querySelector('#view-photos [data-primary-image=true]')?.getAttribute('src') === ${JSON.stringify(firstSource)} && document.querySelector('#view-photos [data-primary-image=true]').naturalWidth === 160`);
+    assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'"), true);
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').classList.contains('is-broken')"), false);
   });
 });
