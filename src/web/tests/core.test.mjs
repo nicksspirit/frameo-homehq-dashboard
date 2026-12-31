@@ -7,6 +7,72 @@ import { photoActionError, weatherPlaceSearchError } from '../js/core/response-e
 import { installNativeNavigation } from '../js/native-navigation.ts';
 import { nextAmbientStartFor, scheduledDisplayMode } from '../js/core/display-schedule.ts';
 import { PageTimers } from '../js/core/page-timers.ts';
+import {
+  advanceDeck,
+  changeDeckLayout,
+  createSlideshowDeck,
+  isOnThisDay,
+  previousDeck,
+  syncDeckLibrary,
+  toggleDeckCaptions,
+} from '../js/core/slideshow-deck.ts';
+
+const deckPhotos = [
+  { id: 'today', fav: false, date: '2020-01-01', width: 800, height: 1200, url: '/today', thumbnailUrl: '/today-thumb' },
+  { id: 'favourite', fav: true, date: '2024-05-02', width: 1200, height: 800, url: '/favourite', thumbnailUrl: '/favourite-thumb' },
+  { id: 'other', fav: false, date: '2024-04-02', width: 1200, height: 800, url: '/other', thumbnailUrl: '/other-thumb' },
+];
+
+test('slideshow deck prioritizes On-this-day photos and weights favourites', () => {
+  const now = new Date(2026, 0, 1);
+  assert.equal(isOnThisDay(deckPhotos[0], now), true);
+  const deck = advanceDeck(createSlideshowDeck('cover'), deckPhotos, now, () => 0.5);
+  assert.equal(deck.current.photoIds[0], 'today');
+  assert.equal(deck.queue.filter(id => id === 'favourite').length, 2);
+});
+
+test('slideshow deck keeps independent history and restores previous slides', () => {
+  const now = new Date(2026, 0, 1);
+  const initial = advanceDeck(createSlideshowDeck('cover'), deckPhotos, now, () => 0.5);
+  const next = advanceDeck(initial, deckPhotos, now, () => 0.5);
+  const previous = previousDeck(next, deckPhotos);
+  assert.deepEqual(previous.current, initial.current);
+  assert.deepEqual(previous.history, []);
+  assert.deepEqual(initial.history, []);
+});
+
+test('manual layout changes and captions stay in deck state', () => {
+  const now = new Date(2026, 0, 1);
+  const initial = advanceDeck(createSlideshowDeck('cover'), deckPhotos, now, () => 0.5);
+  const collage = changeDeckLayout(initial, 'collage', deckPhotos, now, () => 0.5);
+  assert.equal(collage.current.layout, 'collage');
+  assert.equal(toggleDeckCaptions(collage).showCaptions, false);
+});
+
+test('Auto chooses a layout for each photo and falls back when the library is small', () => {
+  const now = new Date(2026, 0, 1);
+  const randomValues = [0, 0, 0.3, 0.8];
+  const random = () => randomValues.shift() ?? 0;
+  const twoPhotos = deckPhotos.slice(1);
+  const first = advanceDeck(createSlideshowDeck('auto', false), twoPhotos, now, random);
+  const second = advanceDeck(first, twoPhotos, now, random);
+  assert.notEqual(first.current.layout, second.current.layout);
+  assert.ok(['cover', 'pair', 'polaroid'].includes(first.current.layout));
+  assert.ok(['cover', 'pair', 'polaroid'].includes(second.current.layout));
+  const onePhoto = advanceDeck(createSlideshowDeck('collage'), deckPhotos.slice(0, 1), now, () => 0.5);
+  assert.equal(onePhoto.current.layout, 'cover');
+});
+
+test('library synchronization removes deleted photos and recalculates historical layouts', () => {
+  const now = new Date(2026, 0, 1);
+  const initial = advanceDeck(createSlideshowDeck('collage'), deckPhotos, now, () => 0.5);
+  const next = advanceDeck(initial, deckPhotos, now, () => 0.5);
+  const remaining = deckPhotos.filter(photo => photo.id !== initial.current.photoIds[1]);
+  const synced = syncDeckLibrary(next, remaining);
+  assert.ok(synced.history.every(slide => slide.layout !== 'pair' || slide.photoIds.length === 2));
+  const restored = previousDeck(synced, remaining);
+  assert.ok(restored.current.photoIds.every(id => remaining.some(photo => photo.id === id)));
+});
 
 const policy = {
   homeAfterSeconds: 60,
