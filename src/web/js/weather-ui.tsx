@@ -210,7 +210,6 @@ function PlaceSearch() {
 
   async function search(event: Event) {
     event.preventDefault();
-    if (!query.trim()) return;
     setWorking('search');
     setError('');
     const result = await searchWeatherPlaces(query.trim());
@@ -234,11 +233,12 @@ function PlaceSearch() {
     <form onSubmit={event => void search(event)}>
       <label class={styles.weatherFieldLabel} for="weather-place-query">Town, city, or postcode</label>
       <div class={styles.weatherSearchRow}><input id="weather-place-query" value={query} placeholder="For example, Portland or 97205"
-        autocomplete="off" onInput={event => setQuery(event.currentTarget.value)} />
-        <button class={`${styles.weatherAction} ${styles.weatherActionSolid}`} type="submit" disabled={Boolean(working) || !query.trim()}>{working === 'search' ? 'Searching…' : 'Search'}</button>
+        autocomplete="off" required aria-invalid={Boolean(error)} aria-describedby={error ? 'weather-place-error' : undefined}
+        onInput={event => setQuery(event.currentTarget.value)} />
+        <button class={`${styles.weatherAction} ${styles.weatherActionSolid}`} type="submit" disabled={Boolean(working)}>{working === 'search' ? 'Searching…' : 'Search'}</button>
       </div>
     </form>
-    {error && <p class={styles.weatherError} role="alert">{error}</p>}
+    {error && <p class={styles.weatherError} id="weather-place-error" role="alert">{error}</p>}
     {searched && !places.length && !error && <p class={styles.weatherEmptyResults}>No matching places. Check the spelling or try a nearby town.</p>}
     {places.length > 0 && <ul class={styles.weatherPlaceList} aria-label="Frame Location results">{places.map(place => <li key={String(place.id)}>
       <button type="button" disabled={Boolean(working)} onClick={() => void choose(place)}><span><strong>{place.label}</strong>{place.detail && <small>{place.detail}</small>}</span>

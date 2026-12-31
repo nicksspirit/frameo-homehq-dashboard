@@ -84,6 +84,13 @@ export function setBrightness(level: number): Promise<SettingsResult<void>> {
   return brightnessQueue.enqueue({ level, revision });
 }
 
+export function previewBrightness(level: number) {
+  const current = brightnessState.peek();
+  if (current.kind === 'ready' && Number.isInteger(level) && level >= 0 && level <= 100) {
+    brightnessState.value = { ...current, display: level, applying: true, error: undefined };
+  }
+}
+
 export async function runDeviceAction(action: DeviceAction): Promise<SettingsResult<void>> {
   if (deviceActionState.peek().kind === 'running') {
     return err({ message: 'Another frame action is still running.' });

@@ -9,6 +9,7 @@ import {
   brightnessState,
   deviceActionState,
   loadBrightness,
+  previewBrightness,
   runDeviceAction,
   setBrightness,
   type DeviceAction,
@@ -50,7 +51,7 @@ function TemperatureUnitField() {
         aria-pressed={state.temperatureUnit === unit} disabled={saving !== null}
         onClick={() => void select(unit)}>{unit === 'fahrenheit' ? 'Fahrenheit (°F)' : 'Celsius (°C)'}</button>)}
     </div>
-    <span class={styles.settingFeedback} role={failed ? 'alert' : 'status'}>{status}</span>
+    {status && <span class={styles.settingFeedback} role={failed ? 'alert' : 'status'}>{status}</span>}
   </section>;
 }
 
@@ -120,6 +121,7 @@ function BrightnessField({ active }: { active: boolean }) {
   }
 
   function updateFromInput(level: number) {
+    previewBrightness(level);
     deferredLevel.current = level;
     if (active) scheduleSave(level);
   }
@@ -127,7 +129,7 @@ function BrightnessField({ active }: { active: boolean }) {
   const ready = state.kind === 'ready';
   const display = ready ? state.display : 0;
   const error = state.kind === 'load-failed' ? state.error : state.kind === 'ready' ? state.error : undefined;
-  return <section class={`${styles.settingField} ${styles.brightnessField}`} aria-busy={ready && state.applying}>
+  return <section class={`${styles.settingField} ${styles.brightnessField}`} data-testid="brightness-field" aria-busy={ready && state.applying}>
     <label for="homehq-brightness">HomeHQ brightness</label>
     <p>Brightness changes and saves automatically.</p>
     <div class={styles.brightnessControl}>
@@ -135,7 +137,7 @@ function BrightnessField({ active }: { active: boolean }) {
         <input id="homehq-brightness" data-testid="brightness-slider" type="range" min="5" max="100"
           value={display || 65} disabled={!ready} onInput={event => updateFromInput(Number(event.currentTarget.value))}
           onChange={event => updateFromInput(Number(event.currentTarget.value))} />
-        <output for="homehq-brightness">{display ? `${display}%` : 'System'}</output>
+        <output for="homehq-brightness" data-testid="brightness-output">{display ? `${display}%` : 'System'}</output>
       </div>
       <button type="button" class={`${styles.pButton} p-button`} disabled={!ready} onClick={() => void setBrightness(0)}>Use system brightness</button>
     </div>

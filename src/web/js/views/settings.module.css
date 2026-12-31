@@ -102,7 +102,7 @@
   background: var(--paper-2);
 }
 .settingsChoice button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 6px;
   color: var(--p-muted);
