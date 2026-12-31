@@ -6,6 +6,7 @@ import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.settings.SettingsPolicy;
 import com.amoah.homehq.clock.ClockRepository;
+import com.amoah.homehq.clock.ClockDetailPolicy;
 import com.amoah.homehq.core.DashboardUrlPolicy;
 import com.amoah.homehq.core.NavigationPolicy;
 import com.amoah.homehq.core.PortalPolicy;
@@ -535,7 +536,9 @@ public class MainActivity extends Activity {
       }
       org.json.JSONObject clock = clockStatus == null ? new org.json.JSONObject()
           : AndroidClockAdapters.statusJson(clockStatus);
-      clock.put("detail", clockDetail(clock));
+      clock.put("detail", clockStatus == null
+          ? "HomeHQ uses the Frameo's Android time and time zone."
+          : ClockDetailPolicy.detail(clockStatus));
       result.put("clock", clock);
       return result.toString();
     } catch (org.json.JSONException failure) {
@@ -549,15 +552,6 @@ public class MainActivity extends Activity {
     return new org.json.JSONObject().put("source", location.source).put("label", location.label)
         .put("latitude", location.latitude).put("longitude", location.longitude)
         .put("timezone", location.timezone).put("updatedAt", location.updatedAt);
-  }
-
-  private String clockDetail(org.json.JSONObject clock) {
-    if (!clock.optBoolean("warning")) return "HomeHQ uses the Frameo's Android time and time zone.";
-    String category = clock.optString("category");
-    if ("timezone_mismatch".equals(category)) return "The Android time zone differs from the network location time zone. Check time settings.";
-    if (!clock.optBoolean("secureSettingsGranted")) return "Android clock recovery needs the secure-settings permission. Check time settings.";
-    if (!clock.optBoolean("automaticTimeEnabled")) return "Android automatic time is off. Check time settings.";
-    return "Android time differs from trusted network time. Check time settings.";
   }
 
   private String weatherAction(String action, String value) {

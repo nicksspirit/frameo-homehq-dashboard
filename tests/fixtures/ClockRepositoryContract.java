@@ -1,6 +1,7 @@
 package com.amoah.homehq;
 
 import com.amoah.homehq.clock.ClockRepository;
+import com.amoah.homehq.clock.ClockDetailPolicy;
 
 public final class ClockRepositoryContract {
   private static final long NOW = 1767225600000L;
@@ -20,6 +21,7 @@ public final class ClockRepositoryContract {
     staysQuietButRecoversAtStartupWhileOffline();
     explainsUnavailableRecovery();
     exposesClockStatusJson();
+    selectsClockDetailsFromTypedStatus();
     System.out.println("ClockRepository contract checks passed");
   }
 
@@ -214,6 +216,37 @@ public final class ClockRepositoryContract {
     assertEquals(true, status.wifiConnected(), "wifi");
     assertEquals("America/New_York", status.timeZoneId(), "timezone");
     assertEquals("requested", status.recoveryReason(), "recovery request");
+  }
+
+  private static void selectsClockDetailsFromTypedStatus() {
+    FakeClock clock = new FakeClock(NOW, 0L);
+    FakeState healthyState = state();
+    ClockRepository.ClockStatus healthy = repository(clock,
+        ClockRepository.TrustedTime.available(NOW), healthyState, nudger(true)).refresh(false);
+    assertEquals("HomeHQ uses the Frameo's Android time and time zone.",
+        ClockDetailPolicy.detail(healthy), "healthy detail");
+
+    ClockRepository.ClockStatus mismatch = repository(clock,
+        ClockRepository.TrustedTime.available(NOW, "Europe/Oslo"), state(), nudger(true))
+        .refresh(false);
+    assertEquals("The Android time zone differs from the network location time zone. Check time settings.",
+        ClockDetailPolicy.detail(mismatch), "timezone detail precedence");
+
+    FakeState noPermission = state();
+    noPermission.secureSettingsGranted = false;
+    ClockRepository.ClockStatus permission = repository(clock,
+        ClockRepository.TrustedTime.available(NOW + 180000L), noPermission, nudger(true))
+        .refresh(false);
+    assertEquals("Android clock recovery needs the secure-settings permission. Check time settings.",
+        ClockDetailPolicy.detail(permission), "permission detail precedence");
+
+    FakeState noAutomaticTime = state();
+    noAutomaticTime.automaticTimeEnabled = false;
+    ClockRepository.ClockStatus automaticTime = repository(clock,
+        ClockRepository.TrustedTime.available(NOW + 180000L), noAutomaticTime, nudger(true))
+        .refresh(false);
+    assertEquals("Android automatic time is off. Check time settings.",
+        ClockDetailPolicy.detail(automaticTime), "automatic time detail precedence");
   }
 
   private static ClockRepository repository(

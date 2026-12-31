@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CLOCK_REPOSITORY = ROOT / "src/android/src/com/amoah/homehq/clock/ClockRepository.java"
+CLOCK_DETAIL_POLICY = ROOT / "src/android/src/com/amoah/homehq/clock/ClockDetailPolicy.java"
 CONTRACT = ROOT / "tests/fixtures/ClockRepositoryContract.java"
 
 
@@ -18,7 +19,7 @@ class ClockRepositoryTest(unittest.TestCase):
                 [
                     "javac", "-source", "8", "-target", "8", "-Xlint:-options",
                     "-d", output,
-                    str(CLOCK_REPOSITORY), str(CONTRACT),
+                    str(CLOCK_REPOSITORY), str(CLOCK_DETAIL_POLICY), str(CONTRACT),
                 ],
                 cwd=ROOT,
                 check=True,
