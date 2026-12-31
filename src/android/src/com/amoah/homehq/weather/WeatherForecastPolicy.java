@@ -7,6 +7,7 @@ import java.util.List;
 
 public final class WeatherForecastPolicy {
   public enum Error { INVALID_TIMEZONE, INVALID_CURRENT, INCOMPLETE_HOURLY, INVALID_HOURLY }
+  private static final long HOUR_SECONDS = 60L * 60L;
 
   private WeatherForecastPolicy() { }
 
@@ -23,13 +24,18 @@ public final class WeatherForecastPolicy {
     List<WeatherSnapshot.Hour> accepted = new ArrayList<>(12);
     for (int index = 0; index < 12; index++) {
       WeatherSnapshot.Hour hour = hourly.get(index);
-      if (hour == null || hour.time() <= previous || !bounded(hour.temperature(), -150, 150)
+      if (hour == null || hour.time() <= 0 || (previous != Long.MIN_VALUE
+          && hour.time() - previous != HOUR_SECONDS)
+          || !bounded(hour.temperature(), -150, 150)
           || !bounded(hour.precipitationProbability(), 0, 100)
           || !bounded(hour.weatherCode(), 0, 99) || !bounded(hour.windSpeed(), 0, 500)) {
         return Result.err(Error.INVALID_HOURLY);
       }
       previous = hour.time();
       accepted.add(hour);
+    }
+    if (Math.abs(accepted.get(0).time() - current.time) > 2 * HOUR_SECONDS) {
+      return Result.err(Error.INVALID_HOURLY);
     }
     return Result.ok(new WeatherSnapshot(current, accepted, timezone, abbreviation,
         utcOffsetSeconds, locationLabel, locationSource, fetchedAt));

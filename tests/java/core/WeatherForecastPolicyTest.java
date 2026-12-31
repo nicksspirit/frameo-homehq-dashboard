@@ -12,6 +12,9 @@ public final class WeatherForecastPolicyTest {
       return;
     }
     rejectsOutOfOrderHours();
+    rejectsIrregularHourlyTimes();
+    rejectsNonPositiveHourlyTimes();
+    rejectsHourlyTimesFarFromCurrent();
     snapshotOwnsAnImmutableHourList();
     hourRecordPreservesValueSemantics();
   }
@@ -38,6 +41,30 @@ public final class WeatherForecastPolicyTest {
   private static void rejectsOutOfOrderHours() {
     List<WeatherSnapshot.Hour> hours = hours(12);
     hours.set(2, new WeatherSnapshot.Hour(hours.get(1).time(), 10, 0, 1, 2));
+    Result<WeatherSnapshot, WeatherForecastPolicy.Error> result = WeatherForecastPolicy.project(
+        "UTC", "UTC", 0, current(), hours, "Test", "manual", 1L);
+    equal(WeatherForecastPolicy.Error.INVALID_HOURLY, result.error);
+  }
+
+  private static void rejectsIrregularHourlyTimes() {
+    List<WeatherSnapshot.Hour> hours = hours(12);
+    hours.set(4, new WeatherSnapshot.Hour(hours.get(3).time() + 1800, 50, 10, 2, 5));
+    Result<WeatherSnapshot, WeatherForecastPolicy.Error> result = WeatherForecastPolicy.project(
+        "UTC", "UTC", 0, current(), hours, "Test", "manual", 1L);
+    equal(WeatherForecastPolicy.Error.INVALID_HOURLY, result.error);
+  }
+
+  private static void rejectsNonPositiveHourlyTimes() {
+    List<WeatherSnapshot.Hour> hours = hours(12);
+    hours.set(0, new WeatherSnapshot.Hour(-3600, 50, 10, 2, 5));
+    Result<WeatherSnapshot, WeatherForecastPolicy.Error> result = WeatherForecastPolicy.project(
+        "UTC", "UTC", 0, current(), hours, "Test", "manual", 1L);
+    equal(WeatherForecastPolicy.Error.INVALID_HOURLY, result.error);
+  }
+
+  private static void rejectsHourlyTimesFarFromCurrent() {
+    List<WeatherSnapshot.Hour> hours = hours(12);
+    hours.set(0, new WeatherSnapshot.Hour(1000 + 10 * 3600, 50, 10, 2, 5));
     Result<WeatherSnapshot, WeatherForecastPolicy.Error> result = WeatherForecastPolicy.project(
         "UTC", "UTC", 0, current(), hours, "Test", "manual", 1L);
     equal(WeatherForecastPolicy.Error.INVALID_HOURLY, result.error);
@@ -71,7 +98,7 @@ public final class WeatherForecastPolicyTest {
   }
 
   private static WeatherSnapshot.Current current() {
-    return new WeatherSnapshot.Current(100, 60, 59, 1, true, 5, 180);
+    return new WeatherSnapshot.Current(1000, 60, 59, 1, true, 5, 180);
   }
 
   private static List<WeatherSnapshot.Hour> hours(int count) {
