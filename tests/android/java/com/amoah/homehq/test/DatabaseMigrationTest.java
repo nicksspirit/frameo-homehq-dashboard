@@ -10,10 +10,15 @@ import android.test.AndroidTestCase;
 
 import com.amoah.homehq.db.HomeHQDatabase;
 import com.amoah.homehq.photos.PhotoPolicy;
+import com.amoah.homehq.weather.WeatherRepository;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -53,6 +58,92 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     expectInterruptedUpgrade(preferences);
     retryUpgrade(preferences);
     freshInstallImportsLegacyDeletion();
+  }
+
+  public void testManualLocationSelectionCannotPersistAfterShutdown() throws Exception {
+    Context context = getContext();
+    context.deleteDatabase("homehq.db");
+    WeatherRepository repository = new WeatherRepository(context);
+    Thread blockedSelection = null;
+    try {
+      repository.start();
+      awaitNotChecking(repository, "weather restore");
+      deferScheduledRefresh(repository);
+      repository.active(true);
+      addManualPlace(repository);
+
+      long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+      while (blockedSelection == null && android.os.SystemClock.elapsedRealtime() < deadline) {
+        AtomicBoolean callbackWasSynchronous = new AtomicBoolean(false);
+        synchronized (repository) {
+          repository.selectPlace("manual-test-place",
+              error -> callbackWasSynchronous.set(true));
+          if (!callbackWasSynchronous.get()) {
+            blockedSelection = awaitBlockedSelection();
+            repository.close();
+          }
+        }
+        if (callbackWasSynchronous.get()) awaitNotChecking(repository, "weather refresh");
+      }
+
+      assertNotNull("manual selection worker must reach the save gate", blockedSelection);
+      blockedSelection.join(5000);
+      assertFalse("manual selection worker must stop after repository close", blockedSelection.isAlive());
+      SQLiteDatabase db = context.openOrCreateDatabase("homehq.db", Context.MODE_PRIVATE, null);
+      try {
+        assertEquals("manual place must not persist after shutdown", 0,
+            scalarLong(db, "SELECT COUNT(*) FROM frame_location WHERE id=1"));
+      } finally {
+        db.close();
+      }
+    } finally {
+      repository.close();
+      context.deleteDatabase("homehq.db");
+    }
+  }
+
+  private static void awaitNotChecking(WeatherRepository repository, String operation)
+      throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+    while (repository.status().checking && android.os.SystemClock.elapsedRealtime() < deadline) {
+      Thread.yield();
+    }
+    if (repository.status().checking) throw new AssertionError(operation + " did not finish");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static void addManualPlace(WeatherRepository repository) throws Exception {
+    Field searchedPlaces = WeatherRepository.class.getDeclaredField("searchedPlaces");
+    searchedPlaces.setAccessible(true);
+    Map<String, Object> places = (Map<String, Object>) searchedPlaces.get(repository);
+    Class<?> placeType = Class.forName("com.amoah.homehq.weather.LocationRepository$Place");
+    Constructor<?> constructor = placeType.getDeclaredConstructor(
+        String.class, String.class, double.class, double.class, String.class);
+    constructor.setAccessible(true);
+    places.put("manual-test-place", constructor.newInstance(
+        "manual-test-place", "Test Place", 51.5, -0.12, "Europe/London"));
+  }
+
+  private static void deferScheduledRefresh(WeatherRepository repository) throws Exception {
+    Field nextRefreshAt = WeatherRepository.class.getDeclaredField("nextRefreshAt");
+    nextRefreshAt.setAccessible(true);
+    nextRefreshAt.setLong(repository, System.currentTimeMillis() + 30L * 60L * 1000L);
+  }
+
+  private static Thread awaitBlockedSelection() throws Exception {
+    long deadline = android.os.SystemClock.elapsedRealtime() + 5000;
+    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+      for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+        Thread thread = entry.getKey();
+        if (thread.getState() != Thread.State.BLOCKED) continue;
+        for (StackTraceElement frame : entry.getValue()) {
+          if (frame.getClassName().equals(WeatherRepository.class.getName())
+              && frame.getMethodName().startsWith("lambda$selectPlace")) return thread;
+        }
+      }
+      Thread.yield();
+    }
+    throw new AssertionError("manual selection worker did not reach the save gate");
   }
 
   private static void resetContext(Context context, String databaseName, String preferencesName) {
