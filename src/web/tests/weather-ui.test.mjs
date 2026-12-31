@@ -93,7 +93,7 @@ function safeAssetPath(pathname) {
   return resolved.startsWith(normalize(DIST + '/')) ? resolved : null;
 }
 
-async function startFixture() {
+async function startFixture({ emptyLists = false } = {}) {
   const calls = [];
   let mode = 'available';
   let weather = availableWeather();
@@ -110,6 +110,65 @@ async function startFixture() {
   let holdWeatherReads = false;
   const pendingWeatherResponses = [];
   let weatherReadsCompleted = 0;
+  let listFailure = false;
+  let nextTodoId = 3;
+  let nextCatalogId = 5;
+  let nextStoreId = 3;
+  let nextUsualId = 3;
+  let todoTasks = [
+    { id: 'todo-overdue', title: 'Bring in the bins', date: '2026-12-28', createdDate: '2026-12-28', createdAt: Date.UTC(2026, 11, 28, 8), completedDate: null, completedAt: null },
+    { id: 'todo-today', title: 'Call the dentist', date: '2026-12-30', createdDate: '2026-12-30', createdAt: Date.UTC(2026, 11, 30, 9), completedDate: null, completedAt: null },
+    { id: 'todo-completed', title: 'Water the herbs', date: '2026-12-29', createdDate: '2026-12-29', createdAt: Date.UTC(2026, 11, 29, 8), completedDate: '2026-12-30', completedAt: Date.UTC(2026, 11, 30, 10) },
+  ];
+  let shoppingStores = [
+    { id: 'store-grocer', name: 'FreshCo' },
+    { id: 'store-whole-foods', name: 'Whole Foods' },
+  ];
+  let shoppingCatalog = [
+    { id: 'catalog-bananas', name: 'Bananas', category: 'Produce' },
+    { id: 'catalog-milk', name: 'Milk', category: 'Dairy & Eggs' },
+    { id: 'catalog-croissants', name: 'Croissants', category: 'Bakery' },
+    { id: 'catalog-eggs', name: 'Eggs', category: 'Dairy & Eggs' },
+  ];
+  let shoppingItems = [
+    { id: 'catalog-bananas', name: 'Bananas', category: 'Produce', quantity: 2, storeId: 'store-grocer' },
+    { id: 'catalog-milk', name: 'Milk', category: 'Dairy & Eggs', quantity: 1, storeId: null },
+  ];
+  let shoppingUsuals = [
+    { id: 'usual-eggs', name: 'Eggs', category: 'Dairy & Eggs', preferredStoreId: 'store-grocer' },
+    { id: 'usual-milk', name: 'Milk', category: 'Dairy & Eggs', preferredStoreId: null },
+  ];
+  if (emptyLists) {
+    todoTasks = [];
+    shoppingStores = [];
+    shoppingCatalog = [];
+    shoppingItems = [];
+    shoppingUsuals = [];
+  }
+
+  function shoppingSnapshot() {
+    const active = new Set(shoppingItems.map(item => item.id));
+    return structuredClone({
+      items: shoppingItems,
+      recyclable: shoppingCatalog.filter(item => !active.has(item.id)),
+      stores: shoppingStores,
+      usuals: shoppingUsuals,
+    });
+  }
+
+  function todoChecklist(selectedDate, today) {
+    const visible = todoTasks.filter(task => task.date <= selectedDate);
+    const active = visible.filter(task => !task.completedDate).map(task => ({
+      ...task,
+      overdue: task.date < today,
+      overdueDays: task.date < today ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${task.date}T00:00:00Z`)) / 86400000) : 0,
+    }));
+    const completed = visible.filter(task => task.completedDate && task.completedDate <= today
+      && task.completedDate.slice(0, 7) === today.slice(0, 7)).map(task => ({ ...task, overdue: false, overdueDays: 0 }));
+    return { selectedDate, active, completed };
+  }
+
+  function listJson(response, status, body) { json(response, status, body); }
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, ORIGIN);
@@ -134,6 +193,134 @@ async function startFixture() {
         search: url.search,
         session: request.headers['x-home-hq-session'],
       });
+      if (url.pathname.startsWith('/api/todo')) {
+        if (listFailure) { listJson(response, 503, { error: 'storage_failure' }); return; }
+        if (url.pathname === '/api/todo' && request.method === 'GET') {
+          listJson(response, 200, todoChecklist(url.searchParams.get('date'), url.searchParams.get('today')));
+          return;
+        }
+        if (url.pathname === '/api/todo' && request.method === 'POST') {
+          const title = url.searchParams.get('title')?.trim() ?? '';
+          if (!title || title.length > 200) { listJson(response, 400, { error: 'invalid_title' }); return; }
+          const task = {
+            id: `todo-${nextTodoId++}`, title,
+            date: url.searchParams.get('date'), createdDate: url.searchParams.get('createdDate'),
+            createdAt: Number(url.searchParams.get('createdAt')), completedDate: null, completedAt: null,
+          };
+          todoTasks.push(task);
+          listJson(response, 200, { task });
+          return;
+        }
+        if (url.pathname === '/api/todo/complete' && request.method === 'POST') {
+          const task = todoTasks.find(item => item.id === url.searchParams.get('id'));
+          if (!task) { listJson(response, 404, { error: 'not_found' }); return; }
+          if (task.completedDate) { listJson(response, 409, { error: 'already_completed' }); return; }
+          task.completedDate = url.searchParams.get('completedDate');
+          task.completedAt = Number(url.searchParams.get('completedAt'));
+          listJson(response, 200, { task });
+          return;
+        }
+        if (url.pathname === '/api/todo/delete' && request.method === 'POST') {
+          const index = todoTasks.findIndex(item => item.id === url.searchParams.get('id'));
+          if (index < 0) { listJson(response, 404, { error: 'not_found' }); return; }
+          const [task] = todoTasks.splice(index, 1);
+          listJson(response, 200, { deleted: true, id: task.id });
+          return;
+        }
+      }
+      if (url.pathname.startsWith('/api/shopping')) {
+        if (listFailure) { listJson(response, 503, { error: 'storage_failure' }); return; }
+        const path = url.pathname;
+        const id = url.searchParams.get('id');
+        const name = url.searchParams.get('name')?.trim();
+        const category = url.searchParams.get('category')?.trim();
+        const storeId = url.searchParams.get('storeId') || null;
+        if (path === '/api/shopping' && request.method === 'GET') { listJson(response, 200, shoppingSnapshot()); return; }
+        if (path === '/api/shopping/items' && request.method === 'POST') {
+          const quantity = Number(url.searchParams.get('quantity') || 1);
+          if (!name || !category || quantity < 1 || quantity > 999) { listJson(response, 400, { error: 'invalid_quantity' }); return; }
+          if (storeId && !shoppingStores.some(store => store.id === storeId)) { listJson(response, 404, { error: 'store_not_found' }); return; }
+          let catalogItem = shoppingCatalog.find(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase() && item.category === category);
+          if (!catalogItem) {
+            catalogItem = { id: `catalog-${nextCatalogId++}`, name, category };
+            shoppingCatalog.push(catalogItem);
+          }
+          const current = shoppingItems.find(item => item.id === catalogItem.id);
+          if (current) {
+            if (current.quantity + quantity > 999) { listJson(response, 400, { error: 'invalid_quantity' }); return; }
+            current.quantity += quantity;
+          } else shoppingItems.push({ ...catalogItem, quantity, storeId });
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/items/catalog' && request.method === 'POST') {
+          const catalogItem = shoppingCatalog.find(item => item.id === id);
+          if (!catalogItem) { listJson(response, 404, { error: 'not_found' }); return; }
+          const current = shoppingItems.find(item => item.id === id);
+          const quantity = Number(url.searchParams.get('quantity') || 1);
+          if (current) current.quantity = Math.min(999, current.quantity + quantity);
+          else shoppingItems.push({ ...catalogItem, quantity, storeId });
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/items/quantity' && request.method === 'POST') {
+          const item = shoppingItems.find(value => value.id === id);
+          const quantity = Number(url.searchParams.get('quantity'));
+          if (!item) { listJson(response, 404, { error: 'not_found' }); return; }
+          if (quantity < 1 || quantity > 999) { listJson(response, 400, { error: 'invalid_quantity' }); return; }
+          item.quantity = quantity;
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/items/check' && request.method === 'POST') {
+          const index = shoppingItems.findIndex(item => item.id === id);
+          if (index < 0) { listJson(response, 404, { error: 'not_found' }); return; }
+          shoppingItems.splice(index, 1);
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/clear' && request.method === 'POST') { shoppingItems = []; listJson(response, 200, shoppingSnapshot()); return; }
+        if (path === '/api/shopping/stores' && request.method === 'POST') {
+          if (!name) { listJson(response, 400, { error: 'invalid_name' }); return; }
+          const store = { id: `store-${nextStoreId++}`, name };
+          shoppingStores.push(store); listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/stores/rename' && request.method === 'POST') {
+          const store = shoppingStores.find(value => value.id === id);
+          if (!store) { listJson(response, 404, { error: 'not_found' }); return; }
+          store.name = name; listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/stores/remove' && request.method === 'POST') {
+          if (!shoppingStores.some(value => value.id === id)) { listJson(response, 404, { error: 'not_found' }); return; }
+          shoppingStores = shoppingStores.filter(value => value.id !== id);
+          shoppingItems = shoppingItems.map(item => item.storeId === id ? { ...item, storeId: null } : item);
+          shoppingUsuals = shoppingUsuals.map(usual => usual.preferredStoreId === id ? { ...usual, preferredStoreId: null } : usual);
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/usuals' && request.method === 'POST') {
+          if (!name || !category) { listJson(response, 400, { error: 'invalid_name' }); return; }
+          const usual = { id: `usual-${nextUsualId++}`, name, category, preferredStoreId: url.searchParams.get('preferredStoreId') || null };
+          shoppingUsuals.push(usual); listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/usuals/update' && request.method === 'POST') {
+          const usual = shoppingUsuals.find(value => value.id === id);
+          if (!usual) { listJson(response, 404, { error: 'not_found' }); return; }
+          Object.assign(usual, { name, category, preferredStoreId: url.searchParams.get('preferredStoreId') || null });
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/usuals/remove' && request.method === 'POST') {
+          if (!shoppingUsuals.some(value => value.id === id)) { listJson(response, 404, { error: 'not_found' }); return; }
+          shoppingUsuals = shoppingUsuals.filter(value => value.id !== id); listJson(response, 200, shoppingSnapshot()); return;
+        }
+        if (path === '/api/shopping/usuals/add' && request.method === 'POST') {
+          const usual = shoppingUsuals.find(value => value.id === id);
+          if (!usual) { listJson(response, 404, { error: 'not_found' }); return; }
+          const current = shoppingItems.find(value => value.name.toLocaleLowerCase() === usual.name.toLocaleLowerCase());
+          if (current) current.quantity += 1;
+          else {
+            let catalogItem = shoppingCatalog.find(item => item.name.toLocaleLowerCase() === usual.name.toLocaleLowerCase());
+            if (!catalogItem) { catalogItem = { id: `catalog-${nextCatalogId++}`, name: usual.name, category: usual.category }; shoppingCatalog.push(catalogItem); }
+            shoppingItems.push({ ...catalogItem, quantity: 1, storeId: usual.preferredStoreId });
+          }
+          listJson(response, 200, shoppingSnapshot()); return;
+        }
+      }
       if (url.pathname === '/api/calendar' && request.method === 'GET') {
         json(response, 200, calendarPayload(calendarEvents));
         return;
@@ -257,6 +444,8 @@ async function startFixture() {
 
   return {
     calls,
+    setListFailure(value) { listFailure = value; },
+    listState() { return structuredClone({ todoTasks, shopping: shoppingSnapshot() }); },
     setMode(value) { mode = value; },
     setUnitFailure(value) { unitFailure = value; },
     holdUnitResponse(value) { holdUnitResponse = value; },
@@ -572,18 +761,18 @@ test('retained shell uses the injected idle scheduler and clock', async () => {
   });
 });
 
-test('production dashboard does not display legacy development fixtures', async () => {
-  const fixture = await startFixture();
+test('empty household state has no chore-era or seeded shopping content', async () => {
+  const fixture = await startFixture({ emptyLists: true });
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('To-do', 'nav');
-    await browser.waitFor("document.querySelector('#view-tasks')?.textContent.includes('No active tasks')");
+    await browser.waitFor("document.querySelector('#view-tasks')?.textContent.includes('Nothing due on this date.')");
     assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-ch]') === null"), true);
     const tasks = await browser.evaluate("document.querySelector('#view-tasks').textContent");
     await browser.clickText('Shopping', 'nav');
-    await browser.waitFor("document.querySelector('#view-shopping')?.textContent.includes('Groceries')");
+    await browser.waitFor("document.querySelector('#view-shopping')?.textContent.includes('Your shopping list is clear.')");
     const shopping = await browser.evaluate("document.querySelector('#view-shopping').textContent");
-    assert.doesNotMatch(tasks, /Make bed|Feed Biscuit|Wes|Claudia/);
-    assert.doesNotMatch(shopping, /Bananas|FreshCo|Costco|Coffee beans/);
+    assert.doesNotMatch(tasks, /Make bed|Feed Biscuit|Wes|Claudia|Morning|After school/);
+    assert.doesNotMatch(shopping, /Bananas|FreshCo|Costco|Coffee beans|Got it/);
   });
 });
 
@@ -689,49 +878,6 @@ test('rail navigation retains page state and the FloatingView host uses one dial
   });
 });
 
-test('Who did it renders Preact choices and completes the selected person', async () => {
-  const fixture = await startFixture();
-  await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
-    await browser.clickText('To-do', 'nav');
-    await browser.evaluate(`(() => {
-      const chore = document.querySelector('#view-tasks [data-owner="any"][data-task-state="open"]');
-      window.homeHQWhoChoreId = chore.dataset.taskId;
-      chore.click();
-    })()`);
-    await browser.waitFor("document.querySelector('#floating-dialog')?.open && document.querySelector('#floating-dialog [data-by]')");
-    const choice = await browser.evaluate("document.querySelector('#floating-dialog [data-by=maya]').dataset.by");
-    const starsBefore = await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`);
-    await browser.evaluate("document.querySelector('#floating-dialog [data-by=maya]').click()");
-    await browser.waitFor("!document.querySelector('#floating-dialog').open");
-    const choreId = await browser.evaluate('window.homeHQWhoChoreId');
-    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'checking'`);
-    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.doneBy`), '');
-    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'done'`);
-    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.doneBy`), choice);
-    const starsAfter = await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`);
-    assert.ok(starsAfter > starsBefore);
-    assert.match(await browser.evaluate("document.querySelector('#toasts [role=status]')?.textContent"), /done · \+\d+★/);
-    assert.equal(await browser.evaluate("document.querySelector('#toasts [role=status] svg')?.dataset.icon"), 'check');
-    await browser.clickText('Undo', '#toasts');
-    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'open'`);
-    assert.equal(await browser.evaluate(`Number(document.querySelector('#view-tasks [data-lane="${choice}"] [aria-label$="stars"]').textContent.replace(/\\D/g, ''))`), starsBefore);
-  }, ORIGIN + '/?homehqFixture=legacy');
-});
-
-test('routine completion toast shows its star icon', async () => {
-  const fixture = await startFixture();
-  await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 8, 0) }))");
-    await browser.clickText('To-do', 'nav');
-    await browser.clickText('Morning', '#view-tasks');
-    await browser.evaluate("document.querySelector('#view-tasks [data-task-id][data-task-state=open]')?.click()");
-    await browser.waitFor("document.querySelector('#view-tasks [data-task-id][data-task-state=done]')");
-    await browser.waitFor("document.querySelector('#toasts [role=status] svg[data-icon=star]')");
-    assert.match(await browser.evaluate("document.querySelector('#toasts [role=status]').textContent"), /Morning routine complete/);
-  }, ORIGIN + '/?homehqFixture=legacy');
-});
-
 test('rail clock long press and keyboard activation toggle Night dashboard once', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
@@ -749,28 +895,6 @@ test('rail clock long press and keyboard activation toggle Night dashboard once'
     await browser.waitFor("document.querySelector('#stage').dataset.mode === 'day'");
     assert.equal(await browser.evaluate("document.querySelector('#stage').dataset.mode"), 'day');
   });
-});
-
-test('task completion pauses while hidden and resumes with its pending state', async () => {
-  const fixture = await startFixture();
-  await withFixtureDashboard(fixture, async browser => {
-    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
-    await browser.clickText('To-do', 'nav');
-    await browser.clickText('After school', '#view-tasks');
-    await browser.evaluate(`(() => {
-      const row = document.querySelector('#view-tasks [data-task-state="open"]');
-      window.homeHQPendingChoreId = row.dataset.taskId;
-      row.click();
-    })()`);
-    await browser.clickText('Calendar', 'nav');
-    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 450');
-    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
-    const choreId = await browser.evaluate('window.homeHQPendingChoreId');
-    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState`), 'checking');
-    await browser.clickText('To-do', 'nav');
-    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState === 'done'`);
-    assert.equal(await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${choreId}"]')?.dataset.taskState`), 'done');
-  }, ORIGIN + '/?homehqFixture=legacy');
 });
 
 test('calendar fills and scrolls its final all-day rows at 1280 by 800', async () => {
@@ -911,17 +1035,17 @@ test('a failed slideshow image becomes visible after returning to its source', a
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
     await browser.clickText('Cover', '#view-photos [aria-label="Photo layout"]');
-    await browser.waitFor("document.querySelector('#view-photos [data-primary-image=true]')?.naturalWidth === 160");
+    await browser.waitFor("(() => { const image = document.querySelector('#view-photos [data-primary-image=true]'); return image?.complete && image.naturalWidth === 160 && image.currentSrc === image.src; })()");
     const firstSource = await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').getAttribute('src')");
     await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').dispatchEvent(new Event('error'))");
     await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility === 'hidden'");
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\\\"Next photo\\\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos [data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(firstSource)}`);
-    await browser.waitFor("document.querySelector('#view-photos [data-primary-image=true]')?.naturalWidth === 160");
+    await browser.waitFor("(() => { const slide = document.querySelector('#view-photos [data-testid=slideshow-slide]'); const image = slide?.querySelector('[data-primary-image=true]'); return slide?.dataset.layout === 'cover' && image?.complete && image.naturalWidth === 160 && image.currentSrc === image.src; })()");
+    await browser.waitFor("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'");
     assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'"), true);
 
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\\\"Previous photo\\\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos [data-primary-image=true]')?.getAttribute('src') === ${JSON.stringify(firstSource)} && document.querySelector('#view-photos [data-primary-image=true]').naturalWidth === 160`);
+    await browser.waitFor(`(() => { const image = document.querySelector('#view-photos [data-primary-image=true]'); return image?.getAttribute('src') === ${JSON.stringify(firstSource)} && image.complete && image.naturalWidth === 160 && image.currentSrc === image.src; })()`);
     assert.equal(await browser.evaluate("getComputedStyle(document.querySelector('#view-photos [data-primary-image=true]')).visibility !== 'hidden'"), true);
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-primary-image=true]').classList.contains('is-broken')"), false);
   });
@@ -951,98 +1075,181 @@ test('active Calendar follows the minute clock while hidden Today refreshes only
   });
 });
 
-test('shopping completion pauses while hidden and resumes with its pending state', async () => {
-  const fixture = await startFixture();
-  await withFixtureDashboard(fixture, async browser => {
-    await browser.clickText('Shopping', 'nav');
-    await browser.evaluate(`(() => {
-      const row = document.querySelector('#view-shopping [data-item-id]');
-      window.homeHQPendingGroceryId = row.dataset.itemId;
-      row.querySelector('[data-check]').click();
-    })()`);
-    const initialChecked = await browser.evaluate("Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent.replace(/\\D/g, '') || 0)");
-    await browser.clickText('Calendar', 'nav');
-    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 1300');
-    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
-    assert.equal(await browser.evaluate("Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent.replace(/\\D/g, '') || 0)"), initialChecked);
-    await browser.clickText('Shopping', 'nav');
-    await browser.waitFor(`Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent.replace(/\\D/g, '') || 0) > ${initialChecked}`);
-    assert.equal(await browser.evaluate("Number(document.querySelector('#view-shopping [data-testid=shopping-checked-count]').textContent.replace(/\\D/g, ''))"), initialChecked + 1);
-  }, ORIGIN + '/?homehqFixture=legacy');
-});
-
-test('Shopping preserves add, quantity, check-off, Undo, revival, and clear actions', async () => {
-  const fixture = await startFixture();
-  await withFixtureDashboard(fixture, async browser => {
-    await browser.clickText('Shopping', 'nav');
-    await browser.evaluate("window.homeHQScrollCalls = []; Element.prototype.scrollIntoView = function() { window.homeHQScrollCalls.push(this.dataset.itemId); }");
-    await browser.evaluate(`(() => {
-      const input = document.querySelector('#view-shopping input');
-      input.focus();
-      input.value = 'Dragonfruit';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
-    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Dragonfruit'))");
-    const addedId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Dragonfruit')).dataset.itemId");
-    await browser.waitFor(`window.homeHQScrollCalls.includes("${addedId}")`);
-    const scrollCount = await browser.evaluate('window.homeHQScrollCalls.length');
-    await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Increase Dragonfruit quantity\"]').click()");
-    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] .num').textContent`), '2');
-    await browser.waitFor(`window.homeHQScrollCalls.length > ${scrollCount}`);
-    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] [data-check]').click()`);
-    await browser.clickText('Undo', '#stage');
-    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${addedId}"]')`);
-    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${addedId}"] .num').textContent`), '2');
-
-    await browser.clickText('Got it', '#view-shopping');
-    await browser.clickText('Lemons', '#view-shopping');
-    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Lemons'))");
-    await browser.clickText('Clear', '#view-shopping');
-    await browser.waitFor("document.querySelector('#view-shopping [data-testid=shopping-checked-count]') === null");
-    await browser.clickText('Undo', '#stage');
-    await browser.waitFor("document.querySelector('#view-shopping [data-testid=shopping-checked-count]')?.textContent === '(2)'");
-  }, ORIGIN + '/?homehqFixture=legacy');
-});
-
-test('To-do retains routine selection and supports completion Undo', async () => {
+test('To-do loads general date tasks and persists add, completion, and hard deletion', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('To-do', 'nav');
-    await browser.clickText('After school', '#view-tasks');
-    const task = await browser.evaluate(`(() => {
-      const row = document.querySelector('#view-tasks [data-task-state="open"]:not([data-owner="any"])');
-      return { id: row.dataset.taskId };
-    })()`);
-    await browser.evaluate(`document.querySelector('#view-tasks [data-task-id="${task.id}"]').click()`);
+    await browser.evaluate(`(() => { const input = document.querySelector('#view-tasks input[type=date]'); input.value = '2026-12-30'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-overdue]')");
+    assert.match(await browser.evaluate("document.querySelector('#view-tasks [data-task-id=todo-overdue]').textContent"), /Overdue 2 days/);
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks [data-task-id=todo-completed]') !== null"), true);
+    assert.equal(fixture.calls.some(call => call.path === '/api/todo' && call.search.includes('date=2026-12-30')), true);
+
+    await browser.evaluate(`(() => { const input = document.querySelector('#todo-title'); input.value = 'Book the repair'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.clickText('Add task', '#view-tasks');
+    await browser.waitFor("document.querySelector('#view-tasks').textContent.includes('Book the repair')");
+    const taskId = await browser.evaluate("[...document.querySelectorAll('#view-tasks [data-task-id]')].find(row => row.textContent.includes('Book the repair')).dataset.taskId");
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home').textContent.includes('Book the repair')");
+    await browser.clickText('To-do', 'nav');
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
+    await browser.clickText('Complete', `#view-tasks [data-task-id="${taskId}"]`);
+    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${taskId}"][data-task-state="done"]')`);
+    assert.equal(fixture.calls.some(call => call.path === '/api/todo/complete' && call.search.includes(`id=${taskId}`)), true);
+
+    await browser.evaluate('window.confirm = () => true');
+    await browser.clickText('Delete', `#view-tasks [data-task-id="${taskId}"]`);
+    await browser.waitFor(`!document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
+    assert.equal(fixture.calls.some(call => call.path === '/api/todo/delete' && call.search.includes(`id=${taskId}`)), true);
+
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('To-do', 'nav');
-    assert.equal(await browser.evaluate("document.querySelector('#view-tasks [aria-pressed=true]')?.textContent"), 'After school');
-    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${task.id}"]')?.dataset.taskState === 'done'`);
-    await browser.clickText('Undo', '#stage');
-    await browser.waitFor(`document.querySelector('#view-tasks [data-task-id="${task.id}"]')?.dataset.taskState === 'open'`);
-  }, ORIGIN + '/?homehqFixture=legacy');
+    assert.equal(await browser.evaluate("document.querySelector('#view-tasks input[type=date]').value"), '2026-12-30');
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
+    await browser.clickText('To-do', 'nav');
+    await browser.evaluate(`(() => { const input = document.querySelector('#view-tasks input[type=date]'); input.value = '2026-12-30'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.waitFor(`!document.querySelector('#view-tasks [data-task-id="${taskId}"]')`);
+  });
 });
 
-test('Shopping keeps its filter, input, and checked drawer while another page is active', async () => {
+test('To-do surfaces API failures and retries without losing the selected date', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('To-do', 'nav');
+    await browser.waitFor("document.querySelector('#view-tasks input[type=date]')");
+    fixture.setListFailure(true);
+    await browser.evaluate(`(() => { const input = document.querySelector('#todo-title'); input.value = 'Failure case'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.clickText('Add task', '#view-tasks');
+    await browser.waitFor("document.querySelector('#view-tasks [role=alert]')");
+    assert.equal(fixture.listState().todoTasks.some(task => task.title === 'Failure case'), false);
+    fixture.setListFailure(false);
+    await browser.clickText('Try again', '#view-tasks');
+    await browser.waitFor("document.querySelector('#view-tasks [data-task-id=todo-today]')");
+  });
+});
+
+test('Shopping supports Stores, quantities, cancellable check-off, Undo, and recyclable clear', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
-    await browser.clickText('FreshCo', '#view-shopping');
-    await browser.clickText('Got it', '#view-shopping');
+    await browser.waitFor("document.querySelector('#view-shopping [data-item-id=catalog-bananas]')");
+    await browser.evaluate(`(() => { const input = document.querySelector('#shopping-entry'); input.value = 'Croissants'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.evaluate(`(() => { const select = document.querySelector('#view-shopping select[aria-label="Category"]'); select.value = 'Bakery'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await browser.evaluate(`(() => { const select = document.querySelector('#view-shopping select[aria-label="Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await browser.clickText('Add to list', '#view-shopping');
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Croissants'))");
+    const croissantId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Croissants')).dataset.itemId");
+    assert.equal(fixture.listState().shopping.items.find(item => item.id === croissantId).storeId, 'store-whole-foods');
+
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [aria-label="Increase Croissants quantity"]').click()`);
+    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num')?.textContent === '2'`);
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
+    await browser.waitFor("document.querySelector('#view-shopping [data-item-id=catalog-croissants]')");
+    assert.equal(fixture.calls.some(call => call.path === '/api/shopping/items/check' && call.search.includes(croissantId)), false);
+
+    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
+    await waitForFixtureCall(fixture, call => call.path === '/api/shopping/items/check' && call.search.includes(croissantId));
+    await browser.waitFor(`!document.querySelector('#view-shopping [data-item-id="${croissantId}"]')`);
+    await browser.clickText('Undo', '#stage');
+    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"]')`);
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num').textContent`), '2');
+
+    await browser.clickText('Manage Stores', '#view-shopping');
+    await browser.evaluate(`(() => { const input = document.querySelector('#new-store'); input.value = 'Market Basket'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.clickText('Add', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Market Basket')");
+    await browser.evaluate(`(() => [...document.querySelectorAll('#floating-dialog li')].find(row => row.textContent.includes('Market Basket'))?.querySelector('button')?.click())()`);
+    await browser.waitFor("document.querySelector('#floating-dialog input[aria-label=\"Rename Market Basket\"]')");
+    await browser.evaluate(`(() => { const input = document.querySelector('#floating-dialog input[aria-label="Rename Market Basket"]'); input.value = 'Neighborhood Market'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.clickText('Save', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Neighborhood Market')");
+    await browser.evaluate('window.confirm = () => true');
     await browser.evaluate(`(() => {
-      const input = document.querySelector('#view-shopping input');
-      input.value = 'Olive';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const row = [...document.querySelectorAll('#floating-dialog li')].find(item => item.querySelector('b')?.textContent.trim() === 'Neighborhood Market');
+      [...(row?.querySelectorAll('button') ?? [])].find(button => button.textContent.trim() === 'Remove')?.click();
     })()`);
+    await waitForFixtureCondition(() => !fixture.listState().shopping.stores.some(store => store.name === 'Neighborhood Market'));
+    assert.equal(fixture.listState().shopping.stores.some(store => store.name === 'Neighborhood Market'), false);
+    await browser.clickText('Done', '#floating-dialog');
+
+    await browser.clickText('Clear list', '#view-shopping');
+    await browser.waitFor("document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear')");
+    assert.equal(fixture.listState().shopping.items.length, 0);
+    await browser.evaluate(`(() => { const input = document.querySelector('#shopping-entry'); input.value = 'Croissants'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.waitFor(`document.querySelector('#view-shopping [aria-label="Recyclable items"]')?.textContent.includes('Croissants')`);
+    await browser.clickText('Croissants', '#view-shopping');
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Croissants'))");
+  });
+});
+
+test('Shopping manages Usuals, preserves its filter and input, and shares data with Today after reload', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.clickText('Manage Usuals', '#view-shopping');
+    await browser.waitFor("document.querySelector('#floating-dialog select[aria-label=\"Usual preferred Store\"] option[value=store-whole-foods]')");
+    await browser.evaluate(`(() => { const input = document.querySelector('#usual-name'); input.value = 'Oat milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.evaluate(`(() => { const select = document.querySelector('#floating-dialog select[aria-label="Usual preferred Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await browser.waitFor("document.querySelector('#floating-dialog select[aria-label=\"Usual preferred Store\"]')?.value === 'store-whole-foods'");
+    await browser.clickText('Add Usual', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Oat milk')");
+    const usual = fixture.listState().shopping.usuals.find(item => item.name === 'Oat milk');
+    assert.equal(usual.preferredStoreId, 'store-whole-foods', JSON.stringify(fixture.calls.filter(call => call.path === '/api/shopping/usuals')));
+    await browser.evaluate(`(() => [...document.querySelectorAll('#floating-dialog li')].find(row => row.textContent.includes('Oat milk'))?.querySelector('button')?.click())()`);
+    await browser.evaluate(`(() => { const input = document.querySelector('#floating-dialog input[aria-label="Usual name"]'); input.value = 'Oat drink'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.clickText('Save', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Oat drink')");
+    await browser.evaluate('window.confirm = () => true');
+    await browser.evaluate(`(() => {
+      const row = [...document.querySelectorAll('#floating-dialog li')].find(item => item.querySelector('b')?.textContent.trim() === 'Oat drink');
+      [...(row?.querySelectorAll('button') ?? [])].find(button => button.textContent.trim() === 'Remove')?.click();
+    })()`);
+    await waitForFixtureCondition(() => !fixture.listState().shopping.usuals.some(usual => usual.name === 'Oat drink'));
+    await browser.evaluate(`(() => { const input = document.querySelector('#usual-name'); input.value = 'Oat milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await browser.evaluate(`(() => { const select = document.querySelector('#floating-dialog select[aria-label="Usual preferred Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await browser.clickText('Add Usual', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Oat milk')");
+    const persistedUsual = fixture.listState().shopping.usuals.find(item => item.name === 'Oat milk');
+    assert.equal(persistedUsual.preferredStoreId, 'store-whole-foods');
+    await browser.clickText('Done', '#floating-dialog');
+    await browser.clickText('Oat milk', '#view-shopping');
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Oat milk'))");
+
+    await browser.clickText('Whole Foods', '#view-shopping');
+    await browser.evaluate(`(() => { const input = document.querySelector('#shopping-entry'); input.value = 'Olive oil'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Shopping', 'nav');
-    assert.equal(await browser.evaluate("document.querySelector('#view-shopping input').value"), 'Olive');
-    assert.equal(await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Filter by store\"] button[aria-pressed=true]').textContent.trim().startsWith('FreshCo')"), true);
-    assert.equal(await browser.evaluate("document.querySelector('#view-shopping [aria-expanded=true]') !== null"), true);
-  }, ORIGIN + '/?homehqFixture=legacy');
+    assert.equal(await browser.evaluate("document.querySelector('#shopping-entry').value"), 'Olive oil');
+    assert.equal(await browser.evaluate("document.querySelector('#view-shopping [aria-label=\"Filter by store\"] button[aria-pressed=true]').textContent.trim().startsWith('Whole Foods')"), true);
+
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')");
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home').textContent.includes('Oat milk')");
+    assert.equal(fixture.listState().shopping.items.some(item => item.name === 'Oat milk'), true);
+    assert.equal(fixture.calls.some(call => call.path === '/api/shopping' && call.method === 'GET'), true);
+  });
+});
+
+test('Shopping check-off timer pauses while the page is hidden', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.waitFor("document.querySelector('#view-shopping [data-item-id=catalog-bananas]')");
+    await browser.evaluate("document.querySelector('#view-shopping [data-item-id=catalog-bananas] [data-check]').click()");
+    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 1500');
+    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
+    assert.equal(fixture.listState().shopping.items.some(item => item.id === 'catalog-bananas'), true);
+    assert.equal(fixture.calls.some(call => call.path === '/api/shopping/items/check' && call.search.includes('catalog-bananas')), false);
+    await browser.clickText('Shopping', 'nav');
+    await waitForFixtureCall(fixture, call => call.path === '/api/shopping/items/check' && call.search.includes('catalog-bananas'));
+    await browser.waitFor("!document.querySelector('#view-shopping [data-item-id=catalog-bananas]')");
+  });
 });
 
 test('brightness debounce pauses while Settings is hidden and saves once on resume', async () => {
@@ -1082,13 +1289,13 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
     await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
     const first = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(first)}`);
+    await browser.waitFor("(() => { const slide = document.querySelector('#view-photos [data-testid=slideshow-slide]'); const image = slide?.querySelector('img[data-primary-image=true]'); return slide?.dataset.layout === 'cover' && image?.complete && image.naturalWidth > 0 && image.currentSrc === image.src; })()");
     const second = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), second);
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') === ${JSON.stringify(first)}`);
+    await browser.waitFor(`(() => { const image = document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]'); return image?.getAttribute('src') === ${JSON.stringify(first)} && image.complete && image.naturalWidth > 0 && image.currentSrc === image.src; })()`);
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), first);
   });
 });
@@ -1190,7 +1397,7 @@ test('Photos remove deleted photos from current, queue, and history before resum
     const removed = records.find(photo => photo.url === historySource);
     assert.ok(removed);
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor(`document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') !== ${JSON.stringify(historySource)}`);
+    await browser.waitFor("(() => { const image = document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]'); return image?.complete && image.naturalWidth > 0 && image.currentSrc === image.src; })()");
 
     await browser.clickText('Gallery', '#view-photos');
     await browser.waitFor("document.querySelector('#floating-dialog')?.open");
@@ -1199,16 +1406,17 @@ test('Photos remove deleted photos from current, queue, and history before resum
     await browser.clickText('Delete photo', '#floating-dialog');
     await browser.waitFor("document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length === 2");
     await browser.evaluate("document.querySelector('#floating-dialog [data-testid=gallery-close]').click()");
+    await browser.waitFor(`!([...document.querySelectorAll('#view-photos img')].some(image => image.getAttribute('src') === ${JSON.stringify(removed.url)}))`);
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
     await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
-    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), historySource);
+    assert.equal(await browser.evaluate(`[...document.querySelectorAll('#view-photos img')].some(image => image.getAttribute('src') === ${JSON.stringify(removed.url)})`), false);
 
       await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
-    assert.notEqual(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), historySource);
+    assert.equal(await browser.evaluate(`[...document.querySelectorAll('#view-photos img')].some(image => image.getAttribute('src') === ${JSON.stringify(removed.url)})`), false);
     for (let index = 0; index < 6; index++) {
       await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
-      assert.notEqual(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')"), historySource);
+      assert.equal(await browser.evaluate(`[...document.querySelectorAll('#view-photos img')].some(image => image.getAttribute('src') === ${JSON.stringify(removed.url)})`), false);
     }
   });
 });
@@ -1254,7 +1462,7 @@ test('Pair history falls back to Cover after one photo is deleted', async () => 
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Previous photo\"]').click()");
-    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=cover]')");
+    await browser.waitFor("(() => { const slide = document.querySelector('#view-photos [data-testid=slideshow-slide][data-layout=cover]'); const image = slide?.querySelector('img[data-primary-image=true]'); return image?.complete && image.naturalWidth > 0 && image.currentSrc === image.src; })()");
     assert.equal(await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')?.getAttribute('src') !== null"), true);
   });
 });
