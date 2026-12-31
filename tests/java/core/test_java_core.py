@@ -19,6 +19,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/NavigationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/PortalPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/WebViewPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/core/TouchHoldPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRangePolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequest.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequestParser.java",
@@ -30,6 +31,7 @@ class JavaCoreTests(unittest.TestCase):
                 pathlib.Path(__file__).with_name("AppPolicyTest.java"),
                 pathlib.Path(__file__).with_name("CalendarPolicyTest.java"),
                 pathlib.Path(__file__).with_name("FeaturePolicyTest.java"),
+                pathlib.Path(__file__).with_name("TouchHoldPolicyTest.java"),
             ]
 
             # Act
@@ -76,6 +78,13 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            touch_policy = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.core.TouchHoldPolicyTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
 
             # Assert
             self.assertEqual(result.returncode, 0)
@@ -83,6 +92,7 @@ class JavaCoreTests(unittest.TestCase):
             self.assertEqual(app_policies.returncode, 0)
             self.assertEqual(calendar_policies.returncode, 0)
             self.assertEqual(feature_policies.returncode, 0)
+            self.assertEqual(touch_policy.returncode, 0)
 
 
 if __name__ == "__main__":

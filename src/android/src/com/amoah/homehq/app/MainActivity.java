@@ -11,6 +11,7 @@ import com.amoah.homehq.core.DashboardUrlPolicy;
 import com.amoah.homehq.core.NavigationPolicy;
 import com.amoah.homehq.core.PortalPolicy;
 import com.amoah.homehq.core.WebViewPolicy;
+import com.amoah.homehq.core.TouchHoldPolicy;
 import com.amoah.homehq.http.DashboardServer;
 
 import android.app.Activity;
@@ -115,10 +116,7 @@ public class MainActivity extends Activity {
   // Not cleared in onDestroy, so a navigation rebind that has started always finishes.
   private final Handler rebindHandler = new Handler(Looper.getMainLooper());
   private final ExecutorService portalWorker = Executors.newSingleThreadExecutor();
-  private final int[] exitIds = new int[2];
-  private final float[] exitX = new float[2];
-  private final float[] exitY = new float[2];
-  private boolean exitArmed;
+  private final TouchHoldPolicy exitHold = new TouchHoldPolicy(EXIT_SLOP_PX, EXIT_HOLD_MS);
   private String retryUrl;
   private String mainUrl;
   private boolean pageFailed;
@@ -182,8 +180,7 @@ public class MainActivity extends Activity {
   private final Runnable showControls = new Runnable() {
     @Override
     public void run() {
-      exitArmed = false;
-      handler.removeCallbacks(showControls);
+      exitHold.cancel();
       Log.i(TAG, "Opening dashboard controls");
       cancelPageTouches();
       if (bundledUrl(web.getUrl()) && !pageFailed) {
@@ -193,6 +190,12 @@ public class MainActivity extends Activity {
         showNativeControls();
       }
     }
+  };
+
+  private final Runnable finishExitHold = () -> {
+    if (!exitHold.ready(SystemClock.elapsedRealtime())) return;
+    exitHold.cancel();
+    showControls.run();
   };
 
   private void showNativeControls() {
@@ -1205,27 +1208,31 @@ public class MainActivity extends Activity {
         cancelPageTouches();
         break;
       case MotionEvent.ACTION_POINTER_DOWN:
-        if (e.getPointerCount() == 2) {
-          for (int i = 0; i < 2; i++) {
-            exitIds[i] = e.getPointerId(i);
-            exitX[i] = e.getX(i);
-            exitY[i] = e.getY(i);
+        {
+          int count = e.getPointerCount();
+          if (exitHold.pointerDown(count, e.getPointerId(0), e.getX(0), e.getY(0),
+              count > 1 ? e.getPointerId(1) : -1, count > 1 ? e.getX(1) : 0,
+              count > 1 ? e.getY(1) : 0, SystemClock.elapsedRealtime())) {
+            handler.removeCallbacks(finishExitHold);
+            handler.postDelayed(finishExitHold, EXIT_HOLD_MS);
+          } else {
+            cancelExit();
           }
-          exitArmed = true;
-          handler.removeCallbacks(showControls);
-          handler.postDelayed(showControls, EXIT_HOLD_MS);
-        } else {
-          cancelExit(); // 3+ fingers
         }
         break;
       case MotionEvent.ACTION_MOVE:
-        if (exitArmed) {
-          for (int i = 0; i < 2; i++) {
-            int idx = e.findPointerIndex(exitIds[i]);
-            if (idx < 0 || Math.hypot(e.getX(idx) - exitX[i], e.getY(idx) - exitY[i]) > EXIT_SLOP_PX) {
-              cancelExit();
-              break;
+        {
+          if (exitHold.armed()) {
+            int count = e.getPointerCount();
+            int[] ids = new int[count];
+            float[] xs = new float[count];
+            float[] ys = new float[count];
+            for (int i = 0; i < count; i++) {
+              ids[i] = e.getPointerId(i);
+              xs[i] = e.getX(i);
+              ys[i] = e.getY(i);
             }
+            if (!exitHold.move(ids, xs, ys)) cancelExit();
           }
         }
         break;
@@ -1241,9 +1248,9 @@ public class MainActivity extends Activity {
   }
 
   private void cancelExit() {
-    if (!exitArmed) return;
-    exitArmed = false;
-    handler.removeCallbacks(showControls);
+    if (!exitHold.armed()) return;
+    exitHold.cancel();
+    handler.removeCallbacks(finishExitHold);
   }
 
   /**
