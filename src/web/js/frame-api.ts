@@ -1,5 +1,5 @@
-import { err, ok, type Result } from './result';
-import { FRAME_ORIGIN, SESSION_HEADER, readHostSession } from './host-session';
+import { err, ok, type Result } from './result.ts';
+import { FRAME_ORIGIN, SESSION_HEADER, readHostSession } from './host-session.ts';
 
 export type FrameApiError =
   | { kind: 'wrong-origin' }
@@ -18,7 +18,7 @@ export async function frameApi<T>(
   request: FrameRequest = {},
   fetcher: typeof fetch = fetch,
   windowRef: Window = window,
-): Promise<Result<T, FrameApiError>> {
+): Promise<Result<T | null, FrameApiError>> {
   const session = readHostSession(windowRef);
   if (session.origin !== FRAME_ORIGIN) return err({ kind: 'wrong-origin' });
   if (!session.token) return err({ kind: 'missing-session' });
@@ -35,7 +35,7 @@ export async function frameApi<T>(
     return err({ kind: 'network' });
   }
   if (!response.ok) return err({ kind: 'http', status: response.status });
-  if (response.status === 204) return ok(null as T);
+  if (response.status === 204) return ok(null);
   try {
     return ok(await response.json() as T);
   } catch {

@@ -43,7 +43,7 @@ def main() -> int:
         run(["npm", "run", "check"])
         with tempfile.TemporaryDirectory(prefix="homehq-clock-weather-ui-") as temporary:
             site = Path(temporary) / "site"
-            run([str(WEB / "node_modules" / ".bin" / "vite"), "build", "--outDir", str(site), "--emptyOutDir"])
+            run([str(WEB / "node_modules" / ".bin" / "vite"), "build", "--mode", "web-test", "--outDir", str(site), "--emptyOutDir"])
             environment = os.environ.copy()
             environment["CHROME_PATH"] = binary
             environment["HOMEHQ_DASHBOARD_DIST"] = str(site)

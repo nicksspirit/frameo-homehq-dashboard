@@ -61,6 +61,7 @@ function queryRange() {
 async function api(path: string, method = 'GET'): Promise<CalendarResponse> {
   const response = await frameApi<CalendarResponse>('/api/calendar' + path, { method: method as 'GET' | 'POST' });
   if (!response.ok) throw new Error('Calendar request failed.');
+  if (!response.value) throw new Error('Calendar response is empty.');
   return response.value;
 }
 

@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 
+const webRoot = new URL('.', import.meta.url).pathname;
+
 // The wall tablet runs Android WebView 106 — keep JS output within Chromium 106.
 // CSS targets chrome61 on purpose: the tablet's WebView rejects 4/8-digit hex colours (#0000,
 // #ffffffbf) even though Chrome 106 should support them, and a newer target lets the minifier
@@ -18,6 +20,12 @@ export default defineConfig(({ mode }) => ({
     target: 'chrome106',
     cssTarget: 'chrome61',
     cssMinify: 'lightningcss',
+    rollupOptions: mode === 'web-test' ? {
+      input: {
+        dashboard: `${webRoot}index.html`,
+        primitives: `${webRoot}tests/primitives-test.html`,
+      },
+    } : undefined,
   },
   server: { host: true },
 }));

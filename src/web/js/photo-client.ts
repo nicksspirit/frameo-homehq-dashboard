@@ -34,6 +34,7 @@ export const photoStatus = signal<{ loading: boolean; error?: string | null }>({
 async function api(path = '', method = 'GET'): Promise<PhotoResponse> {
   const response = await frameApi<PhotoResponse>('/api/photos' + path, { method: method as 'GET' | 'POST' });
   if (!response.ok) throw new Error('Photo request failed.');
+  if (!response.value) throw new Error('Photo response is empty.');
   return response.value;
 }
 

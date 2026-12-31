@@ -108,7 +108,12 @@ async function startFixture() {
     }
     if (url.pathname.startsWith('/api/')) {
       assert.equal(request.headers['x-home-hq-session'], SESSION);
-      calls.push({ method: request.method, path: url.pathname, search: url.search });
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        session: request.headers['x-home-hq-session'],
+      });
       if (url.pathname === '/api/calendar' && request.method === 'GET') {
         json(response, 200, calendarPayload());
         return;
@@ -251,7 +256,7 @@ class Browser {
     this.loaded = null;
   }
 
-  async open() {
+  async open(url = ORIGIN + '/') {
     const target = await (await fetch(`${this.endpoint}/json/new?${encodeURIComponent('about:blank')}`, { method: 'PUT' })).json();
     this.socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
@@ -266,10 +271,14 @@ class Browser {
       width: 1280, height: 800, deviceScaleFactor: 1, mobile: false,
     });
     const loaded = new Promise(resolve => { this.loaded = resolve; });
-    const reply = await this.send('Page.navigate', { url: ORIGIN + '/' });
+    const reply = await this.send('Page.navigate', { url });
     if (reply.error || reply.result?.errorText) throw new Error('Dashboard navigation failed');
     await Promise.race([loaded, new Promise(resolve => setTimeout(resolve, 5000))]);
-    await this.waitFor(() => document.readyState === 'complete' && Boolean(window.App?.current));
+    if (url.endsWith('/tests/primitives-test.html')) {
+      await this.waitFor("document.readyState === 'complete' && Boolean(document.querySelector('[data-testid=selected-view]'))");
+    } else {
+      await this.waitFor("document.readyState === 'complete' && Boolean(window.App?.current)");
+    }
   }
 
   receive(message) {
@@ -377,6 +386,48 @@ async function withFixtureDashboard(fixture, check) {
     }
   }
 }
+
+test('shared primitives expose keyboard-safe controls and frameApi session requests', async () => {
+  const fixture = await startFixture();
+  const browser = await Browser.launch();
+  try {
+    await browser.open(ORIGIN + '/tests/primitives-test.html');
+    await browser.waitFor("document.querySelector('[data-testid=selected-view]')?.textContent === 'today'");
+    const initial = await browser.evaluate(`(() => ({
+      heading: document.querySelector('h1')?.textContent,
+      statusRole: document.querySelector('[role=status]')?.getAttribute('aria-live'),
+      buttonHeight: getComputedStyle(document.querySelector('button')).minHeight,
+    }))()`);
+    assert.equal(initial.heading, 'Primitive checks');
+    assert.equal(initial.statusRole, 'polite');
+    assert.equal(initial.buttonHeight, '44px');
+
+    await browser.clickText('Calendar', 'main');
+    await browser.waitFor("document.querySelector('[data-testid=selected-view]')?.textContent === 'calendar'");
+    assert.equal(await browser.evaluate("document.querySelector('[aria-label=\\\"Choose page\\\"] button[aria-pressed=true]')?.textContent.trim()"), 'Calendar');
+
+    await browser.evaluate(`(() => {
+      const trigger = [...document.querySelectorAll('main button')].find(button => button.textContent.includes('Open details'));
+      trigger.focus();
+      trigger.click();
+    })()`);
+    await browser.waitFor("document.querySelector('dialog')?.open");
+    assert.equal(await browser.evaluate("document.querySelector('dialog')?.getAttribute('aria-label')"), 'Details');
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await browser.waitFor("!document.querySelector('dialog')?.open");
+    assert.equal(await browser.evaluate("document.activeElement?.textContent.trim()"), 'Open details');
+
+    await browser.clickText('Run frame request', 'main');
+    await browser.waitFor("document.querySelector('[data-testid=request-state]')?.textContent === 'available'");
+    const request = fixture.calls.find(call => call.path === '/api/weather');
+    assert.ok(request);
+    assert.equal(request.session, SESSION);
+  } finally {
+    try { await browser.close(); }
+    finally { await fixture.stop(); }
+  }
+});
 
 test('brightness applies without saving the display schedule', async () => {
   const fixture = await startFixture();

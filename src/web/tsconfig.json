@@ -5,11 +5,12 @@
     "lib": ["ES2020", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
     "noEmit": true,
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["js/**/*.ts", "js/**/*.tsx", "vite.config.ts"]
+  "include": ["js/**/*.ts", "js/**/*.tsx", "tests/**/*.tsx", "vite.config.ts"]
 }

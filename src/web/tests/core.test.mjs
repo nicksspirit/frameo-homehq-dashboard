@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceIdle } from '../js/core/idle.ts';
+import { frameApi } from '../js/frame-api.ts';
 
 const policy = {
   homeAfterSeconds: 60,
@@ -28,4 +29,42 @@ test('returns from night dashboard after its own idle delay', () => {
   const state = { elapsedSeconds: 19, page: 'calendar', displayMode: 'nightdash', floatingViewOpen: false };
   const result = advanceIdle(state, new Date(2026, 0, 1, 21), policy);
   assert.equal(result.state.displayMode, 'night');
+});
+
+test('frameApi sends the canonical session header with no-store caching', async () => {
+  let request;
+  const sessionWindow = {
+    location: { origin: 'http://127.0.0.1:8765' },
+    homeHQCalendarSession: 'test-session',
+  };
+  const result = await frameApi('/api/weather', {}, async (path, options) => {
+    request = { path, options };
+    return new Response(JSON.stringify({ status: 'available' }), { status: 200 });
+  }, sessionWindow);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.value.status, 'available');
+  assert.equal(request.path, '/api/weather');
+  assert.equal(request.options.cache, 'no-store');
+  assert.equal(request.options.headers['X-Home-HQ-Session'], 'test-session');
+});
+
+test('frameApi returns a typed origin error without making a request', async () => {
+  let requested = false;
+  const result = await frameApi('/api/weather', {}, async () => {
+    requested = true;
+    return new Response('{}');
+  }, { location: { origin: 'https://example.com' }, homeHQCalendarSession: 'test-session' });
+
+  assert.deepEqual(result, { ok: false, error: { kind: 'wrong-origin' } });
+  assert.equal(requested, false);
+});
+
+test('frameApi returns a typed HTTP error', async () => {
+  const result = await frameApi('/api/weather', {}, async () => new Response('', { status: 503 }), {
+    location: { origin: 'http://127.0.0.1:8765' },
+    homeHQCalendarSession: 'test-session',
+  });
+
+  assert.deepEqual(result, { ok: false, error: { kind: 'http', status: 503 } });
 });
