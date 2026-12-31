@@ -1,6 +1,7 @@
 import { scheduledMode, screensaverDelay } from './display-settings';
 import { startIdleClock, type IdleScheduler } from './core/idle';
-import { mountDashboardShell, dispatchShell, currentShellState, updateShellClock } from './shell';
+import { mountDashboardShell, dispatchShell, currentShellState } from './shell';
+import { dashboardClock } from './dashboard-clock';
 import type { Dashboard } from './calendar-types';
 import { isPageView, type DisplayMode, type PageView } from './core/shell-state';
 
@@ -73,8 +74,11 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
   let lastMinute = -1;
   let lastScheduled = scheduledMode(app.now());
   function tick(now: Date) {
-    if (now.getMinutes() !== lastMinute) lastMinute = now.getMinutes();
-    updateShellClock(now);
+    const minute = Math.floor(now.getTime() / 60000);
+    if (minute !== lastMinute) {
+      lastMinute = minute;
+      dashboardClock.value = now;
+    }
     const before = currentShellState();
     const scheduled = scheduledMode(now);
     dispatchShell({ type: 'idle-tick', scheduledMode: scheduled, homeAfter: 60, saverAfter: screensaverDelay() });

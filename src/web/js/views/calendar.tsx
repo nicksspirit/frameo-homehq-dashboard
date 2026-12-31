@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { computed, signal } from '@preact/signals';
+import { computed } from '@preact/signals';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { calendarSnapshot, calendarStatus, dateKey, requestCalendarRange, refreshCalendar } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
@@ -13,6 +13,7 @@ import {
 } from '../core/calendar';
 import { calendarViewState, focusCalendarDate, resetCalendarScroll, saveCalendarScroll, selectCalendarMode } from '../calendar-store';
 import styles from '../../css/views/calendar.module.css';
+import { dashboardClock } from '../dashboard-clock';
 
 const views = [['day', 'Today', 1], ['3day', '3 Day', 3], ['week', 'Week', 7], ['month', 'Month', 1]] as const;
 type ViewMode = CalendarViewMode;
@@ -24,7 +25,6 @@ const hourHeight = 80;
 const minimumCard = 36;
 const minimumLane = 110;
 const colors = new Set(['transparent', 'inherit', 'initial', 'unset', 'currentcolor']);
-const now = signal<Date | null>(null);
 const connected = computed(() => calendarStatus.value.hasSnapshot ?? calendarStatus.value.configured);
 
 const add = (date: Date, days: number) => app.addDays(date, days);
@@ -223,7 +223,7 @@ function CalendarSync({ days, events, scheduleAvailable }: Schedule & { schedule
 
 function CalendarView({ app: dashboard, active }: { app: Dashboard; active: boolean }) {
   app = dashboard;
-  const clock = now.value || app.now();
+  const clock = active ? dashboardClock.value : app.now();
   const viewState = calendarViewState.value;
   const focus = viewState.focusDate || app.dayStart(clock);
   const view = viewState.mode;

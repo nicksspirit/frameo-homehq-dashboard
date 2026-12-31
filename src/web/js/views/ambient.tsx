@@ -6,7 +6,7 @@ import { SlideshowStage } from '../components/slideshow-stage';
 import { ambientDeck } from '../slideshow-store';
 import { AmbientWeather, ClockWarning, NightWeather } from '../weather-ui';
 import styles from './ambient.module.css';
-import { shellClock } from '../shell';
+import { dashboardClock } from '../dashboard-clock';
 
 
 function usePixelShift() {
@@ -25,7 +25,7 @@ function usePixelShift() {
 
 function AmbientScreen({ app }: { app: Dashboard }) {
   const panel = usePixelShift();
-  const now = shellClock.value;
+  const now = dashboardClock.value;
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
   const color = next?.color && CSS.supports('color', next.color) ? next.color : '#527364';
 
@@ -50,7 +50,7 @@ function AmbientScreen({ app }: { app: Dashboard }) {
 
 function NightScreen({ app }: { app: Dashboard }) {
   const panel = usePixelShift();
-  const now = shellClock.value;
+  const now = dashboardClock.value;
   const start = nextAmbientStart(now);
   const next = nextTimedEvent(calendarSnapshot.value.events, start, app.sameDay, true);
   return <div class={styles.nightInner} ref={panel}>

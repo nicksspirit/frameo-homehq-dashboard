@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
+import { dashboardClock } from './dashboard-clock';
 import type { Dashboard } from './calendar-types';
 import { transitionShell, initialShellState, type PageView, type ShellState } from './core/shell-state';
 import { Icon } from './components/primitives';
@@ -17,7 +18,6 @@ import { SettingsView } from './views/settings';
 import styles from './shell.module.css';
 
 export const shellState = signal<ShellState>(initialShellState);
-export const shellClock = signal(new Date());
 export const idleSeconds = signal(0);
 
 const pages: Array<{ id: PageView; label: string; icon: 'home' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
@@ -173,7 +173,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
 }
 
 function ClockReadout({ app }: { app: Dashboard }) {
-  const time = shellClock.value;
+  const time = dashboardClock.value;
   return <><b>{app.fmt.time(time, false)}</b><span>{app.fmt.ampm(time)}</span></>;
 }
 
@@ -205,8 +205,4 @@ export function dispatchShell(action: Parameters<typeof transitionShell>[1]) {
 
 export function currentShellState() {
   return { ...shellState.value, idleSeconds: idleSeconds.value };
-}
-
-export function updateShellClock(now: Date) {
-  shellClock.value = now;
 }

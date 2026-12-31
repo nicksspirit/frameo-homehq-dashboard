@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
 import { ClockWarning, NoticeboardWeather } from '../weather-ui';
 import { calendarSnapshot, nextTimedEvent } from '../calendar-client';
 import type { CalendarEvent, Dashboard } from '../calendar-types';
 import { tasksStore } from '../tasks-store';
 import { shoppingStore } from '../shopping-store';
-import { shellClock, shellState } from '../shell';
+import { shellState } from '../shell';
+import { dashboardClock } from '../dashboard-clock';
 import styles from './noticeboard.module.css';
 
 
@@ -128,8 +130,10 @@ function ListPreviews({ app }: { app: Dashboard }) {
   </section>;
 }
 
-export function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
-  const now = shellClock.value;
+export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
+  const lastActiveClock = useRef(app.now());
+  const now = active ? dashboardClock.value : lastActiveClock.current;
+  if (active) lastActiveClock.current = now;
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
 
   return <>
@@ -150,4 +154,4 @@ export function Noticeboard({ app, active }: { app: Dashboard; active: boolean }
       <ListPreviews app={app} />
     </div>
   </>;
-}
+});

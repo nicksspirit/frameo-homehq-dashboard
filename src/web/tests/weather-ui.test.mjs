@@ -869,23 +869,27 @@ test('Portrait Cover photos fit within the slideshow without cropping', async ()
   });
 });
 
-test('Noticeboard and Calendar refresh the injected clock when they resume', async () => {
+test('active Calendar follows the minute clock while hidden Today refreshes only on resume', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 30, 15, 0) }))");
     await browser.clickText('Calendar', 'nav');
     await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')");
-    await browser.clickText('Settings', 'nav');
-    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 31, 16, 0) }))");
-    await browser.clickText('Calendar', 'nav');
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 31, 16, 1) }))");
     await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('31')");
-    assert.equal(await browser.evaluate("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('31')"), true);
-
-    await browser.clickText('Settings', 'nav');
-    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2026, 11, 31, 16, 5) }))");
     await browser.clickText('Today', 'nav');
-    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')?.textContent.includes('4:05')");
-    assert.match(await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').textContent"), /4:05/);
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')?.textContent.includes('4:01')");
+    await browser.clickText('Calendar', 'nav');
+    const hiddenClock = await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').textContent");
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2027, 0, 1, 17, 2) }))");
+    assert.equal(await browser.evaluate("document.querySelector('#view-home [data-testid=today-clock]').textContent"), hiddenClock);
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')?.textContent.includes('5:02')");
+    await browser.clickText('Settings', 'nav');
+    await browser.evaluate("window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: new Date(2027, 0, 2, 18, 3) }))");
+    await browser.clickText('Calendar', 'nav');
+    await browser.waitFor("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('2')");
+    assert.equal(await browser.evaluate("document.querySelector('#view-calendar [data-calendar-today=true]')?.textContent.includes('2')"), true);
   });
 });
 
