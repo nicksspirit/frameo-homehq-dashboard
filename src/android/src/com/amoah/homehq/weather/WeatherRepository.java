@@ -54,7 +54,7 @@ public final class WeatherRepository implements AutoCloseable {
   private final Map<String, LocationRepository.Place> searchedPlaces = new ConcurrentHashMap<>();
   private final AtomicBoolean started = new AtomicBoolean(false);
   private volatile State published = new State();
-  private volatile JSONObject snapshot;
+  private volatile WeatherSnapshot snapshot;
   private volatile String error;
   private ScheduledFuture<?> scheduled;
   private boolean loading = true;
@@ -108,7 +108,7 @@ public final class WeatherRepository implements AutoCloseable {
         .put("error", error == null ? JSONObject.NULL : error)
         .put("unavailable", snapshot == null)
         .put("location", locationJson(state.location))
-        .put("snapshot", snapshot == null ? JSONObject.NULL : snapshot)
+        .put("snapshot", snapshot == null ? JSONObject.NULL : snapshotJson(snapshot))
         .put("attribution", new JSONObject()
             .put("weather", "Weather data by Open-Meteo.com")
             .put("weatherUrl", "https://open-meteo.com/")
@@ -121,6 +121,14 @@ public final class WeatherRepository implements AutoCloseable {
           .put("technical", state.failureDetail == null ? JSONObject.NULL : state.failureDetail));
     }
     return result;
+  }
+
+  public synchronized Status status() {
+    State state = published;
+    return new Status(loading || requesting, searching, updatingLocation,
+        state.temperatureUnit, state.lastSuccessAt, error, state.failureCategory,
+        state.failureDetail, state.location == null ? null : new LocationStatus(state.location),
+        snapshot);
   }
 
   public synchronized void refresh(boolean manual) {
@@ -291,38 +299,39 @@ public final class WeatherRepository implements AutoCloseable {
 
   private void restore() {
     State state;
-    try {
-      state = readState();
-      published = state;
-      if (state.location == null) {
-        synchronized (this) {
-          loading = false;
-          if (state.location == null) {
-            error = LocationRepository.permitted(context) ? "Frame Location is not set. Update the location." : "Location permission is needed.";
-            recordFailure(LocationRepository.permitted(context) ? LocationRepository.NOT_FOUND : LocationRepository.PERMISSION, error);
-          }
-          schedule();
-        }
-        return;
-      }
-    } catch (RuntimeException failure) {
-      synchronized (this) {
+    synchronized (this) {
+      if (closed) return;
+      try {
+        state = readState();
+        published = state;
+      } catch (RuntimeException failure) {
         loading = false;
         error = "Weather settings could not be opened.";
         schedule();
+        return;
       }
-      return;
+      if (state.location == null) {
+        loading = false;
+        error = LocationRepository.permitted(context)
+            ? "Frame Location is not set. Update the location." : "Location permission is needed.";
+        recordFailure(LocationRepository.permitted(context)
+            ? LocationRepository.NOT_FOUND : LocationRepository.PERMISSION, error);
+        schedule();
+        return;
+      }
     }
     try {
       Location location = state.location;
-      WeatherSnapshot weather = source.forecast(location);
+      WeatherSnapshot weather = source.forecast(location, state.temperatureUnit);
       synchronized (this) {
+        if (closed) return;
         publish(weather, location, System.currentTimeMillis());
         loading = false;
         schedule();
       }
     } catch (WeatherFailure failure) {
       synchronized (this) {
+        if (closed) return;
         loading = false;
         error = failure.publicMessage;
         recordFailure(failure.category, failure.technical);
@@ -330,6 +339,7 @@ public final class WeatherRepository implements AutoCloseable {
       }
     } catch (RuntimeException failure) {
       synchronized (this) {
+        if (closed) return;
         loading = false;
         error = "Weather service unavailable.";
         recordFailure(UNAVAILABLE, failure.getClass().getSimpleName());
@@ -341,8 +351,11 @@ public final class WeatherRepository implements AutoCloseable {
   private void updateWeather(int operation, long attemptAt) {
     State state;
     try {
-      state = readState();
-      published = state;
+      synchronized (this) {
+        if (closed || operation != generation) return;
+        state = readState();
+        published = state;
+      }
     } catch (RuntimeException failure) {
       finishFailure(operation, new WeatherFailure(UNAVAILABLE, "Weather service unavailable.",
           failure.getClass().getSimpleName()));
@@ -356,7 +369,7 @@ public final class WeatherRepository implements AutoCloseable {
       return;
     }
     try {
-      WeatherSnapshot weather = source.forecast(state.location);
+      WeatherSnapshot weather = source.forecast(state.location, state.temperatureUnit);
       synchronized (this) {
         if (closed || operation != generation) return;
         publish(weather, state.location, attemptAt);
@@ -389,7 +402,8 @@ public final class WeatherRepository implements AutoCloseable {
   }
 
   private synchronized void publish(WeatherSnapshot weather, Location location, long attemptAt) {
-    snapshot = weather.json;
+    if (closed) return;
+    snapshot = weather;
     error = null;
     nextRefreshAt = attemptAt + REFRESH_INTERVAL_MS;
     ContentValues values = new ContentValues();
@@ -510,6 +524,29 @@ public final class WeatherRepository implements AutoCloseable {
         .put("timezone", location.timezone).put("updatedAt", location.updatedAt);
   }
 
+  private static JSONObject snapshotJson(WeatherSnapshot snapshot) throws JSONException {
+    JSONObject current = new JSONObject()
+        .put("time", snapshot.current.time)
+        .put("temperature", snapshot.current.temperature)
+        .put("apparentTemperature", snapshot.current.apparentTemperature)
+        .put("weatherCode", snapshot.current.weatherCode)
+        .put("isDay", snapshot.current.isDay)
+        .put("windSpeed", snapshot.current.windSpeed)
+        .put("windDirection", snapshot.current.windDirection);
+    JSONArray hourly = new JSONArray();
+    for (WeatherSnapshot.Hour hour : snapshot.hourly) {
+      hourly.put(new JSONObject().put("time", hour.time).put("temperature", hour.temperature)
+          .put("precipitationProbability", hour.precipitationProbability)
+          .put("weatherCode", hour.weatherCode).put("windSpeed", hour.windSpeed));
+    }
+    return new JSONObject().put("current", current).put("hourly", hourly)
+        .put("timezone", snapshot.timezone)
+        .put("timezoneAbbreviation", snapshot.timezoneAbbreviation)
+        .put("utcOffsetSeconds", snapshot.utcOffsetSeconds)
+        .put("locationLabel", snapshot.locationLabel)
+        .put("locationSource", snapshot.locationSource).put("fetchedAt", snapshot.fetchedAt);
+  }
+
   private static String message(String category) {
     if (LocationRepository.PERMISSION.equals(category)) return "Location permission is needed.";
     if (LocationRepository.NOT_FOUND.equals(category)) return "Frame Location could not be found.";
@@ -555,6 +592,52 @@ public final class WeatherRepository implements AutoCloseable {
     }
   }
 
+  public static final class Status {
+    public final boolean checking;
+    public final boolean searching;
+    public final boolean updatingLocation;
+    public final String temperatureUnit;
+    public final long lastSuccessAt;
+    public final String error;
+    public final String failureCategory;
+    public final String failureDetail;
+    public final LocationStatus location;
+    public final WeatherSnapshot snapshot;
+
+    private Status(boolean checking, boolean searching, boolean updatingLocation,
+        String temperatureUnit, long lastSuccessAt, String error, String failureCategory,
+        String failureDetail, LocationStatus location, WeatherSnapshot snapshot) {
+      this.checking = checking;
+      this.searching = searching;
+      this.updatingLocation = updatingLocation;
+      this.temperatureUnit = temperatureUnit;
+      this.lastSuccessAt = lastSuccessAt;
+      this.error = error;
+      this.failureCategory = failureCategory;
+      this.failureDetail = failureDetail;
+      this.location = location;
+      this.snapshot = snapshot;
+    }
+  }
+
+  public static final class LocationStatus {
+    public final String source;
+    public final String label;
+    public final double latitude;
+    public final double longitude;
+    public final String timezone;
+    public final long updatedAt;
+
+    private LocationStatus(Location location) {
+      source = location.source;
+      label = location.label;
+      latitude = location.latitude;
+      longitude = location.longitude;
+      timezone = location.timezone;
+      updatedAt = location.updatedAt;
+    }
+  }
+
   private static final class Location {
     final String source;
     final String label;
@@ -574,16 +657,6 @@ public final class WeatherRepository implements AutoCloseable {
     }
   }
 
-  private static final class WeatherSnapshot {
-    final JSONObject json;
-    final long providerTime;
-
-    WeatherSnapshot(JSONObject json, long providerTime) {
-      this.json = json;
-      this.providerTime = providerTime;
-    }
-  }
-
   private static final class WeatherFailure extends Exception {
     final String category;
     final String publicMessage;
@@ -598,9 +671,9 @@ public final class WeatherRepository implements AutoCloseable {
   }
 
   private final class WeatherSource {
-    WeatherSnapshot forecast(Location location) throws WeatherFailure {
+    WeatherSnapshot forecast(Location location, String temperatureUnit) throws WeatherFailure {
       try {
-        boolean fahrenheit = HomeHQDatabase.FAHRENHEIT.equals(readUnit());
+        boolean fahrenheit = HomeHQDatabase.FAHRENHEIT.equals(temperatureUnit);
         String url = FORECAST_URL
             + "?latitude=" + location.latitude + "&longitude=" + location.longitude
             + "&current=temperature_2m,apparent_temperature,weather_code,is_day,"
@@ -618,10 +691,6 @@ public final class WeatherRepository implements AutoCloseable {
       } catch (JSONException | RuntimeException failure) {
         throw new WeatherFailure(UNAVAILABLE, "Weather service unavailable.", failure.toString());
       }
-    }
-
-    private String readUnit() {
-      return readState().temperatureUnit;
     }
 
     private WeatherSnapshot validate(JSONObject response, Location location)
@@ -647,38 +716,26 @@ public final class WeatherRepository implements AutoCloseable {
       if (times.length() < 12 || temperatures.length() < 12 || probabilities.length() < 12
           || codes.length() < 12 || winds.length() < 12)
         throw invalid("Incomplete hourly forecast");
-      JSONArray result = new JSONArray();
-      long previous = Long.MIN_VALUE;
+      java.util.List<WeatherSnapshot.Hour> result = new java.util.ArrayList<>();
       for (int i = 0; i < 12; i++) {
         long time = times.getLong(i);
-        if (time <= previous) throw invalid("Forecast timestamps are not ordered");
-        previous = time;
         double hourlyTemperature = bounded(temperatures.getDouble(i), -150, 150,
             "Hourly temperature");
         int probability = (int) bounded(probabilities.getDouble(i), 0, 100,
             "Hourly precipitation probability");
         int hourlyCode = (int) bounded(codes.getDouble(i), 0, 99, "Hourly weather code");
         double hourlyWind = bounded(winds.getDouble(i), 0, 500, "Hourly wind");
-        result.put(new JSONObject().put("time", time).put("temperature", hourlyTemperature)
-            .put("precipitationProbability", probability).put("weatherCode", hourlyCode)
-            .put("windSpeed", hourlyWind));
+        result.add(new WeatherSnapshot.Hour(time, hourlyTemperature, probability,
+            hourlyCode, hourlyWind));
       }
-      return new WeatherSnapshot(new JSONObject()
-          .put("current", new JSONObject()
-              .put("time", currentTime)
-              .put("temperature", temperature)
-              .put("apparentTemperature", apparent)
-              .put("weatherCode", code)
-              .put("isDay", daylight == 1)
-              .put("windSpeed", wind)
-              .put("windDirection", windDirection))
-          .put("hourly", result)
-          .put("timezone", timezone)
-          .put("timezoneAbbreviation", response.optString("timezone_abbreviation"))
-          .put("utcOffsetSeconds", response.optInt("utc_offset_seconds"))
-          .put("locationLabel", location.label)
-          .put("locationSource", location.source)
-          .put("fetchedAt", System.currentTimeMillis()), currentTime);
+      WeatherSnapshot.Current currentSnapshot = new WeatherSnapshot.Current(currentTime,
+          temperature, apparent, code, daylight == 1, wind, windDirection);
+      com.amoah.homehq.core.Result<WeatherSnapshot, WeatherForecastPolicy.Error> projected =
+          WeatherForecastPolicy.project(timezone, response.optString("timezone_abbreviation"),
+              response.optInt("utc_offset_seconds"), currentSnapshot, result, location.label,
+              location.source, System.currentTimeMillis());
+      if (!projected.isOk()) throw invalid(projected.error.name());
+      return projected.value;
     }
 
     JSONObject json(String url) throws IOException, JSONException {
