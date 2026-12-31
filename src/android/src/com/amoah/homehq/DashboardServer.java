@@ -1,5 +1,7 @@
 package com.amoah.homehq;
 
+import android.util.Log;
+
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -89,6 +91,7 @@ final class DashboardServer implements AutoCloseable {
           socket.close();
         }
       } catch (IOException failure) {
+        if (!listener.isClosed()) Log.w("HomeHQ", "Dashboard listener failed");
         return;
       }
     }
