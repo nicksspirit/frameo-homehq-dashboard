@@ -2,6 +2,7 @@ package com.amoah.homehq.app;
 
 import com.amoah.homehq.NavigationService;
 import com.amoah.homehq.calendar.CalendarRepository;
+import com.amoah.homehq.calendar.CalendarRequestParser;
 import com.amoah.homehq.photos.PhotoRepository;
 import com.amoah.homehq.weather.WeatherRepository;
 import com.amoah.homehq.settings.SettingsPolicy;
@@ -587,7 +588,12 @@ public class MainActivity extends Activity {
     try {
       dashboard = new DashboardServer(name -> getAssets().open(name), new DashboardServer.CalendarActions() {
         @Override public String read(java.util.Map<String, String> query)
-            throws org.json.JSONException, java.io.IOException { return calendar.read(query).toString(); }
+            throws org.json.JSONException, java.io.IOException {
+          com.amoah.homehq.core.Result<com.amoah.homehq.calendar.CalendarRequest,
+              CalendarRequestParser.Error> request = CalendarRequestParser.parse(query, java.util.TimeZone.getDefault());
+          if (!request.isOk()) throw new java.io.IOException(request.error.message);
+          return calendar.read(request.value).toString();
+        }
         @Override public void refresh(boolean manual) throws java.io.IOException { calendar.refresh(manual, false); }
         @Override public String state() throws org.json.JSONException, java.io.IOException { return calendar.state().toString(); }
       }, new DashboardServer.PhotoActions() {

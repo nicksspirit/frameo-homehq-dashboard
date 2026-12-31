@@ -16,9 +16,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -112,7 +109,7 @@ public final class CalendarRepository implements AutoCloseable {
       String problem = "Could not load that calendar. Check Wi-Fi and make sure Public Calendar is on.";
       try {
         CalendarSource.Response response = CalendarSource.fetch(source, null, null);
-        CalendarEvents model = new CalendarEvents(response.text);
+        CalendarEvents model = new CalendarEvents(response.text, TimeZone.getDefault());
         verifyPreview(model);
         long now = System.currentTimeMillis();
         Feed replacement = new Feed(source, response.text, model, response.etag, response.lastModified);
@@ -176,7 +173,7 @@ public final class CalendarRepository implements AutoCloseable {
     });
   }
 
-  public JSONObject read(Map<String, String> query) throws JSONException, IOException {
+  public JSONObject read(CalendarRequest request) throws JSONException, IOException {
     Feed source;
     JSONObject data;
     long capturedRevision;
@@ -184,20 +181,12 @@ public final class CalendarRepository implements AutoCloseable {
       data = state();
       source = feed;
       capturedRevision = revision;
-      if (source == null || source.events == null || Long.toString(revision).equals(query.get("revision"))) return data;
+      if (source == null || source.events == null || Long.toString(revision).equals(request.revision)
+          || request.kind == CalendarRequest.Kind.STATE_ONLY) return data;
     }
-    String from = query.get("from");
-    String until = query.get("until");
-    String preview = query.get("preview");
-    if (from == null || until == null || preview == null) return data;
-    long start = date(from);
-    long end = date(until);
-    long previewStart = date(preview);
-    long previewEnd = date(query.get("previewEnd"));
-    if (end <= start || end - start > 44 * DAY || previewEnd <= previewStart
-        || previewEnd - previewStart > 4 * DAY) throw new IOException("Invalid calendar date range");
+    CalendarRangePolicy.Range range = request.range;
     try {
-      JSONArray projection = source.project(start, end, previewStart, previewEnd);
+      JSONArray projection = source.project(range.from, range.until, range.previewFrom, range.previewUntil);
       synchronized (this) {
         if (capturedRevision != revision) return state();
         return state().put("events", projection);
@@ -223,7 +212,7 @@ public final class CalendarRepository implements AutoCloseable {
       if (saved.has("source")) {
         String text = nullable(saved, "text");
         restored = new Feed(CalendarSource.subscription(saved.getString("source")), text,
-            text == null ? null : new CalendarEvents(text), nullable(saved, "etag"), nullable(saved, "lastModified"));
+            text == null ? null : new CalendarEvents(text, TimeZone.getDefault()), nullable(saved, "etag"), nullable(saved, "lastModified"));
       }
       long restoredRevision = saved.optLong("revision");
       long restoredCheck = saved.optLong("lastChecked");
@@ -279,7 +268,7 @@ public final class CalendarRepository implements AutoCloseable {
       CalendarSource.Response response = CalendarSource.fetch(previous.source, previous.etag, previous.lastModified);
       boolean unchanged = response.text == null || response.text.equals(previous.text);
       String text = unchanged ? previous.text : response.text;
-      CalendarEvents events = unchanged ? previous.events : new CalendarEvents(text);
+      CalendarEvents events = unchanged ? previous.events : new CalendarEvents(text, TimeZone.getDefault());
       if (!unchanged) verifyPreview(events);
       long now = System.currentTimeMillis();
       String etag = response.text == null && response.etag == null ? previous.etag : response.etag;
@@ -381,19 +370,6 @@ public final class CalendarRepository implements AutoCloseable {
 
   private static String nullable(JSONObject object, String key) {
     return object.isNull(key) ? null : object.optString(key, null);
-  }
-
-  private static long date(String text) throws IOException {
-    if (text == null || !text.matches("\\d{4}-\\d{2}-\\d{2}")) throw new IOException("Invalid date");
-    SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-    format.setLenient(false);
-    format.setTimeZone(TimeZone.getDefault());
-    try {
-      Date parsed = format.parse(text);
-      return parsed.getTime();
-    } catch (ParseException failure) {
-      throw new IOException("Invalid date");
-    }
   }
 
   @Override

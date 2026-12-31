@@ -19,10 +19,14 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/core/NavigationPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/PortalPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/core/WebViewPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRangePolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequest.java",
+                ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequestParser.java",
                 ROOT / "src/android/src/com/amoah/homehq/settings/SettingsPolicy.java",
                 pathlib.Path(__file__).with_name("QueryValueDecoderTest.java"),
                 pathlib.Path(__file__).with_name("SettingsPolicyTest.java"),
                 pathlib.Path(__file__).with_name("AppPolicyTest.java"),
+                pathlib.Path(__file__).with_name("CalendarPolicyTest.java"),
             ]
 
             # Act
@@ -55,11 +59,19 @@ class JavaCoreTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
+            calendar_policies = subprocess.run(
+                ["java", "-classpath", build_dir, "com.amoah.homehq.calendar.CalendarPolicyTest"],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
 
             # Assert
             self.assertEqual(result.returncode, 0)
             self.assertEqual(settings.returncode, 0)
             self.assertEqual(app_policies.returncode, 0)
+            self.assertEqual(calendar_policies.returncode, 0)
 
 
 if __name__ == "__main__":

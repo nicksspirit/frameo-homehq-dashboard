@@ -34,10 +34,11 @@ final class CalendarEvents {
   private final ICalendar calendar;
   private final Map<String, VEvent> series = new LinkedHashMap<>();
   private final Map<String, Map<Long, VEvent>> overrides = new HashMap<>();
-  private final TimeZone frameZone = TimeZone.getDefault();
+  private final TimeZone frameZone;
   private final String calendarColor;
 
-  CalendarEvents(String text) throws IOException {
+  CalendarEvents(String text, TimeZone frameZone) throws IOException {
+    this.frameZone = (TimeZone) frameZone.clone();
     String boundary = text.trim().toUpperCase(Locale.ROOT);
     if (!boundary.startsWith("BEGIN:VCALENDAR") || !boundary.endsWith("END:VCALENDAR")) {
       throw new IOException("Incomplete calendar");
