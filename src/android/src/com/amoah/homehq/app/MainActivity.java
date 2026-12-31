@@ -57,6 +57,8 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
@@ -112,6 +114,7 @@ public class MainActivity extends Activity {
   private final Handler handler = new Handler(Looper.getMainLooper());
   // Not cleared in onDestroy, so a navigation rebind that has started always finishes.
   private final Handler rebindHandler = new Handler(Looper.getMainLooper());
+  private final ExecutorService portalWorker = Executors.newSingleThreadExecutor();
   private final int[] exitIds = new int[2];
   private final float[] exitX = new float[2];
   private final float[] exitY = new float[2];
@@ -758,13 +761,13 @@ public class MainActivity extends Activity {
   private void checkPortal() {
     if (!resumed || probing) return;
     probing = true;
-    new Thread(() -> {
+    portalWorker.execute(() -> {
       int result = probePortal();
       handler.post(() -> {
         probing = false;
         if (!isDestroyed() && resumed) onProbe(result);
       });
-    }, "portal-probe").start();
+    });
   }
 
   /** Runs on a background thread. Redirects are not followed, so a portal's redirect counts as a portal. */
@@ -1097,6 +1100,8 @@ public class MainActivity extends Activity {
     removeReturnButton();
     unregisterReceiver(networkChange);
     handler.removeCallbacksAndMessages(null);
+    portalWorker.shutdownNow();
+    if (bootanimThread != null) bootanimThread.interrupt();
     if (dashboard != null) dashboard.close();
     if (calendar != null) calendar.close();
     if (photos != null) photos.close();

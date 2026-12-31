@@ -21,6 +21,9 @@ import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -51,6 +54,7 @@ public final class DashboardServer implements AutoCloseable {
     int brightness();
   }
   private final DashboardApiDispatcher dispatcher;
+  private final Set<Socket> connections = Collections.synchronizedSet(new HashSet<Socket>());
   private volatile ServerSocket listener;
   private final ThreadPoolExecutor requests = new ThreadPoolExecutor(
       4, 4, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16));
@@ -105,9 +109,11 @@ public final class DashboardServer implements AutoCloseable {
     while (!listener.isClosed()) {
       try {
         Socket socket = listener.accept();
+        connections.add(socket);
         try {
           requests.execute(() -> respond(socket));
         } catch (RejectedExecutionException busy) {
+          connections.remove(socket);
           socket.close();
         }
       } catch (IOException failure) {
@@ -147,6 +153,8 @@ public final class DashboardServer implements AutoCloseable {
       }
     } catch (IOException | IllegalArgumentException ignored) {
       // Connections can end before the browser finishes sending or reading a request.
+    } finally {
+      connections.remove(connection);
     }
   }
 
@@ -269,8 +277,19 @@ public final class DashboardServer implements AutoCloseable {
     ServerSocket bound = listener;
     try {
       if (bound != null) bound.close();
-    } catch (IOException ignored) {
+    } catch (IOException failure) {
+      Log.w("HomeHQ", "Could not close dashboard listener", failure);
     }
-    requests.shutdown();
+    synchronized (connections) {
+      for (Socket connection : connections) {
+        try {
+          connection.close();
+        } catch (IOException failure) {
+          Log.w("HomeHQ", "Could not close dashboard connection", failure);
+        }
+      }
+      connections.clear();
+    }
+    requests.shutdownNow();
   }
 }
