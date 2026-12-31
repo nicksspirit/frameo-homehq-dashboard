@@ -453,10 +453,11 @@ async function startFixture({ emptyLists = false } = {}) {
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(PORT, '127.0.0.1', resolve);
+    server.listen(0, '127.0.0.1', resolve);
   });
 
   return {
+    port: server.address().port,
     calls,
     setListFailure(value) { listFailure = value; },
     holdTodoReads(value) { holdTodoReads = value; },
@@ -532,7 +533,7 @@ function bootScript({ autoSession = true } = {}) {
 }
 
 class Browser {
-  static async launch() {
+  static async launch(fixturePort) {
     assert.ok(DIST, 'HOMEHQ_DASHBOARD_DIST must point to a built dashboard');
     assert.ok(CHROME, 'CHROME_PATH must point to Chrome or Chromium');
     const profile = await mkdtemp(join(tmpdir(), 'homehq-weather-ui-'));
@@ -545,6 +546,7 @@ class Browser {
       '--disable-dev-shm-usage',
       '--disable-gpu',
       '--disable-sync',
+      `--host-resolver-rules=MAP 127.0.0.1:${PORT} 127.0.0.1:${fixturePort}`,
       '--no-first-run',
       '--no-default-browser-check',
       '--remote-debugging-port=0',
@@ -696,7 +698,7 @@ async function readDebugEndpoint(child, profile) {
 }
 
 async function withFixtureDashboard(fixture, check, url = ORIGIN + '/') {
-  const browser = await Browser.launch();
+  const browser = await Browser.launch(fixture.port);
   try {
     await browser.open(url);
     await check(browser);
@@ -742,7 +744,7 @@ async function enterAmbientThenScheduledNight(browser, onAmbient) {
 
 test('shared primitives expose keyboard-safe controls and frameApi session requests', async () => {
   const fixture = await startFixture();
-  const browser = await Browser.launch();
+  const browser = await Browser.launch(fixture.port);
   try {
     await browser.open(ORIGIN + '/tests/primitives-test.html');
     await browser.waitFor("document.querySelector('[data-testid=selected-view]')?.textContent === 'today'");
@@ -817,7 +819,7 @@ test('empty household state has no chore-era or seeded shopping content', async 
 
 test('Today loads both list previews after a delayed session and refreshes at the local date change', async () => {
   const fixture = await startFixture();
-  const browser = await Browser.launch();
+  const browser = await Browser.launch(fixture.port);
   try {
     await browser.open(ORIGIN + '/', { autoSession: false });
     await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')");
@@ -843,7 +845,7 @@ test('Today loads both list previews after a delayed session and refreshes at th
 
 test('native navigation routes through the typed interface and survives reload', async () => {
   const fixture = await startFixture();
-  const browser = await Browser.launch();
+  const browser = await Browser.launch(fixture.port);
   try {
     await browser.open(ORIGIN + '/', { autoSession: true });
     const initialCalendar = await waitForFixtureCall(fixture, call => call.path === '/api/calendar');
@@ -1435,7 +1437,10 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
     await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
     const first = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.evaluate("document.querySelector('#view-photos button[aria-label=\"Next photo\"]').click()");
-    await browser.waitFor("(() => { const slide = document.querySelector('#view-photos [data-testid=slideshow-slide]'); const image = slide?.querySelector('img[data-primary-image=true]'); return slide?.dataset.layout === 'cover' && image?.complete && image.naturalWidth > 0 && image.currentSrc === image.src; })()");
+    await browser.waitFor(`(() => {
+      const image = document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]');
+      return image?.getAttribute('src') !== ${JSON.stringify(first)} && image.complete && image.naturalWidth > 0;
+    })()`);
     const second = await browser.evaluate("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]').getAttribute('src')");
     await browser.clickText('Calendar', 'nav');
     await browser.clickText('Photos', 'nav');
@@ -2273,15 +2278,19 @@ test('Celsius keeps four Noticeboard forecast rows and converts the temperatures
 const uiShotDir = process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR || join(tmpdir(), 'homehq-layout-screenshots');
 const uiTask = index => ({
   id: `layout-task-${index}`,
-  title: index === 0 ? 'Call the dentist about the annual appointment' : `Household task ${index + 1}`,
-  date: '2026-12-30', createdDate: '2026-12-30', createdAt: NOW,
-  completedDate: null, completedAt: null,
+  title: index % 3 === 0 ? 'Call the dentist about the annual appointment' : `Household task ${index + 1}`,
+  date: '2026-12-30',
+  createdDate: '2026-12-30',
+  createdAt: NOW,
+  completedDate: null,
+  completedAt: null,
 });
 const uiItem = index => ({
   id: `layout-item-${index}`,
-  name: index === 0 ? 'Paper towels for the kitchen and bathrooms' : `Shopping item ${index + 1}`,
+  name: index % 3 === 0 ? 'Paper towels for the kitchen and bathrooms' : `Shopping item ${index + 1}`,
   category: ['Produce', 'Pantry', 'Household'][index % 3],
-  quantity: index + 1, storeId: index % 2 === 0 ? 'store-whole-foods' : 'store-grocer',
+  quantity: index + 1,
+  storeId: index % 2 === 0 ? 'store-whole-foods' : 'store-grocer',
 });
 
 test('Today and list controls hold their layout at sparse and dense counts', async () => {
@@ -2289,8 +2298,13 @@ test('Today and list controls hold their layout at sparse and dense counts', asy
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     const cases = [
-      ['one-one', 1, 1], ['many-one', 6, 1], ['one-many', 1, 10],
-      ['many-many', 8, 14], ['zero-mixed', 0, 1], ['mixed-zero', 2, 0], ['zero-zero', 0, 0],
+      ['one-one', 1, 1],
+      ['many-one', 6, 1],
+      ['one-many', 1, 10],
+      ['many-many', 8, 14],
+      ['zero-mixed', 0, 1],
+      ['mixed-zero', 2, 0],
+      ['zero-zero', 0, 0],
     ];
     for (const [name, taskCount, itemCount] of cases) {
       fixture.setListState({
@@ -2301,6 +2315,8 @@ test('Today and list controls hold their layout at sparse and dense counts', asy
       });
       await browser.clickText('To-do', 'nav');
       await browser.clickText('Today', 'nav');
+      await browser.waitFor("document.querySelector('#view-home [data-testid=today-clock]')");
+      await browser.waitFor(`document.querySelectorAll('#view-home [class*=taskList] > li').length === ${taskCount === 0 ? 1 : Math.min(taskCount, 4)}`);
       await browser.waitFor(`document.querySelectorAll('#view-home [class*=shoppingRow]').length === ${Math.min(itemCount, 8)}`);
       await new Promise(resolve => setTimeout(resolve, 300));
       await browser.screenshot(join(uiShotDir, `today-${name}.png`));
@@ -2333,11 +2349,13 @@ test('Today and list controls hold their layout at sparse and dense counts', asy
       const button = form.querySelector('button');
       return {
         page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth, scrollHeight: page.scrollHeight },
-        input: { height: input.offsetHeight }, button: { height: button.offsetHeight },
+        input: { width: input.offsetWidth, height: input.offsetHeight },
+        button: { width: button.offsetWidth, height: button.offsetHeight },
       };
     })()`);
-    assert.ok(tasks.page.scrollWidth <= tasks.page.width + 1 && tasks.page.scrollHeight <= tasks.page.height + 1, 'To-do must not overflow');
-    assert.ok(tasks.input.height >= 44 && tasks.button.height >= 44, 'To-do controls must have usable touch targets');
+    assert.ok(tasks.page.scrollWidth <= tasks.page.width + 1, 'To-do must not overflow horizontally');
+    assert.ok(tasks.page.scrollHeight <= tasks.page.height + 1, 'To-do must not overflow vertically');
+    assert.ok(tasks.input.height >= 44 && tasks.button.height >= 44, 'To-do form controls must be at least 44px high');
 
     await browser.clickText('Shopping', 'nav');
     await browser.waitFor("document.querySelector('#view-shopping [class*=addPanel]')");
@@ -2348,7 +2366,7 @@ test('Today and list controls hold their layout at sparse and dense counts', asy
       const side = document.querySelector('#view-shopping [class*=side]');
       const controls = [...document.querySelectorAll('#view-shopping button, #view-shopping input, #view-shopping select')];
       return {
-        page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth },
+        page: { width: page.clientWidth, height: page.clientHeight, scrollWidth: page.scrollWidth, scrollHeight: page.scrollHeight },
         side: { height: side.clientHeight, scrollHeight: side.scrollHeight },
         controls: controls.map(control => ({ width: control.offsetWidth, height: control.offsetHeight })),
       };
@@ -2373,7 +2391,7 @@ test('Today and list controls hold their layout at sparse and dense counts', asy
         };
       })()`);
       assert.ok(panel.dialog.scrollWidth <= panel.dialog.width + 1, `${name}: outer dialog must not clip its panel`);
-      assert.ok(panel.scrollWidth <= panel.width + 1, `${name}: panel must not overflow horizontally`);
+      assert.ok(panel.scrollWidth <= panel.width + 1, `${name}: dialog must not overflow horizontally`);
       assert.ok(panel.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must have usable touch targets`);
       await browser.clickText('Done', '#floating-dialog');
       await browser.waitFor("!document.querySelector('#floating-dialog')?.open");

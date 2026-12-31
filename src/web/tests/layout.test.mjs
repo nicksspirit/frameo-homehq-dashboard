@@ -103,9 +103,12 @@ async function startFixture(scenario = { tasks: [], items: [] }) {
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(PORT, '127.0.0.1', resolve);
+    server.listen(0, '127.0.0.1', resolve);
   });
-  return { stop: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); }) };
+  return {
+    port: server.address().port,
+    stop: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); }),
+  };
 }
 
 async function debugEndpoint(child, profile) {
@@ -122,12 +125,13 @@ async function debugEndpoint(child, profile) {
   throw new Error(`Chrome did not start: ${stderr}`);
 }
 
-async function launch() {
+async function launch(fixturePort) {
   assert.ok(CHROME && existsSync(CHROME), 'CHROME_PATH is required');
   assert.ok(DIST, 'HOMEHQ_DASHBOARD_DIST is required');
   const profile = await mkdtemp(join(tmpdir(), 'homehq-layout-'));
   const child = spawn(CHROME, [
     '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
+    `--host-resolver-rules=MAP 127.0.0.1:${PORT} 127.0.0.1:${fixturePort}`,
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   return { child, profile, endpoint: await debugEndpoint(child, profile) };
@@ -189,7 +193,7 @@ async function close(browser, tab) {
 
 async function withPage(check, scenario) {
   const fixture = await startFixture(scenario);
-  const browser = await launch();
+  const browser = await launch(fixture.port);
   let tab;
   try {
     tab = await openPage(browser);
