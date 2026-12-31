@@ -17,6 +17,23 @@ TEST_RUNNER="android.test.InstrumentationTestRunner"
 TEST_CLASS="com.amoah.homehq.test.DatabaseMigrationTest"
 
 cleanup() {
+  local pid
+  pid="$(adb -s "$SERIAL" shell pidof "$TEST_PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+  if [[ -z "$pid" ]]; then
+    pid="$(adb -s "$SERIAL" shell ps -A -o PID,NAME 2>/dev/null \
+      | awk -v name="$TEST_PACKAGE" '$2 == name { print $1; exit }' || true)"
+  fi
+  if [[ -z "$pid" ]]; then
+    pid="$(adb -s "$SERIAL" shell ps -A -o PID,ARGS 2>/dev/null \
+      | awk -v pkg="$TEST_PACKAGE" '$0 ~ pkg { print $1; exit }' || true)"
+  fi
+  if [[ -n "$pid" ]]; then
+    adb -s "$SERIAL" shell kill "$pid" >/dev/null 2>&1 || true
+    for _ in {1..20}; do
+      adb -s "$SERIAL" shell kill -0 "$pid" >/dev/null 2>&1 || break
+      sleep 0.1
+    done
+  fi
   adb -s "$SERIAL" shell am force-stop "$TEST_PACKAGE" >/dev/null 2>&1 || true
   adb -s "$SERIAL" uninstall "$TEST_PACKAGE" >/dev/null 2>&1 || true
 }
