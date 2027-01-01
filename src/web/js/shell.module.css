@@ -179,3 +179,5 @@
 @media (prefers-reduced-motion: reduce) {
   .skipLink, .pageActive { transition: none; animation: none; }
 }
+
+.railItem[data-go='scripture'] span { font-size: 10px; letter-spacing: .02em; }
