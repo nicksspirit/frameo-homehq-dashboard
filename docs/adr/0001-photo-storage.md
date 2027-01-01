@@ -10,10 +10,10 @@ HomeHQ runs on an Android photo frame. The dashboard must show owner-provided ph
 
 - Store photo metadata in the native Android SQLite database `homehq.db`.
 - Use a SHA-256 checksum as the stable ID for each provisioned photo. A repeated installation must not add duplicate records or reset favourites.
-- Store original images, display images, and thumbnails as files in app-private storage. Store image bytes outside SQLite.
+- Store provisioned originals in shared `Pictures/HomeHQ/Default`. Keep display images and thumbnails in app-private storage. Store image bytes outside SQLite.
 - Provision the initial photo library from the project photo directory during the APK build. Do not use automatic cloud transfer or direct access to the Frameo photo library.
 - Serve display and thumbnail images through the loopback server. Use a separate, temporary image access token. Do not use the dashboard session token as the image token.
-- Treat phone upload, shared Pictures storage, and Gallery deletion as separate features. This decision does not change the shared-storage requirement for those features.
+- Move existing originals after the frame grants Pictures access. Preserve the existing photo IDs and metadata. When a user deletes a provisioned photo, remove its files and record the deletion so that the app skips the photo on restart.
 - Apply every later database schema change through a schema migration.
 
 ## Consequences

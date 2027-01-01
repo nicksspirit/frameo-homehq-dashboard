@@ -35,3 +35,6 @@ _Avoid_: Modal, sheet, popup
 **Screensaver**:
 The Ambient or Night display shown while HomeHQ is idle.
 _Avoid_: Screensaver mode, sleep page
+
+**Shopping list item**:
+An active quantity that can be assigned to a Store. Checking it off deletes its active database row. Its catalog entry stays available for Undo and future adds.

@@ -30,6 +30,7 @@ class JavaHttpFixture:
              str(ROOT / "src/android/src/com/amoah/homehq/http/PhotoUploadServer.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/PhotoUploadMultipart.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/photos/PhotoUploadFailure.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/photos/PhotoUploadPolicy.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoFailure.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoTask.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoPolicy.java"),

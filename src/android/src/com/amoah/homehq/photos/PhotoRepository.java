@@ -15,6 +15,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
+import android.net.Uri;
 import android.os.Environment;
 import android.util.Log;
 
@@ -31,6 +32,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -118,6 +122,7 @@ public final class PhotoRepository implements AutoCloseable {
           }
         }
       }
+      moveOriginals(db);
     } catch (IOException | JSONException | RuntimeException failure) {
       error = "Photo library could not be opened.";
       Log.w("HomeHQ", "Photo library initialization failed");
@@ -132,7 +137,7 @@ public final class PhotoRepository implements AutoCloseable {
     File original = file(id, "original");
     File display = file(id, "display.jpg");
     File thumbnail = file(id, "thumb.jpg");
-    if (exists(db, id) && original.isFile() && display.isFile() && thumbnail.isFile()) return;
+    if (exists(db, id) && display.isFile() && thumbnail.isFile()) return;
     if (!exists(db, id) && DatabaseUtils.queryNumEntries(db, "photos") >= MAX_PHOTOS)
       throw new IOException("Photo library full");
 
@@ -247,7 +252,7 @@ public final class PhotoRepository implements AutoCloseable {
   public synchronized List<String> upload(List<File> staged, long receivedAt, UploadCommit commit)
       throws IOException {
     if (closed.get() || loading) throw new PhotoUploadFailure(503, -1, "The photo library is not ready.");
-    if (staged == null || staged.isEmpty() || staged.size() > 10)
+    if (staged == null || !PhotoUploadPolicy.acceptsBatchSize(staged.size()))
       throw new PhotoUploadFailure(400, -1, "Select one to 10 photos.");
     Objects.requireNonNull(commit, "commit");
     if (context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
@@ -279,12 +284,12 @@ public final class PhotoRepository implements AutoCloseable {
   }
 
   private PreparedPhoto prepareUpload(File input, long receivedAt, File work, int index) throws IOException {
-    if (input == null || !input.isFile() || input.length() <= 0 || input.length() > MAX_BYTES)
+    if (input == null || !input.isFile() || !PhotoUploadPolicy.acceptsImageBytes(input.length()))
       throw new PhotoUploadFailure(400, index, "Each photo must be at most 20 MiB.");
     BitmapFactory.Options bounds = new BitmapFactory.Options();
     bounds.inJustDecodeBounds = true;
     BitmapFactory.decodeFile(input.getPath(), bounds);
-    if (!("image/jpeg".equals(bounds.outMimeType) || "image/png".equals(bounds.outMimeType)))
+    if (!PhotoUploadPolicy.supportsImageMime(bounds.outMimeType))
       throw new PhotoUploadFailure(415, index, "Use a JPEG or PNG photo. HEIC files are not supported.");
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 30000 || bounds.outHeight > 30000
         || (long) bounds.outWidth * bounds.outHeight > MAX_PIXELS)
@@ -370,7 +375,7 @@ public final class PhotoRepository implements AutoCloseable {
         throw new PhotoUploadFailure(409, -1, "The Gallery is full. Remove photos and try again.");
       int index = 0;
       for (PreparedPhoto photo : photos) {
-        File record = new File(journal, photo.id + ".pending");
+        File record = new File(journal, photo.id + ".publishing");
         try (FileOutputStream output = new FileOutputStream(record)) {
           output.write(photo.filename.getBytes(StandardCharsets.UTF_8));
           output.getFD().sync();
@@ -413,8 +418,8 @@ public final class PhotoRepository implements AutoCloseable {
       } finally {
         for (PreparedPhoto photo : started) {
           boolean cleaned = exists(db, photo.id);
-          if (!cleaned) cleaned = removeUploadFiles(photo.id, photo.filename);
-          if (cleaned) new File(journal, photo.id + ".pending").delete();
+          if (!cleaned) cleaned = removeUploadFiles(shared, photo.id, photo.filename);
+          if (cleaned) new File(journal, photo.id + ".publishing").delete();
         }
       }
     }
@@ -432,13 +437,105 @@ public final class PhotoRepository implements AutoCloseable {
   }
 
   private static File sharedUploads() {
+    return new File(sharedHome(), "Uploads");
+  }
+
+  private static File sharedHome() {
+    return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "HomeHQ");
+  }
+
+  private static File legacyUploads() {
     return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "HomeHQ Uploads");
   }
 
-  private boolean removeUploadFiles(String id, String filename) {
+  public synchronized void sharedStorageGranted() {
+    if (!closed.get()) worker.execute(() -> {
+      synchronized (this) {
+        if (closed.get()) return;
+        SQLiteDatabase db = database.getWritableDatabase();
+        recoverUploads(db);
+        moveOriginals(db);
+      }
+    });
+  }
+
+  private synchronized void moveOriginals(SQLiteDatabase db) {
+    if (!canWriteSharedPhotos()) return;
+    File defaults = sharedDefaults();
+    File uploads = sharedUploads();
+    if ((!defaults.isDirectory() && !defaults.mkdirs()) || (!uploads.isDirectory() && !uploads.mkdirs())) {
+      Log.w("HomeHQ", "Could not create shared photo folders");
+      return;
+    }
+    try (Cursor rows = db.query("photos", new String[]{"id", "source", "filename", "mime_type", "file_uri"},
+        null, null, null, null, null)) {
+      while (rows.moveToNext()) {
+        String id = rows.getString(0);
+        if (!PhotoPolicy.isValidId(id)) continue;
+        File old;
+        File destination;
+        if ("upload".equals(rows.getString(1))) {
+          String filename = rows.getString(2);
+          if (!validUploadName(id, filename)) continue;
+          old = new File(legacyUploads(), filename);
+          destination = new File(uploads, filename);
+        } else if ("provisioned".equals(rows.getString(1))) {
+          old = file(id, "original");
+          destination = new File(defaults, defaultFilename(id, rows.getString(3)));
+        } else continue;
+        if (!Uri.fromFile(old).toString().equals(rows.getString(4)) || !old.isFile()) continue;
+        try {
+          moveOriginal(db, id, old, destination);
+        } catch (IOException | RuntimeException failure) {
+          Log.w("HomeHQ", "Could not move a photo original to shared Pictures", failure);
+        }
+      }
+    }
+  }
+
+  private static void moveOriginal(SQLiteDatabase db, String id, File old, File destination) throws IOException {
+    if (destination.exists()) {
+      if (!destination.isFile() || !MessageDigest.isEqual(digest(old), digest(destination)))
+        throw new IOException("A different file already uses the shared photo name.");
+    } else {
+      File staged = File.createTempFile(".homehq-", ".tmp", destination.getParentFile());
+      try {
+        try (FileInputStream input = new FileInputStream(old);
+             FileOutputStream output = new FileOutputStream(staged)) {
+          byte[] buffer = new byte[8192];
+          for (int count; (count = input.read(buffer)) != -1;) output.write(buffer, 0, count);
+          output.getFD().sync();
+        }
+        if (destination.exists() || !staged.renameTo(destination)) throw new IOException("Could not publish the original.");
+      } finally {
+        staged.delete();
+      }
+    }
+    ContentValues update = new ContentValues();
+    update.put("file_uri", Uri.fromFile(destination).toString());
+    if (db.update("photos", update, "id=? AND file_uri=?", new String[]{id, Uri.fromFile(old).toString()}) != 1)
+      throw new IOException("Could not update the original location.");
+    if (!old.delete()) Log.w("HomeHQ", "Could not remove the old copy of a moved original");
+  }
+
+  private static byte[] digest(File file) throws IOException {
+    MessageDigest digest;
+    try {
+      digest = MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException failure) {
+      throw new IOException(failure);
+    }
+    try (DigestInputStream input = new DigestInputStream(new FileInputStream(file), digest)) {
+      byte[] buffer = new byte[8192];
+      while (input.read(buffer) != -1) { }
+    }
+    return digest.digest();
+  }
+
+  private boolean removeUploadFiles(File shared, String id, String filename) {
     if (!validUploadName(id, filename)) return false;
     if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState())) return false;
-    boolean original = deleteIfPresent(new File(sharedUploads(), filename));
+    boolean original = deleteIfPresent(new File(shared, filename));
     boolean display = deleteIfPresent(file(id, "display.jpg"));
     boolean thumbnail = deleteIfPresent(file(id, "thumb.jpg"));
     return original && display && thumbnail;
@@ -448,19 +545,38 @@ public final class PhotoRepository implements AutoCloseable {
     return !file.exists() || file.delete();
   }
 
+  private boolean canWriteSharedPhotos() {
+    return context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        == PackageManager.PERMISSION_GRANTED && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
+  }
+
   private static boolean validUploadName(String id, String filename) {
     return PhotoPolicy.isValidId(id) && filename != null
         && filename.matches("HomeHQ-[0-9]{8}-[0-9]{6}-[0-9]{3}-" + id + "\\.(jpg|png)");
   }
 
+  private static File sharedDefaults() {
+    return new File(sharedHome(), "Default");
+  }
+
+  private static String defaultFilename(String id, String mime) {
+    return id + ("image/png".equals(mime) ? ".png" : ".jpg");
+  }
+
   private void recoverUploads(SQLiteDatabase db) {
+    clearWork(new File(directory, "upload-work"));
+    if (!canWriteSharedPhotos()) return;
     File journal = new File(directory, "upload-journal");
     File[] records = journal.listFiles();
     if (records != null) for (File record : records) {
       String name = record.getName();
-      boolean deleting = name.endsWith(".deleting");
-      if (!deleting && !name.endsWith(".pending")) continue;
-      String id = name.substring(0, name.length() - (deleting ? 9 : 8));
+      boolean legacyDeletion = name.endsWith(".deleting");
+      boolean uploadDeletion = name.endsWith(".removing-upload");
+      boolean defaultDeletion = name.endsWith(".removing-default");
+      boolean deleting = legacyDeletion || uploadDeletion || defaultDeletion;
+      boolean publishing = name.endsWith(".publishing");
+      if (!deleting && !publishing && !name.endsWith(".pending")) continue;
+      String id = name.substring(0, name.lastIndexOf('.'));
       if (!PhotoPolicy.isValidId(id)) continue;
       try (FileInputStream input = new FileInputStream(record)) {
         byte[] bytes = new byte[256];
@@ -470,27 +586,30 @@ public final class PhotoRepository implements AutoCloseable {
           continue;
         }
         String filename = new String(bytes, 0, count, StandardCharsets.UTF_8);
-        if (!validUploadName(id, filename)) {
+        boolean validName = defaultDeletion
+            ? filename.equals(id + ".jpg") || filename.equals(id + ".png")
+            : validUploadName(id, filename);
+        if (!validName) {
           record.delete();
           continue;
         }
         if (deleting) {
-          if (!recoverDeletion(db, id, filename)) continue;
-        } else if (!exists(db, id) && !removeUploadFiles(id, filename)) continue;
+          File shared = defaultDeletion ? sharedDefaults() : legacyDeletion ? legacyUploads() : sharedUploads();
+          if (!recoverDeletion(db, id, new File(shared, filename), defaultDeletion)) continue;
+        } else if (!exists(db, id)
+            && !removeUploadFiles(publishing ? sharedUploads() : legacyUploads(), id, filename)) continue;
       } catch (IOException failure) {
         Log.w("HomeHQ", "Could not recover a photo upload");
         continue;
       }
       record.delete();
     }
-    clearWork(new File(directory, "upload-work"));
   }
 
-  private boolean recoverDeletion(SQLiteDatabase db, String id, String filename) {
-    if (!validUploadName(id, filename) || !Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
+  private boolean recoverDeletion(SQLiteDatabase db, String id, File original, boolean provisioned) {
+    if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
       return false;
-    File original = new File(sharedUploads(), filename);
-    File backup = new File(sharedUploads(), filename + ".deleting");
+    File backup = deletionBackup(original);
     if (exists(db, id)) {
       if (!backup.exists()) return true;
       return !original.exists() && backup.renameTo(original);
@@ -498,37 +617,33 @@ public final class PhotoRepository implements AutoCloseable {
     boolean sharedRemoved = deleteIfPresent(backup);
     boolean displayRemoved = deleteIfPresent(file(id, "display.jpg"));
     boolean thumbnailRemoved = deleteIfPresent(file(id, "thumb.jpg"));
-    return sharedRemoved && displayRemoved && thumbnailRemoved;
+    boolean privateOriginalRemoved = !provisioned || deleteIfPresent(file(id, "original"));
+    return sharedRemoved && displayRemoved && thumbnailRemoved && privateOriginalRemoved;
   }
 
-  private void deleteUploaded(SQLiteDatabase db, String id, String filename, String uri) throws IOException {
-    if (!validUploadName(id, filename)) throw new IOException("The shared photo reference is invalid.");
-    File original = new File(sharedUploads(), filename);
-    File backup = new File(sharedUploads(), filename + ".deleting");
-    if (!android.net.Uri.fromFile(original).toString().equals(uri))
-      throw new IOException("The shared photo reference is invalid.");
-    if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
+  private static File deletionBackup(File original) {
+    return new File(original.getParentFile(), original.getName() + ".deleting");
+  }
+
+  private void deleteShared(SQLiteDatabase db, String id, File original, boolean provisioned, String journalSuffix)
+      throws IOException {
+    if (!canWriteSharedPhotos())
       throw new IOException("Shared Pictures storage is unavailable.");
     File journal = new File(directory, "upload-journal");
     if (!journal.isDirectory() && !journal.mkdirs()) throw new IOException("Photo storage unavailable.");
-    File record = new File(journal, id + ".deleting");
+    File record = new File(journal, id + journalSuffix);
     if (!record.createNewFile()) throw new IOException("Photo deletion is awaiting recovery.");
     try {
       try (FileOutputStream output = new FileOutputStream(record)) {
-        output.write(filename.getBytes(StandardCharsets.UTF_8));
+        output.write(original.getName().getBytes(StandardCharsets.UTF_8));
         output.getFD().sync();
       }
+      File backup = deletionBackup(original);
       if (backup.exists() || (original.exists() && !original.renameTo(backup)))
         throw new IOException("Could not remove the photo from shared Pictures.");
-      db.beginTransaction();
-      try {
-        if (db.delete("photos", "id=?", new String[]{id}) != 1) throw new IOException("Photo no longer exists.");
-        db.setTransactionSuccessful();
-      } finally {
-        db.endTransaction();
-      }
+      deleteRow(db, id, provisioned);
     } finally {
-      if (recoverDeletion(db, id, filename)) record.delete();
+      if (recoverDeletion(db, id, original, provisioned)) record.delete();
     }
     if (record.exists()) throw new IOException("Could not remove all photo files.");
   }
@@ -585,35 +700,62 @@ public final class PhotoRepository implements AutoCloseable {
 
   public synchronized void delete(String id) throws IOException {
     SQLiteDatabase db = database.getWritableDatabase();
-    if (!PhotoPolicy.isValidId(id) || !exists(db, id)) throw new IOException("Photo no longer exists.");
-    boolean uploaded;
+    if (!PhotoPolicy.isValidId(id)) throw new IOException("Photo no longer exists.");
+    String source;
     String filename;
+    String mime;
     String uri;
-    try (Cursor row = db.query("photos", new String[]{"source", "filename", "file_uri"}, "id=?",
-        new String[]{id}, null, null, null)) {
+    try (Cursor row = db.query("photos", new String[]{"source", "filename", "mime_type", "file_uri"},
+        "id=?", new String[]{id}, null, null, null)) {
       if (!row.moveToFirst()) throw new IOException("Photo no longer exists.");
-      uploaded = "upload".equals(row.getString(0));
+      source = row.getString(0);
       filename = row.getString(1);
-      uri = row.getString(2);
+      mime = row.getString(2);
+      uri = row.getString(3);
     }
-    if (uploaded) {
-      deleteUploaded(db, id, filename, uri);
-      return;
+    if ("upload".equals(source) && validUploadName(id, filename)) {
+      File current = new File(sharedUploads(), filename);
+      File legacy = new File(legacyUploads(), filename);
+      if (Uri.fromFile(current).toString().equals(uri)) {
+        deleteShared(db, id, current, false, ".removing-upload");
+        return;
+      }
+      if (Uri.fromFile(legacy).toString().equals(uri)) {
+        deleteShared(db, id, legacy, false, ".deleting");
+        return;
+      }
+    } else if ("provisioned".equals(source)) {
+      File current = new File(sharedDefaults(), defaultFilename(id, mime));
+      if (Uri.fromFile(current).toString().equals(uri)) {
+        deleteShared(db, id, current, true, ".removing-default");
+        return;
+      }
+      if (Uri.fromFile(file(id, "original")).toString().equals(uri)) {
+        deleteRow(db, id, true);
+        boolean originalRemoved = deleteIfPresent(file(id, "original"));
+        boolean displayRemoved = deleteIfPresent(file(id, "display.jpg"));
+        boolean thumbnailRemoved = deleteIfPresent(file(id, "thumb.jpg"));
+        if (!originalRemoved || !displayRemoved || !thumbnailRemoved)
+          throw new IOException("Could not remove all photo files.");
+        return;
+      }
     }
+    throw new IOException("The photo reference is invalid.");
+  }
+
+  private static void deleteRow(SQLiteDatabase db, String id, boolean provisioned) throws IOException {
     db.beginTransaction();
     try {
-      if (db.delete("photos", "id=?", new String[]{id}) != 1) throw new IOException("Could not delete photo.");
-      ContentValues deletion = new ContentValues();
-      deletion.put("id", id);
-      db.insertWithOnConflict("photo_deletions", null, deletion, SQLiteDatabase.CONFLICT_REPLACE);
+      if (db.delete("photos", "id=?", new String[]{id}) != 1) throw new IOException("Photo no longer exists.");
+      if (provisioned) {
+        ContentValues deletion = new ContentValues();
+        deletion.put("id", id);
+        db.insertOrThrow("photo_deletions", null, deletion);
+      }
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
     }
-    boolean originalRemoved = deleteIfPresent(file(id, "original"));
-    boolean displayRemoved = deleteIfPresent(file(id, "display.jpg"));
-    boolean thumbnailRemoved = deleteIfPresent(file(id, "thumb.jpg"));
-    if (!originalRemoved || !displayRemoved || !thumbnailRemoved) throw new IOException("Could not remove all photo files.");
   }
 
   public File image(String id, String variant) {

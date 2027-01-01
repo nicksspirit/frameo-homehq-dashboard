@@ -21,6 +21,7 @@ class PhotoUploadHttpTests(unittest.TestCase):
             JAVA / "http/PhotoUploadMultipart.java",
             JAVA / "http/PhotoUploadServer.java",
             JAVA / "photos/PhotoUploadFailure.java",
+            JAVA / "photos/PhotoUploadPolicy.java",
             TEST / "stubs/DashboardServer.java",
             TEST / "PhotoUploadMultipartTest.java",
             TEST / "PhotoUploadServerTest.java",

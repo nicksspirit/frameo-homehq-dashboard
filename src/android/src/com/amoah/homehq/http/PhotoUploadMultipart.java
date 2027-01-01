@@ -1,5 +1,6 @@
 package com.amoah.homehq.http;
 
+import com.amoah.homehq.photos.PhotoUploadPolicy;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
@@ -18,10 +19,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class PhotoUploadMultipart {
-  private static final int MAX_FILES = 10;
-  private static final int MAX_FILE_BYTES = 20 * 1024 * 1024;
   private static final int MAX_HEADER_BYTES = 8192;
-  static final long MAX_BODY_BYTES = (long) MAX_FILES * (MAX_FILE_BYTES + MAX_HEADER_BYTES + 256);
+  static final long MAX_BODY_BYTES = PhotoUploadPolicy.MAX_BATCH_FILES
+      * (PhotoUploadPolicy.MAX_IMAGE_BYTES + MAX_HEADER_BYTES + 256);
   private static final Pattern BOUNDARY = Pattern.compile("(?:^|;)\\s*boundary\\s*=\\s*(?:\"([^\"]+)\"|([^;\\s]+))", Pattern.CASE_INSENSITIVE);
   private static final Pattern PHOTO_NAME = Pattern.compile("(?:^|;)\\s*name\\s*=\\s*\"photos\"\\s*(?:;|$)", Pattern.CASE_INSENSITIVE);
   private static final Pattern FILENAME = Pattern.compile("(?:^|;)\\s*filename\\s*=\\s*\"[^\"\\r\\n]+\"\\s*(?:;|$)", Pattern.CASE_INSENSITIVE);
@@ -53,7 +53,7 @@ final class PhotoUploadMultipart {
       boolean last = false;
       while (!last) {
         int index = files.size();
-        if (index >= MAX_FILES) throw new BadUpload(413, -1, "Choose up to 10 photos per upload.");
+        if (index >= PhotoUploadPolicy.MAX_BATCH_FILES) throw new BadUpload(413, -1, "Choose up to 10 photos per upload.");
         readHeaders(body, index);
         if (!stagingDirectory.isDirectory() && !stagingDirectory.mkdirs() && !stagingDirectory.isDirectory()) {
           throw new IOException("Cannot create upload staging directory.");
@@ -165,7 +165,7 @@ final class PhotoUploadMultipart {
           written++;
         }
       }
-      if (written > MAX_FILE_BYTES) throw new BadUpload(413, index, "Each photo must be 20 MiB or smaller.");
+      if (written > PhotoUploadPolicy.MAX_IMAGE_BYTES) throw new BadUpload(413, index, "Each photo must be 20 MiB or smaller.");
     }
   }
 

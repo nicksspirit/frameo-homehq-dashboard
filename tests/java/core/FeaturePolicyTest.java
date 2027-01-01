@@ -9,6 +9,7 @@ public final class FeaturePolicyTest {
   public static void main(String[] arguments) {
     validatesPhotoIdsAndDeletionSeeding();
     enforcesFavouriteLimitWithoutBlockingRemoval();
+    validatesPhotoUploadLimits();
     schedulesWeatherRefreshFromExplicitInputs();
   }
 
@@ -24,6 +25,18 @@ public final class FeaturePolicyTest {
         PhotoPolicy.favouriteDecision(PHOTO_ID, true, 10, 10));
     equal(PhotoPolicy.FavouriteDecision.APPLY,
         PhotoPolicy.favouriteDecision(PHOTO_ID, false, 10, 10));
+  }
+
+  private static void validatesPhotoUploadLimits() {
+    equal(false, PhotoUploadPolicy.acceptsBatchSize(0));
+    equal(true, PhotoUploadPolicy.acceptsBatchSize(10));
+    equal(false, PhotoUploadPolicy.acceptsBatchSize(11));
+    equal(false, PhotoUploadPolicy.acceptsImageBytes(0));
+    equal(true, PhotoUploadPolicy.acceptsImageBytes(20L * 1024 * 1024));
+    equal(false, PhotoUploadPolicy.acceptsImageBytes(20L * 1024 * 1024 + 1));
+    equal(true, PhotoUploadPolicy.supportsImageMime("image/jpeg"));
+    equal(true, PhotoUploadPolicy.supportsImageMime("image/png"));
+    equal(false, PhotoUploadPolicy.supportsImageMime("image/heic"));
   }
 
   private static void schedulesWeatherRefreshFromExplicitInputs() {

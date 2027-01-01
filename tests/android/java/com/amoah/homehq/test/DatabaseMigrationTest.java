@@ -292,6 +292,31 @@ public final class DatabaseMigrationTest extends AndroidTestCase {
     }
   }
 
+  public void testShoppingCheckOffDoesNotReturnToStoreAfterReopen() throws Exception {
+    String checkedId;
+    String storeId;
+    try (ShoppingRepository repository = new ShoppingRepository(fresh)) {
+      storeId = new JSONObject(repository.addStore("Check-off test store"))
+          .getJSONArray("stores").getJSONObject(0).getString("id");
+      JSONArray items = new JSONObject(repository.addItem("Check-off test pears", "Produce", "2", storeId))
+          .getJSONArray("items");
+      checkedId = items.getJSONObject(0).getString("id");
+      repository.addItem("Keep test melon", "Produce", "1", storeId);
+      assertEquals(1, new JSONObject(repository.checkOff(checkedId)).getJSONArray("items").length());
+    }
+    try (ShoppingRepository restarted = new ShoppingRepository(fresh);
+         HomeHQDatabase database = new HomeHQDatabase(fresh)) {
+      JSONObject snapshot = new JSONObject(restarted.read());
+      JSONArray items = snapshot.getJSONArray("items");
+      assertEquals(1, items.length());
+      assertEquals("Keep test melon", items.getJSONObject(0).getString("name"));
+      assertEquals(storeId, items.getJSONObject(0).getString("storeId"));
+      assertEquals(0, scalarLong(database.getReadableDatabase(),
+          "SELECT COUNT(*) FROM shopping_items WHERE catalog_id='" + checkedId + "'"));
+      assertEquals(checkedId, snapshot.getJSONArray("recyclable").getJSONObject(0).getString("id"));
+    }
+  }
+
   public void testShoppingUsualSeedPreservesOwnerDataAndRemainsDeleted() throws Exception {
     seedV5ShoppingDatabaseWithCustomUsual();
     ShoppingRepository repository = new ShoppingRepository(fresh);

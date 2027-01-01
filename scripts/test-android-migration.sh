@@ -58,6 +58,8 @@ javac -nowarn --release 17 \
   "$ROOT/src/android/src/com/amoah/homehq/shopping/ShoppingJson.java" \
   "$ROOT/src/android/src/com/amoah/homehq/shopping/ShoppingRepository.java" \
   "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoUploadPolicy.java" \
+  "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoUploadFailure.java" \
   "$ROOT/src/android/src/com/amoah/homehq/photos/PhotoRepository.java" \
   "$ROOT/src/android/src/com/amoah/homehq/core/Result.java" \
   "$ROOT/src/android/src/com/amoah/homehq/core/Strings.java" \

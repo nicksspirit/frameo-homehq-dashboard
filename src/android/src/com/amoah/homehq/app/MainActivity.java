@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
   private boolean retryPending;
   private volatile boolean resumed;
   private boolean uploadPermissionPending;
+  private boolean photoStorageRequested;
   private LinearLayout offline;
   private TextView offlineTitle, offlineText;
   private Button signIn;
@@ -438,6 +439,10 @@ public class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumed = true;
+    if (!photoStorageRequested) {
+      photoStorageRequested = true;
+      uploadStorageAvailable();
+    }
     removeReturnButton();
     applyBrightness(savedBrightness());
     wifiWasConnected = wifiConnected();
@@ -480,7 +485,10 @@ public class MainActivity extends Activity {
 
   @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
     super.onRequestPermissionsResult(requestCode, permissions, results);
-    if (requestCode == PHOTO_UPLOAD_STORAGE) uploadPermissionPending = false;
+    if (requestCode == PHOTO_UPLOAD_STORAGE) {
+      uploadPermissionPending = false;
+      if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) photos.sharedStorageGranted();
+    }
   }
 
   @Override

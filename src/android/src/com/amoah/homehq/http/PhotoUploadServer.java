@@ -2,6 +2,7 @@ package com.amoah.homehq.http;
 
 import com.amoah.homehq.core.Result;
 import com.amoah.homehq.photos.PhotoUploadFailure;
+import com.amoah.homehq.photos.PhotoUploadPolicy;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FilterInputStream;
@@ -52,7 +53,6 @@ public final class PhotoUploadServer implements AutoCloseable, DashboardServer.P
     List<String> save(List<File> staged, long receivedAt, Commit commit) throws IOException;
   }
 
-  private static final long SESSION_MILLIS = TimeUnit.MINUTES.toMillis(10);
   private static final long REQUEST_MILLIS = TimeUnit.SECONDS.toMillis(150);
   private static final String SESSION_ENDED = "Scan a new code on the frame to send photos.";
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -114,7 +114,7 @@ public final class PhotoUploadServer implements AutoCloseable, DashboardServer.P
       listener = new ServerSocket();
       listener.bind(new InetSocketAddress(binding.address, 0), 4);
       listener.setSoTimeout(1000);
-      Session session = new Session(listener, binding, clock.millis() + SESSION_MILLIS);
+      Session session = new Session(listener, binding, clock.millis() + PhotoUploadPolicy.SESSION_MILLIS);
       current = session;
       new Thread(() -> accept(session), "photo-upload-listener").start();
       return snapshot(null);

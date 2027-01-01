@@ -33,6 +33,7 @@ class JavaCoreTests(unittest.TestCase):
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequest.java",
                 ROOT / "src/android/src/com/amoah/homehq/calendar/CalendarRequestParser.java",
                 ROOT / "src/android/src/com/amoah/homehq/photos/PhotoPolicy.java",
+                ROOT / "src/android/src/com/amoah/homehq/photos/PhotoUploadPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherPolicy.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/WeatherOperation.java",
                 ROOT / "src/android/src/com/amoah/homehq/weather/LocationOutcome.java",
