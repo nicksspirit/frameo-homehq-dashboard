@@ -111,13 +111,14 @@ function ListPreviews({ app }: { app: Dashboard }) {
   const verse = weeklyScripture(dashboardClock.value);
   const groceries = shopping.items.filter(item => !("done" in item && item.done));
   return <section class={styles.register}>
-    <section class={`${styles.group} ${styles.scripture}`}>
+    <section class={styles.group}>
       <header class={styles.groupHeading}><h2>Weekly Scripture</h2>
         <button type="button" onClick={() => app.go('scripture')}>Open verse</button>
       </header>
       <p class={styles.verse}>{verse.text}</p><p class={styles.verseReference}>{verse.reference} · NIV</p>
     </section>
-    <section class={`${styles.group} ${styles.todo}`}>
+    <div class={styles.divider} aria-hidden="true"><span /></div>
+    <section class={styles.group}>
       <header class={styles.groupHeading}><h2>To-do</h2>
         <button type="button" class={styles.headingLink} aria-label="Open To-do list" onClick={() => app.go('tasks')}>Open list</button>
       </header>
@@ -128,6 +129,7 @@ function ListPreviews({ app }: { app: Dashboard }) {
           {task.overdue && <small class={styles.taskAge}>{task.overdueDays}d late</small>}
         </li>) : <li class={styles.emptyRow}>No active tasks</li>}</ul>
     </section>
+    <div class={styles.divider} aria-hidden="true"><span /></div>
     <section class={`${styles.group} ${styles.shopping}`}>
       <header class={styles.groupHeading}><h2>Shopping <span class={styles.count}>{groceries.length}</span></h2>
         <button type="button" class={styles.headingLink} aria-label="Open Shopping list" onClick={() => app.go('shopping')}>Open list</button>

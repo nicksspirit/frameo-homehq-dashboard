@@ -325,14 +325,14 @@ test('To-do and Shopping forms and management dialogs fit at 1280x800', async ()
       assert.ok(dialog.panel.scrollWidth <= dialog.panel.width + 1, `${name}: dialog must not overflow horizontally`);
       const closeFits = await tab.evaluate(`(() => {
         const panel = document.querySelector('#floating-dialog [class*=panel]');
-        const close = panel.querySelector('[class*=close]');
+        const close = panel.querySelector('header button');
         const panelBox = panel.getBoundingClientRect();
         const closeBox = close.getBoundingClientRect();
         return closeBox.left >= panelBox.left && closeBox.right <= panelBox.right;
       })()`);
       assert.ok(closeFits, `${name}: Close action must stay inside the dialog`);
       assert.ok(dialog.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must have usable touch targets`);
-      await tab.evaluate("document.querySelector('#floating-dialog [class*=close]').click()");
+      await tab.evaluate("document.querySelector('#floating-dialog header button').click()");
       await tab.waitFor("!document.querySelector('#floating-dialog')?.open");
     }
   }, scenario(6, 10));
@@ -351,7 +351,7 @@ test('Shopping forms and management dialogs stay usable in a reduced visual view
     await tab.screenshot(join(screenshotDir, 'shopping-form-reduced-viewport.png'));
     const addForm = await tab.evaluate(`(() => {
       const input = document.querySelector('#shopping-entry');
-      const button = document.querySelector('#view-shopping [class*=addButton]');
+      const button = document.querySelector('#view-shopping [class*=addPanel] button[type=submit]');
       const inputBox = input.getBoundingClientRect();
       const buttonBox = button.getBoundingClientRect();
       return {
@@ -374,7 +374,7 @@ test('Shopping forms and management dialogs stay usable in a reduced visual view
         const panel = document.querySelector('#floating-dialog [class*=panel]');
         const body = panel.querySelector('[class*=body]');
         const input = panel.querySelector('input');
-        const footer = panel.querySelector('[class*=footer]');
+        const footer = panel.querySelector('header');
         const done = footer.querySelector('button');
         const submit = panel.querySelector('form button[type=submit]');
         const inputBox = input.getBoundingClientRect();
@@ -397,7 +397,7 @@ test('Shopping forms and management dialogs stay usable in a reduced visual view
       assert.ok(dialog.done.top >= 0 && dialog.done.bottom <= dialog.viewportHeight, `${name}: Done action must stay inside the reduced viewport`);
       assert.ok(dialog.submit.top >= 0 && dialog.submit.bottom <= dialog.viewportHeight, `${name}: form submit action must stay inside the reduced viewport`);
       assert.ok(dialog.controls.every(control => control.width >= 44 && control.height >= 44), `${name}: controls must retain touch targets`);
-      await tab.evaluate("document.querySelector('#floating-dialog [class*=close]').click()");
+      await tab.evaluate("document.querySelector('#floating-dialog header button').click()");
       await tab.waitFor("!document.querySelector('#floating-dialog')?.open");
     }
   }, scenario(2, 2));
