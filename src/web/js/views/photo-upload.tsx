@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
 import { frameApi } from '../frame-api';
 import { refreshPhotos } from '../photo-client';
+import { FloatingCloseButton, Icon } from '../components/primitives';
 import styles from './photo-upload.module.css';
 
 interface UploadSession {
@@ -63,15 +64,25 @@ export function PhotoUploadFloatingView({ close }: { close: () => void }) {
   const [remaining, setRemaining] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState<number | null>(null);
   const startRef = useRef<(() => Promise<void>) | null>(null);
   const lifetime = useRef({ active: false, generation: 0, sessionId: '', revision: null as number | null, deadline: 0, busy: false, polling: false });
+
+  useEffect(() => {
+    if (receipt === null) return;
+    const timeout = window.setTimeout(() => setReceipt(null), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [receipt]);
 
   useEffect(() => {
     const state = lifetime.current;
     state.active = true;
 
     function apply(next: UploadSession) {
-      if (state.revision !== null && next.revision !== state.revision) void refreshPhotos();
+      if (state.revision !== null && next.revision > state.revision) {
+        setReceipt(next.revision);
+        void refreshPhotos();
+      }
       state.revision = next.revision;
       state.sessionId = next.sessionId || '';
       state.deadline = performance.now() + Math.max(0, next.remainingSeconds) * 1000;
@@ -129,7 +140,7 @@ export function PhotoUploadFloatingView({ close }: { close: () => void }) {
     const clock = window.setInterval(() => {
       setRemaining(Math.max(0, Math.ceil((state.deadline - performance.now()) / 1000)));
     }, 1000);
-    const status = window.setInterval(() => { void poll(); }, 2500);
+    const status = window.setInterval(() => { void poll(); }, 1000);
     return () => {
       startRef.current = null;
       state.active = false;
@@ -151,16 +162,20 @@ export function PhotoUploadFloatingView({ close }: { close: () => void }) {
   return <section class={styles.panel} aria-labelledby="upload-title">
     <header class={styles.header}>
       <h1 id="upload-title">Upload photo</h1>
-      <button type="button" class={styles.close} onClick={close}>Close upload</button>
+      <FloatingCloseButton label="Close upload" onClose={close} />
     </header>
     <div class={styles.content}>
-      <div class={styles.instructions}>
-        <ol>
-          <li>Open your camera</li>
-          <li>Choose photos</li>
-          <li>Send to frame</li>
-        </ol>
-        <p>Connect your phone to the same Wi-Fi as the frame.</p>
+      <ol class={styles.steps} role="list">
+        <li class={styles.wifiStep}><span>Connect your phone to the same Wi-Fi as the frame</span></li>
+        <li>Scan the QR code with your camera</li>
+        <li>Choose photos</li>
+        <li>Send to frame</li>
+      </ol>
+      <div class={styles.receiptRegion} role="status">
+        {receipt !== null && <div key={receipt} class={styles.receipt}>
+          <span class={styles.receiptMark}><Icon name="check" size={23} /></span>
+          <div><strong>Upload received</strong><span>Saved to Gallery</span></div>
+        </div>}
       </div>
       <div class={styles.session}>
         {active && session?.url ? <>

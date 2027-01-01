@@ -9,6 +9,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ApkPhotosTest(unittest.TestCase):
+    def test_phone_upload_assets_are_bundled(self):
+        with zipfile.ZipFile(ROOT / "src/android/build/homehq.apk") as apk:
+            for asset in ("index.html", "upload.js", "upload.css"):
+                with self.subTest(asset=asset):
+                    self.assertEqual(
+                        apk.read("assets/site/photo-upload/" + asset),
+                        (ROOT / "src/web/public/photo-upload" / asset).read_bytes(),
+                    )
+
     def test_bundled_photos_match_the_source(self):
         # Arrange
         source = Path(os.environ.get("HOMEHQ_PHOTO_SOURCE", ROOT / "data/Photos-1-001"))

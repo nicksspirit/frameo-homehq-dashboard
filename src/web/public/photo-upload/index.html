@@ -38,7 +38,10 @@
       <button id="send" class="primary" type="button" disabled>Send to frame</button>
     </section>
     <section id="confirmation" aria-labelledby="saved-title" hidden>
-      <h2 id="saved-title">Photos saved</h2>
+      <div class="receipt">
+        <span class="receipt-mark" aria-hidden="true"></span>
+        <div><h2 id="saved-title" tabindex="-1"></h2><p>Saved to Gallery on the frame.</p></div>
+      </div>
       <ul id="saved-names"></ul>
       <button id="another" class="primary" type="button">Start another batch</button>
     </section>

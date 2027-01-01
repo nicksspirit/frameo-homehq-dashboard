@@ -208,7 +208,11 @@ function sendBatch() {
         names.append(row);
       });
       review.hidden = true;
+      const title = document.getElementById('saved-title');
+      const count = result.savedNames.length;
+      title.textContent = count === 1 ? '1 photo received' : `${count} photos received`;
       confirmation.hidden = false;
+      title.focus();
       queue.forEach(item => URL.revokeObjectURL(item.preview));
       queue = [];
       batchId = null;
@@ -230,6 +234,7 @@ document.getElementById('another').addEventListener('click', () => {
   confirmation.hidden = true;
   review.hidden = false;
   queueChanged();
+  picker.focus();
 });
 
 void checkSession();

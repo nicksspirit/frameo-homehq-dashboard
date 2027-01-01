@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { photos, photoStatus, setPhotoFavourite, deletePhoto, type PhotoRecord } from '../photo-client';
-import { Icon } from '../components/primitives';
+import { FloatingCloseButton, Icon } from '../components/primitives';
 import { SlideshowStage } from '../components/slideshow-stage';
 import { advanceDeck, changeDeckLayout, previousDeck, toggleDeckCaptions } from '../core/slideshow-deck';
 import { photosDeck } from '../slideshow-store';
@@ -56,9 +56,7 @@ export function PhotoGalleryFloatingView({ close, app }: { close: () => void; ap
         </div>
         <div class={styles['photo-gallery-head-actions']}>
           <button type="button" class={styles['photo-gallery-action']} onClick={() => app.openFloatingView({ kind: 'photo-upload' })}>Upload photo</button>
-          <button type="button" class={styles['photo-gallery-close']} data-testid="gallery-close" aria-label="Close Gallery" onClick={close}>
-            ×
-          </button>
+          <FloatingCloseButton label="Close Gallery" testId="gallery-close" onClose={close} />
         </div>
       </header>
 

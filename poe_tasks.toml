@@ -34,7 +34,7 @@ test-android-migration = { sequence = ["build-dashboard", "_test-android-migrati
 _test-android-migration = { cmd = "bash scripts/test-android-migration.sh" }
 _test-integration = { cmd = "python3 -m unittest discover -s tests/integration -v" }
 _test-browser = { cmd = "npm test", cwd = "src/web" }
-_test-package = { cmd = "python3 -m unittest discover -s tests/smoke -v" }
+test-package = { cmd = "python3 -m unittest discover -s tests/smoke -v", help = "Check bundled APK assets and photos" }
 screenshot = { shell = 'adb -s "$(scripts/adb-device.sh)" exec-out screencap -p > "${HOMEHQ_SCREENSHOT:-/tmp/homehq-screen.png}"', help = "Capture the connected frame as /tmp/homehq-screen.png" }
 calendar-deps = { cmd = "bash scripts/fetch-calendar-deps.sh", help = "Fetch and verify Android iCalendar dependencies" }
 check-android-api23 = { shell = 'HOMEHQ_PHOTO_SOURCE="${HOMEHQ_PHOTO_SOURCE:-$PWD/data/Photos-1-001}" HOMEHQ_KEYSTORE="${HOMEHQ_KEYSTORE:-$PWD/.signing/homehq.keystore}" bash src/android/build.sh', help = "Compile and check Android references against the API 23 baseline" }
@@ -43,7 +43,7 @@ wayfinder-map = { cmd = "python3 scripts/serve_wayfinder_map.py --open", help = 
 
 [tool.poe.tasks.build-dashboard]
 help = "Build HomeHQ with the dashboard bundled"
-sequence = ["openapi-check", "build", "_build-dashboard-apk", "_test-package"]
+sequence = ["openapi-check", "build", "_build-dashboard-apk", "test-package"]
 
 [tool.poe.tasks._build-dashboard-apk]
 shell = 'HOMEHQ_PHOTO_SOURCE="${HOMEHQ_PHOTO_SOURCE:-$PWD/data/Photos-1-001}" HOMEHQ_KEYSTORE="${HOMEHQ_KEYSTORE:-$PWD/.signing/homehq.keystore}" DASHBOARD_SITE="$PWD/src/web/dist" bash src/android/build.sh'
@@ -54,7 +54,7 @@ sequence = ["build-dashboard", "_install-dashboard", "_open-dashboard"]
 
 [tool.poe.tasks.install-dashboard]
 help = "Install and open the existing verified HomeHQ APK"
-sequence = ["_test-package", "_install-dashboard", "_open-dashboard"]
+sequence = ["test-package", "_install-dashboard", "_open-dashboard"]
 
 [tool.poe.tasks._install-dashboard]
 shell = 'adb -s "$(scripts/adb-device.sh)" install -r src/android/build/homehq.apk'

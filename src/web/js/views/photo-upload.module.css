@@ -21,39 +21,48 @@
 
 .content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(190px, 245px);
+  grid-template-columns: minmax(0, 1fr) 224px;
+  grid-template-rows: auto repeat(3, max-content) minmax(0, 1fr);
   align-items: start;
-  gap: var(--pad);
+  column-gap: var(--gap);
   padding-top: var(--pad);
 }
 
-.instructions ol {
-  margin: 0;
-  padding-left: 34px;
-}
+.steps { display: contents; }
 
-.instructions li {
-  padding: 12px 4px;
+.steps li {
+  grid-column: 1;
+  padding: 12px 4px 12px 16px;
   border-bottom: 1px solid var(--line);
+  list-style-position: inside;
+  overflow-wrap: anywhere;
   font-size: var(--fs-body);
   font-weight: 650;
+  line-height: 1.3;
 }
 
-.instructions li::marker {
-  font-family: var(--serif);
-  font-size: var(--fs-l);
-  font-weight: 400;
+.steps li::marker {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
 }
 
-.instructions p {
-  max-width: 26ch;
-  margin-top: var(--gap);
-  color: var(--ink-2);
-  font-size: var(--fs-label);
-  line-height: 1.45;
+.steps .wifiStep {
+  grid-column: 1 / -1;
+  margin-bottom: var(--gap);
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--ink);
+  color: var(--card);
+  font-size: 1.1em;
+  line-height: 1.25;
 }
+
+.wifiStep::marker { color: var(--warm); }
 
 .session {
+  grid-column: 2;
+  grid-row: 2 / 6;
   display: grid;
   justify-items: center;
   gap: 10px;
@@ -85,7 +94,7 @@
   font-weight: 700;
 }
 
-.close, .newCode {
+.newCode {
   min-height: 48px;
   padding: 0 15px;
   border: 1px solid var(--line);
@@ -95,15 +104,50 @@
   font: 650 var(--fs-label)/1.15 var(--sans);
 }
 
-.close { white-space: nowrap; }
 .newCode { width: 100%; border-color: var(--ink); background: var(--ink); color: var(--card); }
 .newCode:disabled { opacity: .55; }
-.close:focus-visible, .newCode:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.newCode:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .error { color: #a52d24; font-size: var(--fs-label); }
+
+.receiptRegion { grid-column: 1; }
+.receiptRegion:not(:empty) { margin-top: var(--gap); }
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border: 1px solid #b3c5b7;
+  border-radius: var(--r-s);
+  background: #e8ede8;
+  color: #243e32;
+}
+.receipt strong, .receipt div > span { display: block; }
+.receipt strong { font-size: var(--fs-body); }
+.receipt div > span { font-size: var(--fs-label); }
+.receiptMark {
+  display: grid;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
+  background: #345446;
+  color: #fff;
+  animation: receipt-pop 370ms var(--ease) both;
+}
+@keyframes receipt-pop {
+  0% { transform: scale(.78); }
+  55% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .receiptMark { animation: none; } }
 
 @media (max-width: 560px) {
   .panel { padding: var(--gap); }
+  .header { padding-bottom: var(--gap); }
   .header h1 { font-size: var(--fs-l); }
-  .content { grid-template-columns: minmax(0, 1fr); }
-  .session { width: min(100%, 245px); justify-self: center; }
+  .content { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding-top: var(--gap); }
+  .steps li { padding-block: 9px; }
+  .steps .wifiStep { margin-bottom: var(--gap); font-size: var(--fs-body); }
+  .session { grid-area: auto; width: min(100%, 208px); margin-top: var(--gap); justify-self: center; }
 }

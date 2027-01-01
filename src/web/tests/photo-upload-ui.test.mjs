@@ -153,8 +153,14 @@ test('phone queue supports one photo, removal, addition, and a confirmed batch',
     await send.click();
     await page.getByRole('progressbar').waitFor();
     await fixture.waitForRequest();
+    assert.equal(await page.locator('#confirmation').isVisible(), false);
     fixture.release();
-    await page.getByRole('heading', { name: 'Photos saved' }).waitFor();
+    const receipt = page.getByRole('heading', { name: '1 photo received' });
+    await receipt.waitFor();
+    assert.equal(await receipt.evaluate(element => element === document.activeElement), true);
+    await page.getByText('Saved to Gallery on the frame.').waitFor();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await page.locator('.receipt-mark').evaluate(element => getComputedStyle(element).animationName), 'none');
     assert.deepEqual(fixture.requests[0].names, ['two.png']);
     assert.ok(fixture.requests[0].id);
     await page.getByText('saved-1-1.png').waitFor();
@@ -175,7 +181,7 @@ test('wide layout and maximum selection remain usable', async () => {
     assert.equal(await page.locator('#queue li').count(), 10);
     assert.equal(await page.getByRole('button', { name: 'Send to frame' }).isEnabled(), true);
     await page.getByRole('button', { name: 'Send to frame' }).click();
-    await page.getByRole('heading', { name: 'Photos saved' }).waitFor();
+    await page.getByRole('heading', { name: '10 photos received' }).waitFor();
     assert.equal(fixture.requests[0].names.length, 10);
   });
 });
@@ -210,8 +216,9 @@ test('invalid files stay queued and a lost confirmation can be retried safely', 
     }, { times: 1 });
     await send.click();
     await page.getByRole('alert').filter({ hasText: /./ }).first().waitFor();
+    assert.equal(await page.locator('#confirmation').isVisible(), false);
     await send.click();
-    await page.getByRole('heading', { name: 'Photos saved' }).waitFor();
+    await page.getByRole('heading', { name: '1 photo received' }).waitFor();
     assert.equal(fixture.batches.size, 1);
     assert.equal(fixture.requests[1].id, fixture.requests[2].id);
     assert.notEqual(fixture.requests[0].id, fixture.requests[1].id);

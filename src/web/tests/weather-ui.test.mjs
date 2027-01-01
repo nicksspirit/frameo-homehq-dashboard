@@ -1756,7 +1756,7 @@ test('Photo upload serializes a delayed start across closing and reopening', asy
     await browser.clickText('Photos', 'nav');
     await browser.clickText('Upload photo', '#view-photos');
     await waitForFixtureCall(fixture, call => call.path === '/api/photos/upload-session' && call.method === 'POST');
-    await browser.clickText('Close upload', '#floating-dialog');
+    await browser.evaluate(`document.querySelector('#floating-dialog [aria-label="Close upload"]').click()`);
     await browser.clickText('Upload photo', '#view-photos');
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(fixture.calls.filter(call => call.path === '/api/photos/upload-session' && call.method === 'POST').length, 1);
@@ -1765,7 +1765,7 @@ test('Photo upload serializes a delayed start across closing and reopening', asy
     const commands = fixture.calls.filter(call => call.path === '/api/photos/upload-session' && call.method !== 'GET');
     assert.deepEqual(commands.map(call => call.method), ['POST', 'DELETE', 'POST']);
     assert.equal(new URLSearchParams(commands[1].search).get('sessionId'), 'upload-1');
-    await browser.clickText('Close upload', '#floating-dialog');
+    await browser.evaluate(`document.querySelector('#floating-dialog [aria-label="Close upload"]').click()`);
     await waitForFixtureCondition(() => fixture.calls.some(call => call.method === 'DELETE' && call.search.includes('upload-2')));
   });
 });
@@ -1775,12 +1775,23 @@ test('Photo upload shows a code, replaces the session, and refreshes Gallery aft
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Photos', 'nav');
     await browser.clickText('Gallery', '#view-photos');
+    const closeAppearance = label => browser.evaluate(`(() => {
+      const button = document.querySelector('#floating-dialog [aria-label="' + ${JSON.stringify(label)} + '"]');
+      const style = getComputedStyle(button);
+      return [button.textContent.trim(), style.width, style.height, style.borderRadius, style.backgroundColor];
+    })()`);
+    const galleryClose = await closeAppearance('Close Gallery');
     await browser.clickText('Upload photo', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog svg[aria-label=\"Scan to open photo upload\"]')");
+    assert.deepEqual(await closeAppearance('Close upload'), galleryClose);
     const panel = await browser.evaluate(`(() => {
       const dialog = document.querySelector('#floating-dialog');
       const surface = dialog.querySelector('section');
       const bounds = dialog.getBoundingClientRect();
+      const wifi = dialog.querySelector('ol li:first-child');
+      const qr = dialog.querySelector('[aria-label="Scan to open photo upload"]');
+      const wifiText = document.createRange();
+      wifiText.selectNodeContents(wifi.firstElementChild);
       return {
         steps: Array.from(dialog.querySelectorAll('ol li'), item => item.textContent),
         text: dialog.textContent,
@@ -1788,19 +1799,48 @@ test('Photo upload shows a code, replaces the session, and refreshes Gallery aft
         paper: getComputedStyle(surface).backgroundColor,
         accent: getComputedStyle(dialog.querySelector('[role="timer"]')).backgroundColor,
         fits: bounds.top >= 0 && bounds.bottom <= innerHeight && dialog.scrollHeight <= dialog.clientHeight,
+        wifiLines: wifiText.getClientRects().length,
+        wifiAboveCode: wifi.getBoundingClientRect().bottom <= qr.getBoundingClientRect().top,
+        wifiBackground: getComputedStyle(wifi).backgroundColor,
+        receipt: dialog.textContent.includes('Upload received'),
       };
     })()`);
-    assert.deepEqual(panel.steps, ['Open your camera', 'Choose photos', 'Send to frame']);
+    assert.deepEqual(panel.steps, ['Connect your phone to the same Wi-Fi as the frame', 'Scan the QR code with your camera', 'Choose photos', 'Send to frame']);
     assert.match(panel.text, /192\.168\.1\.10:8766/);
     assert.match(panel.text, /remaining/);
     assert.equal(panel.links, 0);
     assert.equal(panel.paper, 'rgb(251, 249, 244)');
     assert.equal(panel.accent, 'rgb(255, 196, 92)');
     assert.equal(panel.fits, true);
+    assert.equal(panel.wifiLines, 1);
+    assert.equal(panel.wifiAboveCode, true);
+    assert.equal(panel.wifiBackground, 'rgb(17, 17, 17)');
+    assert.equal(panel.receipt, false);
     if (process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR) {
       await mkdir(process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR, { recursive: true });
       await browser.screenshot(join(process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR, 'frame-photo-upload.png'));
     }
+    const allStepsFit = () => browser.evaluate(`(() => {
+      const dialog = document.querySelector('#floating-dialog');
+      return dialog.scrollWidth === dialog.clientWidth && Array.from(dialog.querySelectorAll('ol li')).every(step => {
+        const row = step.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(step);
+        return getComputedStyle(step).listStylePosition === 'inside' &&
+          Array.from(text.getClientRects()).every(rect => rect.left >= row.left && rect.right <= row.right);
+      });
+    })()`);
+    assert.equal(await allStepsFit(), true);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
+    assert.equal(await allStepsFit(), true);
+    assert.equal(await browser.evaluate(`(() => {
+      const dialog = document.querySelector('#floating-dialog');
+      return dialog.scrollHeight <= dialog.clientHeight;
+    })()`), true);
+    if (process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR) {
+      await browser.screenshot(join(process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR, 'frame-photo-upload-narrow.png'));
+    }
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await browser.evaluate(`(() => {
       const time = new Date(2026, 11, 30, 15, 0);
       for (let second = 0; second < 130; second++) {
@@ -1813,8 +1853,10 @@ test('Photo upload shows a code, replaces the session, and refreshes Gallery aft
     await waitForFixtureCondition(() => fixture.calls.filter(call => call.path === '/api/photos/upload-session' && call.method === 'POST').length === 2);
     fixture.setPhotos(photoSet('uploaded', 1));
     fixture.setUploadRevision(1);
+    await browser.waitFor("[...document.querySelectorAll('#floating-dialog [role=status]')].some(status => status.textContent.includes('Upload received'))");
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('#floating-dialog svg[aria-label=\"Scan to open photo upload\"]'))"), true);
     await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
-    await browser.clickText('Close upload', '#floating-dialog');
+    await browser.evaluate(`document.querySelector('#floating-dialog [aria-label="Close upload"]').click()`);
     const close = await waitForFixtureCall(fixture, call => call.path === '/api/photos/upload-session' && call.method === 'DELETE');
     assert.equal(new URLSearchParams(close.search).get('sessionId'), 'upload-2');
     await browser.clickText('Gallery', '#view-photos');
