@@ -1,3 +1,9 @@
+@font-face {
+  font-family: Allura;
+  src: url('/fonts/Allura-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+
 .noticeboard {
   --p-paper: #f8f7f3;
   --p-ink: #262924;
@@ -31,7 +37,17 @@
 .clockTime { font-size: clamp(48px, 6vw, 76px); font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1; text-align: center; }
 .clockTime span { margin-left: 8px; font-size: 20px; font-weight: 700; letter-spacing: .01em; }
 .clockTime:focus-visible { outline-color: var(--p-paper); }
+.withGreeting { overflow-y: auto; }
+.withGreeting .clock { flex-direction: column; align-items: center; }
+.greeting {
+  margin: 12px 0 0;
+  font: 400 36px/1 Allura, 'Segoe Script', 'Dancing Script', cursive;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.greeting span { display: block; }
 .featureMain { display: flex; min-height: 250px; flex: 1; align-items: center; padding: 30px 0; }
+.withGreeting .featureMain { min-height: 0; padding: 24px 0; }
 .event { width: 100%; }
 .event .kicker { color: rgb(248 247 243 / 65%); font-size: 15px; }
 .eventHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

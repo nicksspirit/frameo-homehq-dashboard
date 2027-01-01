@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { displaySchedule, saveSchedule } from '../display-settings';
+import { greetingPeriods, greetingSettings, saveGreeting } from '../greeting-settings';
 import { onHostSessionReady } from '../host-session';
 import { setTemperatureUnit, weatherState } from '../weather-client';
 import { WeatherSettingsSection } from '../weather-ui';
@@ -155,6 +156,55 @@ function BrightnessField({ active }: { active: boolean }) {
   </section>;
 }
 
+function GreetingSettings() {
+  const [draft, setDraft] = useState(greetingSettings.peek());
+  const [feedback, setFeedback] = useState<{ message: string; failed: boolean } | null>(null);
+
+  function update(value: typeof draft) {
+    setDraft(value);
+    setFeedback(null);
+  }
+
+  function save() {
+    const result = saveGreeting(draft);
+    if (result.ok) setDraft(greetingSettings.peek());
+    setFeedback({ message: result.ok ? 'Greeting saved.' : result.error.message, failed: !result.ok });
+  }
+
+  return <form class={styles.quickSettings} aria-labelledby="noticeboard-greeting-title"
+    onSubmit={event => { event.preventDefault(); save(); }}>
+    <div class={styles.settingsSectionHeading}>
+      <h2 id="noticeboard-greeting-title">Notice board greeting</h2>
+    </div>
+    <label class={styles.greetingSwitch}>
+      <span>Show greeting</span>
+      <input type="checkbox" role="switch" checked={draft.enabled}
+        onChange={event => update({ ...draft, enabled: event.currentTarget.checked })} />
+    </label>
+    <div class={styles.greetingFields}>
+      <div class={styles.greetingNames}>
+        <label>First name <input type="text" value={draft.firstName} placeholder="Optional"
+          onInput={event => update({ ...draft, firstName: event.currentTarget.value })} /></label>
+        <label>Second name <input type="text" value={draft.secondName} placeholder="Optional"
+          onInput={event => update({ ...draft, secondName: event.currentTarget.value })} /></label>
+      </div>
+      <div class={styles.greetingTimes}>
+        {greetingPeriods.map(period => <label key={period}>
+          {period[0].toUpperCase() + period.slice(1)} starts
+          <input type="time" required value={draft.starts[period]}
+            onInput={event => update({ ...draft, starts: { ...draft.starts, [period]: event.currentTarget.value } })} />
+        </label>)}
+      </div>
+    </div>
+    <footer class={styles.quickSettingsSave}>
+      <p><strong>Local time</strong> The evening greeting stays on until morning.</p>
+      <div><button type="submit" class={`${styles.pButton} p-button ${styles.settingsPrimary}`}>Save greeting</button></div>
+    </footer>
+    {feedback && <p class={feedback.failed ? styles.settingsError : styles.greetingFeedback}
+      role={feedback.failed ? 'alert' : 'status'}>{feedback.message}</p>}
+  </form>;
+}
+
 function QuickSettings({ app, active }: { app: Dashboard; active: boolean }) {
   const [draft, setDraft] = useState(displaySchedule.peek());
   const [status, setStatus] = useState('');
@@ -191,6 +241,7 @@ function QuickSettings({ app, active }: { app: Dashboard; active: boolean }) {
           {status && <span role={failed ? 'alert' : 'status'}>{status}</span>}</div>
       </footer>
     </form>
+    <GreetingSettings />
     <section class={styles.weatherSettingsCard} aria-labelledby="weather-settings-title">
       <div class={styles.settingsSectionHeading}><div><h2 id="weather-settings-title">Weather</h2><p>Choose the Frame Location and temperature display.</p></div></div>
       <div class={styles.weatherSettingsBody}><TemperatureUnitField /><WeatherSettingsSection app={app} /></div>
@@ -211,7 +262,7 @@ export function SettingsView({ app, active }: { app: Dashboard; active: boolean 
   }
 
   return <section class={`p-detail settings-page ${styles.settingsPage}`}>
-    <header class={styles.settingsHeader}><div><h1>Settings</h1><p>Adjust the display, weather, or Frameo system.</p></div>
+    <header class={styles.settingsHeader}><div><h1>Settings</h1><p>Adjust the display, greeting, weather, or Frameo system.</p></div>
       <button type="button" class={`${styles.pButton} p-button`} onClick={() => app.go('home')}>Back to Today</button></header>
     <div class={styles.settingsLayout}><QuickSettings app={app} active={active} />
       <aside class={styles.settingsAside}><ClockStatusSection app={app} />

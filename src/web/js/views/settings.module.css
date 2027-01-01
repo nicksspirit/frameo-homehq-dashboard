@@ -83,6 +83,54 @@
 .quickSettingsSave > div { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .settingsPrimary { border-color: var(--p-accent); background: var(--p-accent); color: var(--p-surface); }
 .settingsPrimary:hover { background: #294638; }
+.greetingSwitch {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 22px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.greetingSwitch input {
+  appearance: none;
+  width: 46px;
+  height: 26px;
+  padding: 3px;
+  margin: 0;
+  border: 1px solid var(--p-muted);
+  border-radius: 20px;
+  background: var(--p-line);
+  cursor: pointer;
+}
+.greetingSwitch input::before {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--p-muted);
+  content: '';
+}
+.greetingSwitch input:checked { border-color: var(--p-accent); background: var(--p-accent); }
+.greetingSwitch input:checked::before { transform: translateX(18px); background: var(--p-surface); }
+.greetingFields { display: grid; gap: 16px; padding: 16px 22px 20px; border-top: 1px solid var(--p-line); }
+.greetingNames, .greetingTimes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.greetingTimes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.greetingFields label { display: grid; min-width: 0; gap: 6px; font-size: 14px; font-weight: 600; }
+.greetingFields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 10px;
+  border: 1px solid var(--p-line);
+  border-radius: 6px;
+  background: var(--p-surface);
+  font-weight: 400;
+}
+.greetingFields input::placeholder { color: var(--p-muted); }
+.greetingSwitch input:focus-visible, .greetingFields input:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+.greetingFeedback { margin: 0; padding: 0 22px 14px; color: var(--p-accent); font-size: 13px; }
 .settingFeedback { display: block; margin-top: 10px; font-size: 13px; font-weight: 600; }
 .weatherSettingsBody { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
 .weatherSettingsBody > * { min-width: 0; }
@@ -173,6 +221,7 @@
 }
 @media (max-width: 520px) {
   .displayFields { grid-template-columns: 1fr; }
+  .greetingTimes { grid-template-columns: 1fr; }
   .settingField, .settingField:nth-child(3) { border-inline-end: 0 !important; }
   .brightnessField { grid-column: auto; }
   .quickSettingsSave,

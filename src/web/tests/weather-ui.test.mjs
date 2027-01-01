@@ -472,6 +472,7 @@ async function startFixture({ emptyLists = false } = {}) {
       '.json': 'application/json; charset=utf-8',
       '.webmanifest': 'application/manifest+json; charset=utf-8',
       '.png': 'image/png',
+      '.woff2': 'font/woff2',
     }[extname(path)] || 'application/octet-stream';
     response.writeHead(200, { 'Content-Type': mime, 'Content-Length': body.length });
     response.end(body);
@@ -2255,6 +2256,81 @@ test('brightness applies without saving the display schedule', async () => {
     await browser.waitFor("document.querySelector('[data-testid=brightness-field][aria-busy=false] [data-testid=brightness-output]')?.textContent === 'System'");
     assert.equal(await readBrightness(), 0);
     assert.equal(await browser.evaluate(`localStorage.getItem('homehq-display-schedule')`), null);
+  });
+});
+
+test('Noticeboard greeting follows local time and keeps saved names, start times and visibility', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    const greeting = "document.querySelector('[data-testid=noticeboard-greeting]')";
+    const form = 'form[aria-labelledby=noticeboard-greeting-title]';
+    const switchInput = `document.querySelector('${form} [role=switch]')`;
+    const expectGreeting = text => browser.waitFor(`${greeting}?.textContent.trim() === ${JSON.stringify(text)}`);
+    const setTime = (hour, minute) => browser.evaluate(`window.dispatchEvent(new CustomEvent('homehq-test-clock', {
+      detail: new Date(2026, 11, 30, ${hour}, ${minute})
+    }))`);
+    const fill = (labelText, value) => browser.evaluate(`(() => {
+      const label = [...document.querySelectorAll('${form} label')]
+        .find(label => label.textContent.trim() === ${JSON.stringify(labelText)});
+      const input = label.querySelector('input');
+      input.value = ${JSON.stringify(value)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+
+    await setTime(5, 59);
+    await expectGreeting('Good evening, Papa and Georgette');
+    await setTime(6, 0);
+    await expectGreeting('Good morning, Papa and Georgette');
+    await setTime(12, 0);
+    await expectGreeting('Good afternoon, Papa and Georgette');
+    await setTime(18, 0);
+    await expectGreeting('Good evening, Papa and Georgette');
+    assert.equal(await browser.evaluate("document.fonts.load('36px Allura').then(faces => faces[0]?.status)"), 'loaded');
+    await browser.waitFor("document.querySelectorAll('[data-testid=weather-preview-hour]').length === 4");
+    assert.ok(await browser.evaluate(`(() => {
+      const board = document.querySelector('#view-home');
+      const forecast = [...board.querySelectorAll('[data-testid=weather-preview-hour]')].at(-1);
+      return forecast.getBoundingClientRect().bottom <= board.getBoundingClientRect().bottom;
+    })()`), 'the greeting and forecast fit together at 1280×800');
+
+    await browser.clickText('Settings', 'nav');
+    await fill('First name', '');
+    await fill('Second name', 'Amélie');
+    await fill('Morning starts', '07:15');
+    await fill('Afternoon starts', '13:30');
+    await fill('Evening starts', '13:30');
+    await browser.clickText('Save greeting', form);
+    await browser.waitFor(`document.querySelector('${form} [role=alert]')?.textContent.includes('start times in order')`);
+    await fill('Evening starts', '20:30');
+    await browser.clickText('Save greeting', form);
+    await browser.clickText('Today', 'nav');
+    await setTime(7, 14);
+    await expectGreeting('Good evening, Amélie');
+    await setTime(7, 15);
+    await expectGreeting('Good morning, Amélie');
+    await setTime(13, 30);
+    await expectGreeting('Good afternoon, Amélie');
+
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor(`${greeting}?.textContent.includes('Amélie')`);
+    await setTime(20, 29);
+    await expectGreeting('Good afternoon, Amélie');
+    await setTime(20, 30);
+    await expectGreeting('Good evening, Amélie');
+
+    await browser.clickText('Settings', 'nav');
+    await fill('Second name', '');
+    await browser.clickText('Save greeting', form);
+    await browser.clickText('Today', 'nav');
+    await expectGreeting('Good evening');
+
+    await browser.clickText('Settings', 'nav');
+    await browser.evaluate(`${switchInput}.click()`);
+    await browser.clickText('Save greeting', form);
+    await browser.clickText('Today', 'nav');
+    await browser.waitFor(`!${greeting}`);
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor(`document.querySelector('#stage') && ${switchInput}?.checked === false && !${greeting}`);
   });
 });
 

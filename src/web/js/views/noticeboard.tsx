@@ -8,6 +8,7 @@ import { shoppingStore } from '../shopping-store';
 import { onHostSessionReady } from '../host-session';
 import { shellState } from '../shell';
 import { dashboardClock } from '../dashboard-clock';
+import { greetingAt, greetingSettings } from '../greeting-settings';
 import styles from './noticeboard.module.css';
 
 
@@ -138,6 +139,7 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
   const now = active ? dashboardClock.value : lastActiveClock.current;
   if (active) lastActiveClock.current = now;
   const today = localDate(now);
+  const greeting = greetingAt(greetingSettings.value, now);
   const next = nextTimedEvent(calendarSnapshot.value.events, now, app.sameDay);
 
   useEffect(() => {
@@ -150,7 +152,7 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
 
   return <>
     <h1 class={styles.visuallyHidden}>Today</h1>
-    <div class={styles.noticeboard}>
+    <div class={`${styles.noticeboard}${greeting ? ` ${styles.withGreeting}` : ''}`}>
       <section class={styles.feature} aria-label="Today at a glance">
         <header class={styles.clock}>
           <button type="button" class={styles.clockTime} data-testid="today-clock" title="Double-tap to start the screensaver"
@@ -158,6 +160,9 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
             onClick={event => { if (event.detail === 0) app.openScreensaver(); }}>
             {app.fmt.time(now, false)}<span>{app.fmt.ampm(now)}</span>
           </button>
+          {greeting && <p class={styles.greeting} data-testid="noticeboard-greeting">
+            {greeting.salutation}{greeting.names && <>{', '}<span>{greeting.names}</span></>}
+          </p>}
         </header>
         <div class={styles.featureMain}><NextEvent app={app} event={next} today={now} active={active} /></div>
         <ClockWarning onOpen={() => app.openFloatingView({ kind: 'weather-details' })} />
