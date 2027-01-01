@@ -1,5 +1,12 @@
 {
   "skills": {
+    "aaa-testing": {
+      "commit": "f09ae601c856d5cc8b6d449fa36c240ee7a42c9c",
+      "computedHash": "cc1c7865677be25025b8993c5ef6ffedd93dc7ec2f2f71ff6cb665d311acb692",
+      "skillPath": "agents/skills/aaa-testing/SKILL.md",
+      "source": "nicksspirit/dotfiles",
+      "sourceType": "github"
+    },
     "diagram-design": {
       "commit": "faa9d4fdd6a57736fa5061c33e97e0e6ce86b16f",
       "computedHash": "257ffece00e06a026f011e08a61b583b256419fd487ab2490f6f6979171b1bde",
@@ -8,16 +15,39 @@
       "sourceType": "github"
     },
     "frontend-design": {
-      "commit": "c9308d8f85c0dd11919e9c9620743e5246980241",
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
       "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
-      "skillPath": "plugins/frontend-design/skills/frontend-design/SKILL.md",
-      "source": "anthropics/claude-plugins-official",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
       "sourceType": "github"
     },
     "functional-java": {
+      "commit": "f09ae601c856d5cc8b6d449fa36c240ee7a42c9c",
       "computedHash": "897f53dde0d0365d3428e8bb81f9a3a882bc2d7d26411f31deee1e715f7bdeba",
-      "source": "../dotfiles",
-      "sourceType": "local"
+      "skillPath": "agents/skills/functional-java/SKILL.md",
+      "source": "nicksspirit/dotfiles",
+      "sourceType": "github"
+    },
+    "functional-python": {
+      "commit": "f09ae601c856d5cc8b6d449fa36c240ee7a42c9c",
+      "computedHash": "d262eb1035b99029c2991fc911c98aad9f6e6101807be62b569370c31c092ea5",
+      "skillPath": "agents/skills/functional-python/SKILL.md",
+      "source": "nicksspirit/dotfiles",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "b6ac55db8e4d880695f2a5f03dc39e9facf0e839",
+      "computedHash": "48b10cd4340170104779e01ccabc54210976cf2366c556a0ec31e91275e3b20a",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "in-ste": {
+      "commit": "f09ae601c856d5cc8b6d449fa36c240ee7a42c9c",
+      "computedHash": "2a92eb6e70c43b0525d84d3a0163874fdae09c258cd050feade68b7d754d3cdc",
+      "skillPath": "agents/skills/in-ste/SKILL.md",
+      "source": "nicksspirit/dotfiles",
+      "sourceType": "github"
     },
     "unslop": {
       "commit": "86c7e48a902b3ebab404a79489efdf16ae068773",
