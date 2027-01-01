@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'preact/hooks';
 import styles from './primitives.module.css';
 
-export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders' | 'star' | 'chevronDown';
+export type IconName = 'home' | 'calendar' | 'clock' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders' | 'star' | 'chevronDown';
 
 const iconPaths: Record<IconName, string[]> = {
   home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],
   calendar: ['M3 5h18v16H3z', 'M3 10h18', 'M8 3v4', 'M16 3v4'],
+  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18z', 'M12 7v5l3 2'],
   check: ['M5 12.5l4.5 4.5L19 7'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
   chevronDown: ['M6 9l6 6 6-6'],

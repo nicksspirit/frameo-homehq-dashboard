@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
   private volatile ClockRepository.ClockStatus clockStatus;
   private ClockStatusWorker clockWorker;
   private boolean wifiWasConnected;
-  private boolean returnToTodayPending;
+  private String settingsReturnPage;
   private Button menuButton;
   private Thread bootanimThread;
   private final Handler handler = new Handler(Looper.getMainLooper());
@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
           .setItems(new String[] {"Open launcher", "Android settings", "Wi-Fi settings", "Calendar source", "Reload dashboard"},
               (dialog, which) -> {
                 String[] actions = {"launcher", "android", "wifi", "calendar", "reload"};
-                String error = runSettingsAction(actions[which], null);
+                String error = runSettingsAction(actions[which], null, "home");
                 if (error != null) new AlertDialog.Builder(this)
                     .setMessage(error).setPositiveButton("OK", null).show();
               })
@@ -322,7 +322,7 @@ public class MainActivity extends Activity {
       public void onPageFinished(WebView view, String url) {
         if (!WebViewPolicy.isCurrentPage(mainUrl, url)) return;
         shareCalendarSession(view, url);
-        returnToTodayIfReady(url);
+        restoreSettingsReturnPage(url);
         if (WebViewPolicy.shouldHideOffline(pageFailed, retryPending)) {
           offline.setVisibility(View.GONE);
           handler.removeCallbacks(stall);
@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
     calendar.refresh(false, false);
     web.resumeTimers();
     web.onResume();
-    returnToTodayIfReady(web.getUrl());
+    restoreSettingsReturnPage(web.getUrl());
     com.amoah.homehq.app.NavigationService.setDashboardVisible(true);
     if (portalMode) {
       handler.removeCallbacks(portalCheck);
@@ -818,10 +818,11 @@ public class MainActivity extends Activity {
         + "window.dispatchEvent(new Event('homehq-calendar-ready')); }", null);
   }
 
-  private void returnToTodayIfReady(String url) {
-    if (!WebViewPolicy.shouldRequestHomeAfterReturn(returnToTodayPending, bundledUrl(url))) return;
-    requestWebNavigation("home", handled -> {
-      if (handled) returnToTodayPending = false;
+  private void restoreSettingsReturnPage(String url) {
+    String page = settingsReturnPage;
+    if (!resumed || page == null || !bundledUrl(url)) return;
+    requestWebNavigation(page, handled -> {
+      if (handled && page.equals(settingsReturnPage)) settingsReturnPage = null;
     });
   }
 
@@ -1119,13 +1120,13 @@ public class MainActivity extends Activity {
   }
 
   private void openWifiSettings() {
-    String error = runSettingsAction("wifi", null);
+    String error = runSettingsAction("wifi", null, "home");
     if (error != null) new AlertDialog.Builder(this).setMessage(error).setPositiveButton("OK", null).show();
   }
 
   private String dispatchSettingsAction(String action, String level) {
     java.util.concurrent.FutureTask<String> request =
-        new java.util.concurrent.FutureTask<>(() -> runSettingsAction(action, level));
+        new java.util.concurrent.FutureTask<>(() -> runSettingsAction(action, level, "settings"));
     handler.post(request);
     try {
       return request.get(2, java.util.concurrent.TimeUnit.SECONDS);
@@ -1135,7 +1136,7 @@ public class MainActivity extends Activity {
     }
   }
 
-  private String runSettingsAction(String action, String level) {
+  private String runSettingsAction(String action, String level, String returnPage) {
     if (action == null || !resumed || isFinishing()) return "HomeHQ is unavailable.";
     com.amoah.homehq.core.Result<SettingsPolicy.Plan, SettingsPolicy.Error> planned =
         SettingsPolicy.plan(action, level);
@@ -1158,6 +1159,7 @@ public class MainActivity extends Activity {
           web.reload();
           return null;
         case TIME:
+          settingsReturnPage = returnPage;
           startActivity(new Intent(Settings.ACTION_DATE_SETTINGS));
           return null;
         case WIFI:
@@ -1168,7 +1170,7 @@ public class MainActivity extends Activity {
       if (!isNavigationServiceConnected() && !showReturnButton()) {
         return "HomeHQ needs permission to display over other apps so you can return from Android settings.";
       }
-      returnToTodayPending = true;
+      settingsReturnPage = returnPage;
       if (plan.action() == SettingsPolicy.Action.LAUNCHER) openLauncher();
       else if (plan.action() == SettingsPolicy.Action.WIFI) {
         try {
@@ -1179,7 +1181,7 @@ public class MainActivity extends Activity {
       } else startActivity(new Intent(Settings.ACTION_SETTINGS));
       return null;
     } catch (RuntimeException failure) {
-      returnToTodayPending = false;
+      settingsReturnPage = null;
       removeReturnButton();
       return "Could not open that setting.";
     }

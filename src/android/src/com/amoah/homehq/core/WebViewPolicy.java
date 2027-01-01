@@ -34,8 +34,4 @@ public final class WebViewPolicy {
   public static boolean shouldShowOffline(boolean pageFailed, boolean retryPending) {
     return pageFailed || retryPending;
   }
-
-  public static boolean shouldRequestHomeAfterReturn(boolean returnPending, boolean bundledPage) {
-    return returnPending && bundledPage;
-  }
 }

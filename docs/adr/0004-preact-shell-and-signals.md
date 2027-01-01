@@ -32,7 +32,7 @@ Replace the legacy frontend with one strict-TypeScript Preact and `@preact/signa
 - Mount one Preact root at boot.
 - Remove `window.App`, `window.DATA`, `window.ICONS`, the legacy DOM router, and duplicate global event paths.
 - Expose `window.homeHQNavigation` only after the destination registry is ready. Its `navigate(page)` method accepts `home | calendar | tasks | shopping | photos | settings` and returns `{ ok: true }` or `{ ok: false, error: 'page-not-ready' }`. A missing interface has the same failure meaning. Android may show native controls after this failure and must not call a legacy global.
-- Android requests `home` after returning from system Settings or Wi-Fi. It keeps that request pending across a WebView reload and sends it after the bundled page is ready.
+- Android requests `settings` when HomeHQ Settings opens Android settings, Wi-Fi, the date and time settings, or the frame launcher. The native fallback controls request `home`. Android keeps the request pending across a WebView reload and sends it after the bundled page is ready.
 - Keep Android session token injection and Calendar notifications separate from navigation.
 - Keep one active PageView.
 - Keep at most one FloatingView over the active page.

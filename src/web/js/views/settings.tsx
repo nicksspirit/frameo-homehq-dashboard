@@ -6,6 +6,7 @@ import { setTemperatureUnit, weatherState } from '../weather-client';
 import { WeatherSettingsSection } from '../weather-ui';
 import type { TemperatureUnit } from '../weather-types';
 import type { Dashboard } from '../calendar-types';
+import { Icon } from '../components/primitives';
 import {
   brightnessState,
   deviceActionState,
@@ -72,7 +73,7 @@ function ClockStatusSection({ app }: { app: Dashboard }) {
 
   return <section class={`${styles.clockStatus}${clock.warning ? ` ${styles.clockStatusWarning}` : ''}`} aria-labelledby="clock-status-title">
     <header class={styles.clockStatusHeading}>
-      <span class={styles.clockStatusIcon} aria-hidden="true">◷</span>
+      <span class={styles.clockStatusIcon}><Icon name="clock" size={34} /></span>
       <div><h2 id="clock-status-title">Clock Status</h2><p>{clock.warning ? 'Needs attention' : 'Using the frame’s Android time'}</p></div>
     </header>
     <div class={styles.clockStatusCopy}>

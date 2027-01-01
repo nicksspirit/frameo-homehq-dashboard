@@ -126,11 +126,15 @@ def open_system_submenu(serial):
     raise AssertionError("Android Settings: System submenu is missing")
 
 
-def open_settings(serial, label, destination):
+def show_settings_top(serial):
     # The first tap can dismiss the screensaver. Start from the Today control before opening Settings.
     adb_shell(serial, "input", "tap", 36, 45)
     adb_shell(serial, "input", "tap", 36, 752)
-    adb_shell(serial, "input", "swipe", 1100, 630, 1100, 180, 330)
+    adb_shell(serial, "input", "swipe", 1100, 130, 1100, 750, 400)
+
+
+def open_settings(serial, label, destination):
+    show_settings_top(serial)
     tap_node(serial, label)
     wait_for_activity(serial, destination)
 
@@ -146,7 +150,7 @@ def tap_return_button(serial):
 class SettingsNavigationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.serial = subprocess.check_output([ROOT / "scripts/adb-device.sh"], text=True).strip()
+        cls.serial = subprocess.check_output(["bash", "scripts/adb-device.sh"], cwd=ROOT, text=True).strip()
         if "1280x800" not in adb_shell(cls.serial, "wm", "size"):
             raise unittest.SkipTest("Requires the 1280×800 landscape Frameo layout")
 
@@ -165,7 +169,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        assert_active_destination(self.serial, "home", "Today at a glance")
+        assert_active_destination(self.serial, "settings", "Manage Frameo")
 
     def test_android_settings_returns_to_existing_dashboard(self):
         # Arrange
@@ -176,7 +180,7 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        assert_active_destination(self.serial, "home", "Today at a glance")
+        assert_active_destination(self.serial, "settings", "Manage Frameo")
 
     def test_system_submenu_returns_to_existing_dashboard(self):
         # Arrange
@@ -188,12 +192,11 @@ class SettingsNavigationTest(unittest.TestCase):
 
         # Assert
         self.assertEqual(resumed_task, self.dashboard_task)
-        assert_active_destination(self.serial, "home", "Today at a glance")
+        assert_active_destination(self.serial, "settings", "Manage Frameo")
 
     def test_dashboard_reload_keeps_existing_activity_and_restores_settings_page(self):
         # Arrange
-        adb_shell(self.serial, "input", "tap", 36, 45)
-        adb_shell(self.serial, "input", "tap", 36, 752)
+        show_settings_top(self.serial)
         tap_node(self.serial, "Reload HomeHQ")
 
         # Assert

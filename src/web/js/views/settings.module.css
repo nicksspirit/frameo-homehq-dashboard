@@ -171,7 +171,7 @@
 .clockStatusHeading { display: flex; align-items: center; gap: 14px; padding: 18px 20px; color: var(--p-surface); background: var(--p-accent); }
 .clockStatusHeading h2 { margin: 0; font: 400 27px/1.1 var(--serif); }
 .clockStatusHeading p { margin: 3px 0 0; color: rgba(255, 255, 255, .76); font-size: 13px; }
-.clockStatusIcon { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid rgba(255, 255, 255, .38); border-radius: 50%; }
+.clockStatusIcon { display: grid; flex: none; width: 42px; height: 42px; place-items: center; }
 .clockStatus.isWarning { border-color: #a34a2d; }
 .clockStatus.isWarning .clockStatusHeading { background: #853d28; }
 .clockStatusCopy { padding: 16px 20px 4px; }
