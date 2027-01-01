@@ -16,7 +16,9 @@ import com.amoah.homehq.core.PortalPolicy;
 import com.amoah.homehq.core.WebViewPolicy;
 import com.amoah.homehq.core.TouchHoldPolicy;
 import com.amoah.homehq.http.DashboardServer;
+import com.amoah.homehq.http.PhotoUploadServer;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
@@ -31,10 +33,15 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -58,12 +65,14 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.IOException;
+import java.io.File;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.URL;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
 import org.json.JSONObject;
 
 /**
@@ -113,6 +122,8 @@ public class MainActivity extends Activity {
   private WebView web;
   private Button returnButton;
   private DashboardServer dashboard;
+  private PhotoUploadServer photoUpload;
+  private static final int PHOTO_UPLOAD_STORAGE = 719;
   private CalendarRepository calendar;
   private PhotoRepository photos;
   private WeatherRepository weather;
@@ -140,7 +151,8 @@ public class MainActivity extends Activity {
   private boolean pageFailed;
   // A retry is queued: keep the offline screen up until it runs, even if the failed load "finishes".
   private boolean retryPending;
-  private boolean resumed;
+  private volatile boolean resumed;
+  private boolean uploadPermissionPending;
   private LinearLayout offline;
   private TextView offlineTitle, offlineText;
   private Button signIn;
@@ -179,6 +191,7 @@ public class MainActivity extends Activity {
   private final BroadcastReceiver networkChange = new BroadcastReceiver() {
     @Override
     public void onReceive(Context context, Intent intent) {
+      if (photoUpload != null) photoUpload.networkChanged();
       boolean connected = wifiConnected();
       if (resumed && connected && !wifiWasConnected && calendar != null) calendar.refresh(false, true);
       wifiWasConnected = connected;
@@ -243,6 +256,10 @@ public class MainActivity extends Activity {
     calendar.start();
     photos = new PhotoRepository(this);
     photos.start();
+    photoUpload = new PhotoUploadServer(name -> getAssets().open(name), this::uploadWifiAddress,
+        this::uploadStorageAvailable, new File(getCacheDir(), "phone-upload"),
+        (files, receivedAt, commit) -> photos.upload(files, receivedAt, action -> commit.publish(action::run)),
+        SystemClock::elapsedRealtime);
     weather = new WeatherRepository(this);
     weather.start();
     todos = new TodoRepository(this, System::currentTimeMillis);
@@ -287,6 +304,7 @@ public class MainActivity extends Activity {
 
       @Override
       public void onPageStarted(WebView view, String url, Bitmap icon) {
+        photoUpload.stop();
         pageFailed = false;
         mainUrl = url;
       }
@@ -445,6 +463,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onPause() {
     resumed = false;
+    photoUpload.stop();
     calendar.active(false);
     weather.active(false);
     cancelExit();
@@ -457,6 +476,11 @@ public class MainActivity extends Activity {
     com.amoah.homehq.app.NavigationService.setDashboardVisible(false);
     if (!isNavigationServiceConnected()) showReturnButton();
     super.onPause();
+  }
+
+  @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(requestCode, permissions, results);
+    if (requestCode == PHOTO_UPLOAD_STORAGE) uploadPermissionPending = false;
   }
 
   @Override
@@ -646,6 +670,39 @@ public class MainActivity extends Activity {
     return getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_URL, DEFAULT_URL);
   }
 
+  private PhotoUploadServer.WifiBinding uploadWifiAddress() {
+    if (!resumed) return null;
+    ConnectivityManager connectivity = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    if (connectivity == null) return null;
+    for (Network network : connectivity.getAllNetworks()) {
+      NetworkCapabilities capabilities = connectivity.getNetworkCapabilities(network);
+      if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+      LinkProperties links = connectivity.getLinkProperties(network);
+      if (links == null) continue;
+      for (LinkAddress link : links.getLinkAddresses()) {
+        InetAddress address = link.getAddress();
+        if (address instanceof Inet4Address && !address.isLoopbackAddress() && !address.isLinkLocalAddress()) {
+          return new PhotoUploadServer.WifiBinding((Inet4Address) address, network);
+        }
+      }
+    }
+    return null;
+  }
+
+  private boolean uploadStorageAvailable() {
+    String permission = Manifest.permission.WRITE_EXTERNAL_STORAGE;
+    if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+      return Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
+    }
+    runOnUiThread(() -> {
+      if (resumed && !uploadPermissionPending && checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+        uploadPermissionPending = true;
+        requestPermissions(new String[] {permission}, PHOTO_UPLOAD_STORAGE);
+      }
+    });
+    return false;
+  }
+
   private void startDashboardServer() {
     try {
       dashboard = new DashboardServer(name -> getAssets().open(name), new DashboardServer.CalendarActions() {
@@ -700,7 +757,7 @@ public class MainActivity extends Activity {
         @Override public void favourite(String id, boolean value) throws java.io.IOException { photos.favourite(id, value); }
         @Override public void delete(String id) throws java.io.IOException { photos.delete(id); }
         @Override public java.io.File image(String id, String filename) { return photos.image(id, filename); }
-      }, new DashboardServer.SettingsActions() {
+      }, photoUpload, new DashboardServer.SettingsActions() {
         @Override public String run(String action, String level) {
           return dispatchSettingsAction(action, level);
         }
@@ -1265,6 +1322,7 @@ public class MainActivity extends Activity {
     portalWorker.shutdownNow();
     if (bootanimThread != null) bootanimThread.interrupt();
     if (dashboard != null) dashboard.close();
+    if (photoUpload != null) photoUpload.close();
     if (calendar != null) calendar.close();
     if (photos != null) photos.close();
     if (weather != null) weather.close();

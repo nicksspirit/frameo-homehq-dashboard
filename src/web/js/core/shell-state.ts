@@ -32,7 +32,7 @@ export type ShellAction =
   | { type: 'set-display'; mode: DisplayMode }
   | { type: 'wake-ambient' }
   | { type: 'wake-night' }
-  | { type: 'idle-tick'; scheduledMode: 'ambient' | 'night'; homeAfter: number; saverAfter: number }
+  | { type: 'idle-tick'; scheduledMode: 'ambient' | 'night'; homeAfter: number; saverAfter: number; photoUploadActive?: boolean }
   | { type: 'activity' }
   | { type: 'toast'; toast: ShellState['toast'] };
 
@@ -65,6 +65,9 @@ export function transitionShell(state: ShellState, action: ShellAction): ShellSt
     case 'wake-night':
       return { ...state, displayMode: 'nightdash', floatingView: { kind: 'none' }, idleSeconds: 0 };
     case 'idle-tick': {
+      if (action.photoUploadActive && state.floatingView.kind === 'photo-upload' && state.displayMode === 'day') {
+        return state.idleSeconds ? { ...state, idleSeconds: 0 } : state;
+      }
       const idleSeconds = state.idleSeconds + 1;
       const dayTimedOut = state.displayMode === 'day' && idleSeconds >= action.saverAfter;
       const nightDashboardTimedOut = state.displayMode === 'nightdash' && idleSeconds >= 20;

@@ -47,6 +47,8 @@ export function parsePhotoResponse(payload: unknown): Result<PhotoResponse, Phot
 let app: Dashboard;
 let pending: Promise<void> | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
+let actionCount = 0;
+let actions = Promise.resolve();
 
 export const photoLibrary = signal<PhotoLibraryState>({ kind: 'loading', photos: [] });
 export const photos = computed(() => photoLibrary.value.photos);
@@ -75,6 +77,7 @@ function apply(response: PhotoResponse): Result<void, PhotoClientError> {
 }
 
 function load() {
+  if (actionCount) return Promise.resolve();
   if (pending) return pending;
   clearTimeout(retry);
   pending = api().then(result => {
@@ -93,26 +96,45 @@ function load() {
   return pending;
 }
 
+export async function refreshPhotos() {
+  if (readHostSession().origin !== FRAME_ORIGIN) return;
+  while (actionCount || pending) {
+    await actions;
+    if (pending) await pending;
+  }
+  await load();
+}
+
+function photoAction(action: () => Promise<Result<void, PhotoClientError>>) {
+  actionCount++;
+  const result = actions.then(async () => {
+    await pending;
+    clearTimeout(retry);
+    return action();
+  }).finally(() => {
+    actionCount--;
+    if (!actionCount && photoStatus.value.loading) retry = setTimeout(load, 750);
+  });
+  actions = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 export async function setPhotoFavourite(id: string, favourite: boolean): Promise<Result<void, PhotoClientError>> {
   if (!id.trim()) return err({ message: 'Choose a photo first.' });
-  await pending;
-  clearTimeout(retry);
-  const query = new URLSearchParams({ id, value: favourite ? '1' : '0' });
-  const response = await api('/favourite?' + query, 'POST');
-  const result = response.ok ? apply(response.value) : response;
-  if (photoStatus.value.loading) retry = setTimeout(load, 750);
-  return result;
+  return photoAction(async () => {
+    const query = new URLSearchParams({ id, value: favourite ? '1' : '0' });
+    const response = await api('/favourite?' + query, 'POST');
+    return response.ok ? apply(response.value) : response;
+  });
 }
 
 export async function deletePhoto(id: string): Promise<Result<void, PhotoClientError>> {
   if (!id.trim()) return err({ message: 'Choose a photo first.' });
-  await pending;
-  clearTimeout(retry);
-  const query = new URLSearchParams({ id });
-  const response = await api('/delete?' + query, 'POST');
-  const result = response.ok ? apply(response.value) : response;
-  if (photoStatus.value.loading) retry = setTimeout(load, 750);
-  return result;
+  return photoAction(async () => {
+    const query = new URLSearchParams({ id });
+    const response = await api('/delete?' + query, 'POST');
+    return response.ok ? apply(response.value) : response;
+  });
 }
 
 export function startPhotoClient(dashboard: Dashboard) {

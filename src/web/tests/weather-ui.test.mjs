@@ -99,6 +99,11 @@ async function startFixture({ emptyLists = false } = {}) {
   let weather = availableWeather();
   let calendarEvents = [];
   let photoRecords = [];
+  let uploadSession = null;
+  let uploadSequence = 0;
+  let uploadRevision = 0;
+  let holdUploadStarts = false;
+  const pendingUploadStarts = [];
   let holdPhotoLoad = false;
   const pendingPhotoResponses = [];
   const slowPhotoResponses = [];
@@ -346,6 +351,20 @@ async function startFixture({ emptyLists = false } = {}) {
         json(response, 200, calendarPayload(calendarEvents));
         return;
       }
+      if (url.pathname === '/api/photos/upload-session') {
+        const complete = () => {
+          if (request.method === 'POST') {
+            const sessionId = `upload-${++uploadSequence}`;
+            uploadSession = { sessionId, url: `http://192.168.1.10:8766/upload?token=${sessionId}` };
+          } else if (request.method === 'DELETE' && url.searchParams.get('sessionId') === uploadSession?.sessionId) {
+            uploadSession = null;
+          }
+          json(response, 200, { active: Boolean(uploadSession), ...uploadSession, remainingSeconds: uploadSession ? 600 : 0, revision: uploadRevision });
+        };
+        if (request.method === 'POST' && holdUploadStarts) pendingUploadStarts.push(complete);
+        else complete();
+        return;
+      }
       if (url.pathname === '/api/photos' && request.method === 'GET') {
         if (holdPhotoLoad) {
           pendingPhotoResponses.push(() => json(response, 200, photoPayload(photoRecords)));
@@ -504,6 +523,12 @@ async function startFixture({ emptyLists = false } = {}) {
     get weatherReadsCompleted() { return weatherReadsCompleted; },
     setCalendarEvents(value) { calendarEvents = value; },
     setPhotos(value) { photoRecords = value; },
+    setUploadRevision(value) { uploadRevision = value; },
+    holdUploadStarts(value) { holdUploadStarts = value; },
+    releaseUploadStarts() {
+      holdUploadStarts = false;
+      while (pendingUploadStarts.length) pendingUploadStarts.shift()();
+    },
     holdPhotoLoad(value) { holdPhotoLoad = value; },
     releasePhotoLoad() { holdPhotoLoad = false; while (pendingPhotoResponses.length) pendingPhotoResponses.shift()(); },
     get slowPhotoCount() { return slowPhotoResponses.length; },
@@ -572,7 +597,7 @@ class Browser {
       return new Browser(child, profile, endpoint);
     } catch (failure) {
       child.kill('SIGKILL');
-      await rm(profile, { recursive: true, force: true });
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       throw failure;
     }
   }
@@ -701,15 +726,20 @@ class Browser {
   }
 
   async close() {
-    try { this.socket?.close(); } catch {}
-    if (this.child.exitCode == null) {
-      this.child.kill('SIGKILL');
-      await Promise.race([
-        new Promise(resolve => this.child.once('exit', resolve)),
-        new Promise(resolve => setTimeout(resolve, 2000)),
-      ]);
+    if (this.child.exitCode == null && this.child.signalCode == null) {
+      const exited = new Promise(resolve => this.child.once('exit', resolve));
+      try { this.socket?.send(JSON.stringify({ id: ++this.nextId, method: 'Browser.close' })); } catch {}
+      let timer;
+      await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 3000); })]);
+      clearTimeout(timer);
+      if (this.child.exitCode == null && this.child.signalCode == null) {
+        this.child.kill('SIGKILL');
+        await Promise.race([exited, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
+        clearTimeout(timer);
+      }
     }
-    await rm(this.profile, { recursive: true, force: true });
+    try { this.socket?.close(); } catch {}
+    await rm(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     assert.deepEqual(this.problems, [], 'Dashboard emitted browser errors');
   }
 }
@@ -1533,6 +1563,7 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
 
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
+    await browser.waitFor("document.querySelector('#view-shopping #usuals-title')?.closest('section')?.textContent.includes('Eggs')");
     await browser.clickText('Eggs', '#view-shopping');
     await waitForFixtureCondition(() => fixture.listState().shopping.items.some(item => item.name === 'Eggs'));
     assert.equal(fixture.listState().shopping.items.find(item => item.name === 'Eggs').storeId, 'store-grocer');
@@ -1555,7 +1586,7 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
 
     await browser.clickText('Oat milk', '#view-shopping');
     await browser.waitFor("document.querySelector('#view-shopping [role=group]')?.getAttribute('aria-label') === 'Choose a Store for Oat milk'");
-    await browser.screenshot('/tmp/homehq-usability-shopping-store-choice.png');
+    await browser.screenshot(join(tmpdir(), 'homehq-usability-shopping-store-choice.png'));
     assert.equal(fixture.listState().shopping.items.some(item => item.name === 'Oat milk'), false);
 
     await browser.evaluate(`(() => {
@@ -1635,6 +1666,79 @@ test('Photos keep the same deck history when the page is hidden and resumed', as
   });
 });
 
+test('Photo upload serializes a delayed start across closing and reopening', async () => {
+  const fixture = await startFixture();
+  fixture.holdUploadStarts(true);
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Upload photo', '#view-photos');
+    await waitForFixtureCall(fixture, call => call.path === '/api/photos/upload-session' && call.method === 'POST');
+    await browser.clickText('Close upload', '#floating-dialog');
+    await browser.clickText('Upload photo', '#view-photos');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(fixture.calls.filter(call => call.path === '/api/photos/upload-session' && call.method === 'POST').length, 1);
+    fixture.releaseUploadStarts();
+    await browser.waitFor("document.querySelector('#floating-dialog svg[aria-label=\"Scan to open photo upload\"]')");
+    const commands = fixture.calls.filter(call => call.path === '/api/photos/upload-session' && call.method !== 'GET');
+    assert.deepEqual(commands.map(call => call.method), ['POST', 'DELETE', 'POST']);
+    assert.equal(new URLSearchParams(commands[1].search).get('sessionId'), 'upload-1');
+    await browser.clickText('Close upload', '#floating-dialog');
+    await waitForFixtureCondition(() => fixture.calls.some(call => call.method === 'DELETE' && call.search.includes('upload-2')));
+  });
+});
+
+test('Photo upload shows a code, replaces the session, and refreshes Gallery after a commit', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Photos', 'nav');
+    await browser.clickText('Gallery', '#view-photos');
+    await browser.clickText('Upload photo', '#floating-dialog');
+    await browser.waitFor("document.querySelector('#floating-dialog svg[aria-label=\"Scan to open photo upload\"]')");
+    const panel = await browser.evaluate(`(() => {
+      const dialog = document.querySelector('#floating-dialog');
+      const surface = dialog.querySelector('section');
+      const bounds = dialog.getBoundingClientRect();
+      return {
+        steps: Array.from(dialog.querySelectorAll('ol li'), item => item.textContent),
+        text: dialog.textContent,
+        links: dialog.querySelectorAll('a').length,
+        paper: getComputedStyle(surface).backgroundColor,
+        accent: getComputedStyle(dialog.querySelector('[role="timer"]')).backgroundColor,
+        fits: bounds.top >= 0 && bounds.bottom <= innerHeight && dialog.scrollHeight <= dialog.clientHeight,
+      };
+    })()`);
+    assert.deepEqual(panel.steps, ['Open your camera', 'Choose photos', 'Send to frame']);
+    assert.match(panel.text, /192\.168\.1\.10:8766/);
+    assert.match(panel.text, /remaining/);
+    assert.equal(panel.links, 0);
+    assert.equal(panel.paper, 'rgb(251, 249, 244)');
+    assert.equal(panel.accent, 'rgb(255, 196, 92)');
+    assert.equal(panel.fits, true);
+    if (process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR) {
+      await mkdir(process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR, { recursive: true });
+      await browser.screenshot(join(process.env.HOMEHQ_LAYOUT_SCREENSHOT_DIR, 'frame-photo-upload.png'));
+    }
+    await browser.evaluate(`(() => {
+      const time = new Date(2026, 11, 30, 15, 0);
+      for (let second = 0; second < 130; second++) {
+        window.dispatchEvent(new CustomEvent('homehq-test-clock', { detail: time }));
+      }
+    })()`);
+    assert.equal(await browser.evaluate("document.querySelector('#floating-dialog')?.open"), true);
+    assert.equal(await browser.evaluate('location.hash'), '#photos');
+    await browser.clickText('New code', '#floating-dialog');
+    await waitForFixtureCondition(() => fixture.calls.filter(call => call.path === '/api/photos/upload-session' && call.method === 'POST').length === 2);
+    fixture.setPhotos(photoSet('uploaded', 1));
+    fixture.setUploadRevision(1);
+    await browser.waitFor("document.querySelector('#view-photos [data-testid=slideshow-slide] img[data-primary-image=true]')");
+    await browser.clickText('Close upload', '#floating-dialog');
+    const close = await waitForFixtureCall(fixture, call => call.path === '/api/photos/upload-session' && call.method === 'DELETE');
+    assert.equal(new URLSearchParams(close.search).get('sessionId'), 'upload-2');
+    await browser.clickText('Gallery', '#view-photos');
+    await browser.waitFor("document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length === 1");
+  });
+});
+
 test('Gallery favourite actions work and Ambient keeps an independent Auto deck', async () => {
   const fixture = await startFixture();
   const records = photoSet('independent', 4).map((photo, index) => ({
@@ -1655,7 +1759,7 @@ test('Gallery favourite actions work and Ambient keeps an independent Auto deck'
       photoCount: document.querySelectorAll('#floating-dialog [data-testid=photo-thumbnail]').length,
     }))()`);
     assert.equal(gallery.photoCount, records.length);
-    assert.equal(await browser.evaluate("document.querySelector('#floating-dialog').textContent.includes('Upload photo')"), false);
+    assert.equal(await browser.evaluate("document.querySelector('#floating-dialog').textContent.includes('Upload photo')"), true);
     await browser.evaluate(`document.querySelector('#floating-dialog [data-testid=photo-thumbnail]').click()`);
     await browser.clickText('Add favourite', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Remove favourite')");
@@ -2095,7 +2199,7 @@ test('Settings scrolls with vertical touch and applies horizontal brightness sli
 
       await browser.touchSwipe({ x: 1260, y: 700 }, { x: 1260, y: 250 });
       await browser.waitFor("document.querySelector('#view-settings').scrollTop > 40");
-      await browser.screenshot('/tmp/homehq-usability-settings-scroll.png');
+      await browser.screenshot(join(tmpdir(), 'homehq-usability-settings-scroll.png'));
       await browser.touchSwipe({ x: 1260, y: 250 }, { x: 1260, y: 700 });
       await browser.waitFor("document.querySelector('#view-settings').scrollTop === 0");
 

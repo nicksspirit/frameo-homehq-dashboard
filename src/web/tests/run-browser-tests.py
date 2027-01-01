@@ -16,6 +16,7 @@ WEB = Path(__file__).resolve().parents[1]
 def chrome_binary() -> str | None:
     candidates = [
         os.environ.get("CHROME_PATH"),
+        "C:/Program Files/Google/Chrome/Application/chrome.exe",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/Applications/Chromium.app/Contents/MacOS/Chromium",
         "/usr/bin/google-chrome",
@@ -40,10 +41,12 @@ def main() -> int:
         return 2
 
     try:
-        run(["npm", "run", "check"])
+        npm = shutil.which("npm") or "npm"
+        vite = WEB / "node_modules" / ".bin" / ("vite.cmd" if os.name == "nt" else "vite")
+        run([npm, "run", "check"])
         with tempfile.TemporaryDirectory(prefix="homehq-clock-weather-ui-") as temporary:
             site = Path(temporary) / "site"
-            run([str(WEB / "node_modules" / ".bin" / "vite"), "build", "--mode", "web-test", "--outDir", str(site), "--emptyOutDir"])
+            run([str(vite), "build", "--mode", "web-test", "--outDir", str(site), "--emptyOutDir"])
             environment = os.environ.copy()
             environment["CHROME_PATH"] = binary
             environment["HOMEHQ_DASHBOARD_DIST"] = str(site)

@@ -22,6 +22,9 @@ final class DashboardRouteCatalog {
     PHOTOS,
     PHOTO_FAVOURITE,
     PHOTO_DELETE,
+    PHOTO_UPLOAD_START,
+    PHOTO_UPLOAD_STATUS,
+    PHOTO_UPLOAD_CLOSE,
     PHOTO_IMAGE,
     BRIGHTNESS,
     SETTINGS_ACTION,
@@ -43,6 +46,31 @@ final class DashboardRouteCatalog {
     SHOPPING_REMOVE_USUAL,
     SHOPPING_ADD_USUAL_TO_LIST,
     OPENAPI
+  }
+
+  enum PhoneUpload {
+    PAGE("GET", "/upload", true),
+    SCRIPT("GET", "/photo-upload/upload.js", false),
+    STYLE("GET", "/photo-upload/upload.css", false),
+    STATUS("GET", "/upload/status", true),
+    BATCH("POST", "/upload/batch", true);
+
+    final String method;
+    final String path;
+    final boolean requiresToken;
+
+    PhoneUpload(String method, String path, boolean requiresToken) {
+      this.method = method;
+      this.path = path;
+      this.requiresToken = requiresToken;
+    }
+
+    static PhoneUpload find(String method, String path) {
+      for (PhoneUpload route : values()) {
+        if (route.method.equals(method) && route.path.equals(path)) return route;
+      }
+      return null;
+    }
   }
 
   record Parameter(String name, String description, boolean required, String schema, String location) {
@@ -133,6 +161,14 @@ final class DashboardRouteCatalog {
           "HomeHQSession")),
       route(new RouteDefinition("POST", "/api/photos/delete", "deletePhoto", "Delete a photo",
           "PhotoMutationResult", Arrays.asList(ID), "HomeHQSession")),
+      route(new RouteDefinition("POST", "/api/photos/upload-session", "startPhotoUpload",
+          "Start or replace a phone upload session", "PhotoUploadSession", Collections.emptyList(), "HomeHQSession")),
+      route(new RouteDefinition("GET", "/api/photos/upload-session", "getPhotoUpload",
+          "Read phone upload session status and photo revision", "PhotoUploadSession", Collections.emptyList(), "HomeHQSession")),
+      route(new RouteDefinition("DELETE", "/api/photos/upload-session", "closePhotoUpload",
+          "Close the specified phone upload session", "PhotoUploadSession", Arrays.asList(
+              new Parameter("sessionId", "Identifier returned by the session start operation.", true, "String")),
+          "HomeHQSession")),
       route(new RouteDefinition("GET", "/api/settings/brightness", "getBrightness", "Read display brightness",
           "BrightnessResponse", Collections.emptyList(), "HomeHQSession")),
       route(new RouteDefinition("POST", "/api/settings/action", "runSettingsAction", "Run a settings action",
@@ -246,6 +282,9 @@ final class DashboardRouteCatalog {
       case "getPhotos": return Handler.PHOTOS;
       case "setPhotoFavourite": return Handler.PHOTO_FAVOURITE;
       case "deletePhoto": return Handler.PHOTO_DELETE;
+      case "startPhotoUpload": return Handler.PHOTO_UPLOAD_START;
+      case "getPhotoUpload": return Handler.PHOTO_UPLOAD_STATUS;
+      case "closePhotoUpload": return Handler.PHOTO_UPLOAD_CLOSE;
       case "getBrightness": return Handler.BRIGHTNESS;
       case "runSettingsAction": return Handler.SETTINGS_ACTION;
       case "listTodoTasks": return Handler.TODO_LIST;

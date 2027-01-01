@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class HomeHQDatabase extends SQLiteOpenHelper {
-  public static final int VERSION = 7;
+  public static final int VERSION = 8;
   public static final String FAHRENHEIT = "fahrenheit";
   public static final String CELSIUS = "celsius";
   private static final String DELETED_KEY = "deleted_photo_ids";
@@ -52,6 +52,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
     if (oldVersion < 5) createShopping(db);
     if (oldVersion < 6) seedShoppingUsuals(db);
     if (oldVersion < 7) repairSyntheticShoppingRows(db);
+    if (oldVersion >= 1 && oldVersion < 8) db.execSQL("ALTER TABLE photos ADD COLUMN source TEXT NOT NULL DEFAULT 'provisioned'");
     if (newVersion > VERSION) throw new IllegalStateException("Unsupported database migration");
   }
 
@@ -65,7 +66,7 @@ public final class HomeHQDatabase extends SQLiteOpenHelper {
         + "file_uri TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, "
         + "width INTEGER NOT NULL, height INTEGER NOT NULL, captured_date TEXT, "
         + "imported_at INTEGER NOT NULL, favourite INTEGER NOT NULL DEFAULT 0, "
-        + "location TEXT, caption TEXT)");
+        + "location TEXT, caption TEXT, source TEXT NOT NULL DEFAULT 'provisioned')");
   }
 
   private static void createWeather(SQLiteDatabase db) {

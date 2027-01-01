@@ -27,6 +27,9 @@ class JavaHttpFixture:
              str(ROOT / "src/android/src/com/amoah/homehq/http/HttpRequestParser.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardRouteCatalog.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardApiDispatcher.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/http/PhotoUploadServer.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/http/PhotoUploadMultipart.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/photos/PhotoUploadFailure.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoFailure.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoTask.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/todo/TodoPolicy.java"),
@@ -45,7 +48,7 @@ class JavaHttpFixture:
         self.log_file = open(pathlib.Path(self.directory.name) / "server.log", "w")
         self.process = subprocess.Popen(
             ["java", "-classpath", self.classpath,
-             "com.amoah.homehq.DashboardServerFixture", str(self.trusted_now_ms)],
+             "com.amoah.homehq.DashboardServerFixture", str(self.trusted_now_ms), str(output)],
             cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=self.log_file,

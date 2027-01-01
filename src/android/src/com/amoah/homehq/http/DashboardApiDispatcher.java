@@ -13,18 +13,20 @@ final class DashboardApiDispatcher {
   private final DashboardServer.TodoActions todo;
   private final DashboardServer.ShoppingActions shopping;
   private final DashboardServer.PhotoActions photos;
+  private final DashboardServer.PhotoUploadActions upload;
   private final DashboardServer.SettingsActions settings;
   private final DashboardServer.WeatherActions weather;
   private final String imageToken;
 
   DashboardApiDispatcher(DashboardServer.CalendarActions calendar, DashboardServer.TodoActions todo,
       DashboardServer.ShoppingActions shopping,
-      DashboardServer.PhotoActions photos,
+      DashboardServer.PhotoActions photos, DashboardServer.PhotoUploadActions upload,
       DashboardServer.SettingsActions settings, DashboardServer.WeatherActions weather, String imageToken) {
     this.calendar = Objects.requireNonNull(calendar, "calendar");
     this.todo = Objects.requireNonNull(todo, "todo");
     this.shopping = Objects.requireNonNull(shopping, "shopping");
     this.photos = Objects.requireNonNull(photos, "photos");
+    this.upload = Objects.requireNonNull(upload, "upload");
     this.settings = Objects.requireNonNull(settings, "settings");
     this.weather = Objects.requireNonNull(weather, "weather");
     this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
@@ -49,6 +51,14 @@ final class DashboardApiDispatcher {
       case PHOTOS: return ok(photos.read(imageToken));
       case PHOTO_FAVOURITE: return favourite(query);
       case PHOTO_DELETE: return delete(query);
+      case PHOTO_UPLOAD_START:
+        return ok(upload.start());
+      case PHOTO_UPLOAD_STATUS:
+        return ok(upload.state());
+      case PHOTO_UPLOAD_CLOSE:
+        String sessionId = query.get("sessionId");
+        if (sessionId == null || !sessionId.matches("[0-9a-f]{32}")) return new Response("400 Bad Request", null);
+        return ok(upload.close(sessionId));
       case BRIGHTNESS:
         return ok(new org.json.JSONObject().put("brightness", settings.brightness()).toString());
       case SETTINGS_ACTION:

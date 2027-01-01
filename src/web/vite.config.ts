@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 
-const webRoot = new URL('.', import.meta.url).pathname;
+const webRoot = decodeURIComponent(new URL('.', import.meta.url).pathname).replace(/^\/([A-Za-z]:\/)/, '$1');
 
 // The wall tablet runs Android WebView 106 — keep JS output within Chromium 106.
 // CSS targets chrome61 on purpose: the tablet's WebView rejects 4/8-digit hex colours (#0000,

@@ -1,15 +1,19 @@
 package com.amoah.homehq;
 
 import com.amoah.homehq.http.DashboardServer;
+import com.amoah.homehq.http.PhotoUploadServer;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.Inet4Address;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.amoah.homehq.todo.TodoFailure;
@@ -33,6 +37,13 @@ public final class DashboardServerFixture {
     final int[] nextTodoId = {1};
     File display = photoFile("display", new byte[]{(byte) 0xff, (byte) 0xd8, 0x11, 0x22, (byte) 0xff, (byte) 0xd9});
     File thumbnail = photoFile("thumbnail", new byte[]{(byte) 0xff, (byte) 0xd8, 0x33, 0x44, (byte) 0xff, (byte) 0xd9});
+    Inet4Address uploadAddress = (Inet4Address) InetAddress.getByName("127.0.0.1");
+    PhotoUploadServer upload = new PhotoUploadServer(name -> bytes("Phone upload fixture"),
+        () -> new PhotoUploadServer.WifiBinding(uploadAddress, "fixture"),
+        () -> true, new File(arguments[1], "upload"), (files, receivedAt, commit) -> {
+          commit.publish(() -> {});
+          return Collections.singletonList("photo.jpg");
+        }, () -> System.nanoTime() / 1_000_000);
     DashboardServer server = new DashboardServer(
         name -> {
           if (name.equals("openapi.json")) return new java.io.FileInputStream("src/android/openapi.json");
@@ -156,7 +167,7 @@ public final class DashboardServerFixture {
             return null;
           }
         },
-        new DashboardServer.SettingsActions() {
+        upload, new DashboardServer.SettingsActions() {
           @Override public String run(String action, String level) {
             if ("brightness".equals(action) && "42".equals(level)) return null;
             if ("brightness".equals(action)) return "Invalid brightness.";

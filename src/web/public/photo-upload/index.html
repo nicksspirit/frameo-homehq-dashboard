@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#F2EEE6">
+  <title>Send photos to HomeHQ</title>
+  <link rel="stylesheet" href="/photo-upload/upload.css">
+  <script src="/photo-upload/upload.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <p class="brand">HomeHQ</p>
+      <h1>Send photos to the frame</h1>
+      <div class="session-details">
+        <p id="address"></p>
+        <p id="time" role="timer">Checking upload session…</p>
+      </div>
+    </header>
+    <section id="review" aria-labelledby="review-title">
+      <h2 id="review-title">Review photos</h2>
+      <div class="queue-details">
+        <p id="selected-count">0 selected</p>
+        <p class="limits">Up to 10 photos per upload. JPEG and PNG, up to 20 MiB each.</p>
+      </div>
+      <input id="photo-picker" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple>
+      <label class="picker" for="photo-picker">Choose photos</label>
+      <button id="add" type="button" hidden>Add photos</button>
+      <ul id="queue" aria-label="Selected photos"></ul>
+      <p id="message" role="alert"></p>
+      <div id="progress-area" hidden>
+        <label for="progress">Upload progress</label>
+        <progress id="progress" max="100" value="0"></progress>
+        <span id="progress-text"></span>
+      </div>
+      <button id="send" class="primary" type="button" disabled>Send to frame</button>
+    </section>
+    <section id="confirmation" aria-labelledby="saved-title" hidden>
+      <h2 id="saved-title">Photos saved</h2>
+      <ul id="saved-names"></ul>
+      <button id="another" class="primary" type="button">Start another batch</button>
+    </section>
+    <p id="session-message" role="alert" hidden>Scan a new code on the frame to send photos.</p>
+  </main>
+</body>
+</html>

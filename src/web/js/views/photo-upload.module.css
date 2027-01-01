@@ -1,0 +1,109 @@
+.panel {
+  padding: var(--pad);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding-bottom: var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+
+.header h1 {
+  margin: 0;
+  font: 400 var(--fs-xl)/.95 var(--serif);
+  letter-spacing: -.025em;
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 245px);
+  align-items: start;
+  gap: var(--pad);
+  padding-top: var(--pad);
+}
+
+.instructions ol {
+  margin: 0;
+  padding-left: 34px;
+}
+
+.instructions li {
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-body);
+  font-weight: 650;
+}
+
+.instructions li::marker {
+  font-family: var(--serif);
+  font-size: var(--fs-l);
+  font-weight: 400;
+}
+
+.instructions p {
+  max-width: 26ch;
+  margin-top: var(--gap);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+
+.session {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--paper);
+  text-align: center;
+}
+
+.print {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.code { display: block; width: 100%; height: auto; }
+.session p { margin: 0; }
+.address { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.timer {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--warm);
+  color: var(--ink);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.close, .newCode {
+  min-height: 48px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--paper);
+  color: var(--ink);
+  font: 650 var(--fs-label)/1.15 var(--sans);
+}
+
+.close { white-space: nowrap; }
+.newCode { width: 100%; border-color: var(--ink); background: var(--ink); color: var(--card); }
+.newCode:disabled { opacity: .55; }
+.close:focus-visible, .newCode:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.error { color: #a52d24; font-size: var(--fs-label); }
+
+@media (max-width: 560px) {
+  .panel { padding: var(--gap); }
+  .header h1 { font-size: var(--fs-l); }
+  .content { grid-template-columns: minmax(0, 1fr); }
+  .session { width: min(100%, 245px); justify-self: center; }
+}

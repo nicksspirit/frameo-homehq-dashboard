@@ -801,6 +801,197 @@
         } ]
       }
     },
+    "/api/photos/upload-session" : {
+      "get" : {
+        "tags" : [ "photos" ],
+        "summary" : "Read phone upload session status and photo revision",
+        "operationId" : "getPhotoUpload",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PhotoUploadSession"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "photos" ],
+        "summary" : "Start or replace a phone upload session",
+        "operationId" : "startPhotoUpload",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PhotoUploadSession"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      },
+      "delete" : {
+        "tags" : [ "photos" ],
+        "summary" : "Close the specified phone upload session",
+        "operationId" : "closePhotoUpload",
+        "parameters" : [ {
+          "name" : "sessionId",
+          "in" : "query",
+          "description" : "Identifier returned by the session start operation.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PhotoUploadSession"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
     "/api/settings/brightness" : {
       "get" : {
         "tags" : [ "settings" ],
@@ -3514,6 +3705,35 @@
         }, {
           "$ref" : "#/components/schemas/ActionError"
         } ]
+      },
+      "PhotoUploadSession" : {
+        "required" : [ "active", "remainingSeconds", "revision" ],
+        "type" : "object",
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "remainingSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "revision" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "sessionId" : {
+            "pattern" : "^[0-9a-f]{32}$",
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string",
+            "format" : "uri"
+          },
+          "error" : {
+            "type" : "string"
+          }
+        },
+        "additionalProperties" : false
       },
       "Photo" : {
         "required" : [ "date", "fav", "height", "id", "place", "thumbnailUrl", "title", "url", "width" ],

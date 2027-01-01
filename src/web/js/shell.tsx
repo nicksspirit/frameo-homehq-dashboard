@@ -10,6 +10,7 @@ import { Screensaver } from './views/ambient';
 import { WeatherDetailsPanel } from './weather-ui';
 import { CalendarFloatingView } from './views/calendar';
 import { PhotoGalleryFloatingView } from './views/photos';
+import { PhotoUploadFloatingView } from './views/photo-upload';
 import { TasksView } from './views/tasks';
 import { ShoppingView } from './views/shopping';
 import { ManageStores, ManageUsuals } from './views/shopping-management';
@@ -174,6 +175,7 @@ function DashboardShell({ app }: { app: Dashboard }) {
         {(state.floatingView.kind === 'calendar-event' || state.floatingView.kind === 'calendar-overlap') &&
           <CalendarFloatingView view={state.floatingView} close={() => app.closeSheet()} />}
         {state.floatingView.kind === 'photo-gallery' && <PhotoGalleryFloatingView app={app} close={() => app.closeSheet()} />}
+        {state.floatingView.kind === 'photo-upload' && <PhotoUploadFloatingView close={() => app.closeSheet()} />}
         {state.floatingView.kind === 'manage-stores' && <ManageStores app={app} />}
         {state.floatingView.kind === 'manage-usuals' && <ManageUsuals app={app} />}
         {state.floatingView.kind === 'full-event-title' && <section class="sheet-pad">
@@ -206,6 +208,7 @@ function floatingTitle(state: ShellState) {
   switch (state.floatingView.kind) {
     case 'weather-details': return 'Weather Details';
     case 'photo-gallery': return 'Photo Gallery';
+    case 'photo-upload': return 'Upload photo';
     case 'calendar-event': return 'Calendar event';
     case 'calendar-overlap': return 'Overlapping calendar events';
     case 'full-event-title': return 'Full event title';

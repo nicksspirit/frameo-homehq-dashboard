@@ -1,6 +1,8 @@
 import json
+import http.client
 import pathlib
 import unittest
+from urllib.parse import urlsplit
 
 from java_http_fixture import JavaHttpFixture
 
@@ -18,6 +20,9 @@ API_OPERATIONS = (
     ("GET", "/api/photos"),
     ("POST", "/api/photos/favourite"),
     ("POST", "/api/photos/delete"),
+    ("GET", "/api/photos/upload-session"),
+    ("POST", "/api/photos/upload-session"),
+    ("DELETE", "/api/photos/upload-session"),
     ("GET", "/api/settings/brightness"),
     ("POST", "/api/settings/action"),
     ("GET", "/api/todo"),
@@ -340,6 +345,35 @@ class DashboardHttpContractTests(unittest.TestCase):
         self.assertEqual(headers["content-type"], "application/json")
         self.assertEqual(body, pathlib.Path("src/android/openapi.json").read_bytes())
         self.server.validate_response("GET", "/openapi.json", status, headers, body)
+
+    def test_dashboard_controls_the_separate_phone_listener(self):
+        path = "/api/photos/upload-session"
+        status, _, _ = self.server.request("POST", path)
+        self.assertEqual(status, 403)
+        status, headers, body = self.server.request("POST", path, self.server.api_headers())
+        self.assertEqual(status, 200)
+        self.server.validate_response("POST", path, status, headers, body)
+        session = json.loads(body)
+        self.assertTrue(session["active"])
+        target = urlsplit(session["url"])
+        self.assertNotEqual(self.server.port, target.port)
+        self.assertNotIn(self.server.session, session["url"])
+        with self.subTest(surface="phone"):
+            phone = http.client.HTTPConnection(target.hostname, target.port, timeout=3)
+            try:
+                phone.request("GET", f"{target.path}?{target.query}")
+                self.assertEqual(phone.getresponse().read(), b"Phone upload fixture")
+                phone.request("GET", "/api/photos", headers=self.server.api_headers())
+                self.assertEqual(phone.getresponse().status, 404)
+            finally:
+                phone.close()
+        status, _, _ = self.server.request("GET", "/photo-upload/upload.js")
+        self.assertEqual(status, 404)
+        status, headers, body = self.server.request("DELETE", f"{path}?sessionId={session['sessionId']}",
+                                                   self.server.api_headers())
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["active"])
+        self.server.validate_response("DELETE", path, status, headers, body)
 
     def test_operation_specific_mutation_failures_match_real_json_schemas(self):
         cases = (

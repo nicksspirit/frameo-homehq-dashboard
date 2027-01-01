@@ -4,6 +4,7 @@ import { mountDashboardShell, dispatchShell, currentShellState } from './shell';
 import { dashboardClock } from './dashboard-clock';
 import type { Dashboard } from './calendar-types';
 import { isPageView, type DisplayMode, type PageView } from './core/shell-state';
+import { frameUploadIsActive } from './views/photo-upload';
 
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -84,7 +85,8 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
       dashboardClock.value = now;
     }
     const previousPage = currentShellState().pageView;
-    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: 60, saverAfter: screensaverDelay() });
+    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: 60,
+      saverAfter: screensaverDelay(), photoUploadActive: frameUploadIsActive() });
     const state = currentShellState();
     app.mode = state.displayMode;
     if (state.pageView !== previousPage) app.go(state.pageView, { preserveIdle: true });

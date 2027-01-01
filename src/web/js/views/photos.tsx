@@ -55,6 +55,7 @@ export function PhotoGalleryFloatingView({ close, app }: { close: () => void; ap
           <p>{library.length} of 50 photos · {library.filter(photo => photo.fav).length} of 10 favourites</p>
         </div>
         <div class={styles['photo-gallery-head-actions']}>
+          <button type="button" class={styles['photo-gallery-action']} onClick={() => app.openFloatingView({ kind: 'photo-upload' })}>Upload photo</button>
           <button type="button" class={styles['photo-gallery-close']} data-testid="gallery-close" aria-label="Close Gallery" onClick={close}>
             ×
           </button>
@@ -129,6 +130,9 @@ function PhotosStage({ active, app }: { active: boolean; app: Dashboard }) {
     <div class={styles['photo-topbar']}>
       <button class={styles['photo-gallery-trigger']} type="button" data-testid="gallery-trigger" onClick={() => app.openFloatingView?.({ kind: 'photo-gallery' })}>
         <Icon name="photo" size={25} /><span>Gallery</span>
+      </button>
+      <button class={styles['photo-gallery-trigger']} type="button" onClick={() => app.openFloatingView({ kind: 'photo-upload' })}>
+        <Icon name="plus" size={25} /><span>Upload photo</span>
       </button>
       <div class={styles['photo-layouts']} aria-label="Photo layout">
         {layouts.map(([id, label]) => <button key={id} type="button"

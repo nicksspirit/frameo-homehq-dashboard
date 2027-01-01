@@ -223,6 +223,10 @@ public final class OpenApiGenerator {
         property("loading", bool()), property("error", nullableString()))),
         "photos", "loading", "error"));
     components.addSchemas("PhotoMutationResult", oneOf(ref("PhotosResponse"), ref("ActionError")));
+    components.addSchemas("PhotoUploadSession", required(closed(object(property("active", bool()),
+        property("remainingSeconds", integer()), property("revision", longInteger()),
+        property("sessionId", string().pattern("^[0-9a-f]{32}$")), property("url", string().format("uri")),
+        property("error", string()))), "active", "remainingSeconds", "revision"));
     components.addSchemas("Photo", required(object(property("id", string()), property("url", string().format("uri-reference")),
         property("thumbnailUrl", string().format("uri-reference")), property("date", nullableString()), property("place", nullableString()),
         property("title", nullableString()), property("width", integer()), property("height", integer()), property("fav", bool())),

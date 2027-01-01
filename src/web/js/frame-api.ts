@@ -9,7 +9,7 @@ export type FrameApiError =
   | { kind: 'invalid-response' };
 
 export interface FrameRequest {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   signal?: AbortSignal;
 }
 

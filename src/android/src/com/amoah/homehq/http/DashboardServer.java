@@ -62,6 +62,11 @@ public final class DashboardServer implements AutoCloseable {
     String addUsualToList(String id) throws org.json.JSONException;
   }
   public interface PhotoActions { String read(String imageToken) throws org.json.JSONException, IOException; void favourite(String id, boolean value) throws IOException; void delete(String id) throws IOException; File image(String id, String filename); }
+  public interface PhotoUploadActions {
+    String start() throws org.json.JSONException;
+    String state() throws org.json.JSONException;
+    String close(String sessionId) throws org.json.JSONException;
+  }
   private final Assets assets;
   private final PhotoActions photos;
   public interface WeatherActions {
@@ -88,13 +93,13 @@ public final class DashboardServer implements AutoCloseable {
   private volatile boolean closed;
 
   public DashboardServer(Assets assets, CalendarActions calendar, TodoActions todo, ShoppingActions shopping,
-      PhotoActions photos, SettingsActions settingsActions,
+      PhotoActions photos, PhotoUploadActions upload, SettingsActions settingsActions,
       WeatherActions weatherActions, int port, String sessionToken, String imageToken) {
     this.assets = Objects.requireNonNull(assets, "assets");
     this.photos = Objects.requireNonNull(photos, "photos");
     this.sessionToken = Objects.requireNonNull(sessionToken, "sessionToken");
     this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
-    this.dispatcher = new DashboardApiDispatcher(calendar, todo, shopping, photos, settingsActions, weatherActions, imageToken);
+    this.dispatcher = new DashboardApiDispatcher(calendar, todo, shopping, photos, upload, settingsActions, weatherActions, imageToken);
     this.requestedPort = port;
   }
 
@@ -188,6 +193,8 @@ public final class DashboardServer implements AutoCloseable {
           DashboardRouteCatalog.find(request.method, path);
       if (route.isOk() && route.value.handler() == DashboardRouteCatalog.Handler.OPENAPI) {
         openapi(output, headers);
+      } else if (path.equals("/upload") || path.startsWith("/upload/") || path.startsWith("/photo-upload/")) {
+        status(output, "404 Not Found");
       } else if (path.startsWith("/api/")) {
         api(output, request.method, uri, headers);
       } else if (DashboardRouteCatalog.findImage(request.method, path).isOk()) {
