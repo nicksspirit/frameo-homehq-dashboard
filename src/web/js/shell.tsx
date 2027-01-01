@@ -24,10 +24,10 @@ import styles from './shell.module.css';
 export const shellState = signal<ShellState>(initialShellState);
 export const idleSeconds = signal(0);
 
-const pages: Array<{ id: PageView; label: string; icon: 'home' | 'heart' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
+const pages: Array<{ id: PageView; label: string; icon: 'home' | 'book' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
   { id: 'home', label: 'Today', icon: 'home' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
-  { id: 'scripture', label: 'Scripture', icon: 'heart' },
+  { id: 'scripture', label: 'Scripture', icon: 'book' },
   { id: 'tasks', label: 'To-do', icon: 'check' },
   { id: 'shopping', label: 'Shopping', icon: 'cart' },
   { id: 'photos', label: 'Photos', icon: 'photo' },
