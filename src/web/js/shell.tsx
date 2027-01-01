@@ -11,6 +11,7 @@ import { WeatherDetailsPanel } from './weather-ui';
 import { CalendarFloatingView } from './views/calendar';
 import { PhotoGalleryFloatingView } from './views/photos';
 import { PhotoUploadFloatingView } from './views/photo-upload';
+import { ScriptureView } from './views/scripture';
 import { TasksView } from './views/tasks';
 import { ShoppingView } from './views/shopping';
 import { ManageStores, ManageUsuals } from './views/shopping-management';
@@ -23,9 +24,10 @@ import styles from './shell.module.css';
 export const shellState = signal<ShellState>(initialShellState);
 export const idleSeconds = signal(0);
 
-const pages: Array<{ id: PageView; label: string; icon: 'home' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
+const pages: Array<{ id: PageView; label: string; icon: 'home' | 'heart' | 'calendar' | 'check' | 'photo' | 'cart' | 'sliders' }> = [
   { id: 'home', label: 'Today', icon: 'home' },
   { id: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { id: 'scripture', label: 'Scripture', icon: 'heart' },
   { id: 'tasks', label: 'To-do', icon: 'check' },
   { id: 'shopping', label: 'Shopping', icon: 'cart' },
   { id: 'photos', label: 'Photos', icon: 'photo' },
@@ -142,13 +144,14 @@ function DashboardShell({ app }: { app: Dashboard }) {
     </nav>
 
     <main class={styles.views} id="page-host" tabIndex={-1} inert={screensaverActive} aria-hidden={screensaverActive}>
-      {(['home', 'settings', 'calendar', 'tasks', 'shopping', 'photos'] as const).map(page =>
+      {(['home', 'settings', 'calendar', 'scripture', 'tasks', 'shopping', 'photos'] as const).map(page =>
         <section class={`${styles.page}${page === 'photos' ? ` ${styles.pageBleed}` : ''}${state.pageView === page ? ` ${styles.pageActive}` : ''}`}
           id={`view-${page}`} data-view={page} aria-label={pages.find(item => item.id === page)?.label}
           role={page === 'settings' ? 'region' : undefined}
           tabIndex={page === 'settings' && state.pageView === page ? 0 : undefined}
           hidden={state.pageView !== page} aria-hidden={state.pageView !== page}>
           <div class={styles.pageContent} data-page-content>
+            {page === 'scripture' && <ScriptureView />}
             {page === 'tasks' && <TasksView app={app} active={state.pageView === page} />}
             {page === 'shopping' && <ShoppingView app={app} active={state.pageView === page} />}
             {page === 'home' && <Noticeboard app={app} active={state.pageView === page} />}

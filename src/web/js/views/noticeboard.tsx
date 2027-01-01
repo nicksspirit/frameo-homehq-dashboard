@@ -1,3 +1,4 @@
+import { weeklyScripture } from '../scripture';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import { ClockWarning, NoticeboardWeather } from '../weather-ui';
@@ -107,8 +108,15 @@ function ListPreviews({ app }: { app: Dashboard }) {
   const checklist = tasksStore.value.checklist;
   const tasks = checklist?.active ?? [];
   const shopping = shoppingStore.value;
+  const verse = weeklyScripture(dashboardClock.value);
   const groceries = shopping.items.filter(item => !("done" in item && item.done));
   return <section class={styles.register}>
+    <section class={`${styles.group} ${styles.scripture}`}>
+      <header class={styles.groupHeading}><h2>Weekly Scripture</h2>
+        <button type="button" onClick={() => app.go('scripture')}>Open verse</button>
+      </header>
+      <p class={styles.verse}>{verse.text}</p><p class={styles.verseReference}>{verse.reference} · NIV</p>
+    </section>
     <section class={`${styles.group} ${styles.todo}`}>
       <header class={styles.groupHeading}><h2>To-do</h2>
         <button type="button" class={styles.headingLink} aria-label="Open To-do list" onClick={() => app.go('tasks')}>Open list</button>
