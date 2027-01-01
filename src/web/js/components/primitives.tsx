@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'preact/hooks';
 import styles from './primitives.module.css';
 
-export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders' | 'star';
+export type IconName = 'home' | 'calendar' | 'check' | 'close' | 'plus' | 'minus' | 'heart' | 'photo' | 'cart' | 'sliders' | 'star' | 'chevronDown';
 
 const iconPaths: Record<IconName, string[]> = {
   home: ['M3 11l9-7 9 7', 'M5 10v10h14V10'],
   calendar: ['M3 5h18v16H3z', 'M3 10h18', 'M8 3v4', 'M16 3v4'],
   check: ['M5 12.5l4.5 4.5L19 7'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  chevronDown: ['M6 9l6 6 6-6'],
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],
   heart: ['M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z'],
@@ -49,6 +50,12 @@ export function Button({
   return <button {...props} type={type} class={`${styles.button} ${styles[`button_${variant}`]} ${className ?? ''}`}>
     {children}
   </button>;
+}
+
+export function FloatingCloseButton({ label, onClose, testId }: { label: string; onClose(): void; testId?: string }) {
+  return <Button class={styles.floatingClose} aria-label={label} data-testid={testId} onClick={onClose}>
+    <span aria-hidden="true">×</span>
+  </Button>;
 }
 
 export interface SegmentOption<T extends string> {

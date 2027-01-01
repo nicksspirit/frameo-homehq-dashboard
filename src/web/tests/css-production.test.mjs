@@ -16,7 +16,7 @@ test('production CSS module output gives every primitive class a distinct name',
   });
   const names = Object.values(output.exports).map(exported => exported.name);
 
-  assert.equal(names.length, 15);
+  assert.equal(names.length, 16);
   assert.equal(new Set(names).size, names.length);
   assert.ok(names.every(name => output.code.includes(`.${name}`)));
   assert.match(new TextDecoder().decode(output.code), /button_link[^}]*min-height:44px/);
