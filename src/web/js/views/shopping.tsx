@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Dashboard } from '../calendar-types';
 import { PageTimers } from '../core/page-timers';
-import { filterShoppingItems } from '../core/lists';
+import { filterShoppingItems, paginateShoppingItems } from '../core/lists';
 import { Icon } from '../components/primitives';
 import { shoppingStore, type GroceryItem, type ShoppingCatalogItem, type ShoppingSnapshot } from '../shopping-store';
 import styles from './shopping.module.css';
+import formStyles from './shopping-form.module.css';
+import { useKeyboardSafeSurface } from './shopping-keyboard';
+import { ShoppingSelect, shoppingCategoryOptions, shoppingStoreOptions } from './shopping-fields';
 
 const categories = ['Produce', 'Bakery', 'Meat & Fish', 'Dairy & Eggs', 'Pantry', 'Frozen', 'Snacks', 'Household', 'Other'];
 
@@ -18,12 +21,6 @@ function errorText(error: { kind: string; status?: number } | null): string {
   return 'Shopping could not be updated. Try again.';
 }
 
-function itemCategory(name: string, catalog: readonly ShoppingCatalogItem[]): string {
-  const normalized = name.trim().toLocaleLowerCase();
-  const match = catalog.find(item => item.name.toLocaleLowerCase() === normalized)
-    ?? catalog.find(item => item.name.toLocaleLowerCase().includes(normalized) || normalized.includes(item.name.toLocaleLowerCase()));
-  return match?.category ?? 'Other';
-}
 
 export function ShoppingView({ app, active }: { app: Dashboard; active: boolean }) {
   const [storeFilter, setStoreFilter] = useState('all');
@@ -32,13 +29,16 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   const [addStoreId, setAddStoreId] = useState('');
   const [pendingUsualId, setPendingUsualId] = useState<string | null>(null);
   const [pendingUsualStoreId, setPendingUsualStoreId] = useState('');
-  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [listHeight, setListHeight] = useState(580);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
   const timers = useRef(new PageTimers());
-  const pendingCancels = useRef(new Map<string, () => void>());
   const flashCancel = useRef<(() => void) | null>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const composer = useRef<HTMLElement>(null);
+  useKeyboardSafeSurface(composer, active);
   const state = shoppingStore.value;
   const snapshot = state.snapshot;
   const stores = snapshot?.stores ?? [];
@@ -61,10 +61,30 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
   }, [stores, storeFilter, addStoreId]);
 
   useEffect(() => {
-    if (flashId) list.current?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(flashId)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [flashId, items]);
+    const panel = list.current;
+    if (!active || !panel) return;
+    const resize = new ResizeObserver(() => setListHeight(panel.clientHeight));
+    resize.observe(panel);
+    setListHeight(panel.clientHeight);
+    return () => resize.disconnect();
+  }, [active]);
+
+  useEffect(() => {
+    if (active && pendingUsualId) composer.current?.querySelector<HTMLButtonElement>('#usual-quick-add-store')?.focus();
+  }, [active, pendingUsualId]);
 
   const filteredItems = useMemo(() => filterShoppingItems(items, storeFilter), [items, storeFilter]);
+  const pages = useMemo(() => paginateShoppingItems(filteredItems, categories, listHeight, { row: 66, group: 50, controls: 54 }),
+    [filteredItems, listHeight]);
+  const currentPage = Math.min(pageIndex, pages.length - 1);
+  const pageItems = pages[currentPage];
+  useEffect(() => {
+    if (pageIndex >= pages.length) setPageIndex(pages.length - 1);
+    if (flashId) {
+      const page = pages.findIndex(rows => rows.some(item => item.id === flashId));
+      if (page >= 0) setPageIndex(page);
+    }
+  }, [pages, flashId]);
   const suggestions = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     if (!search) return [];
@@ -143,64 +163,21 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
     report(result, `${item.name} quantity updated`);
   }
 
-  function clearPendingChecks() {
-    for (const cancel of pendingCancels.current.values()) cancel();
-    pendingCancels.current.clear();
-    setPendingIds(new Set());
-  }
-
-  function scheduleCheckOff(itemId: string, itemName: string, delay = 1200) {
-    const cancel = timers.current.schedule(() => {
-      if (shoppingStore.value.saving) {
-        pendingCancels.current.set(itemId, scheduleCheckOff(itemId, itemName, 50));
-        return;
-      }
-      pendingCancels.current.delete(itemId);
-      setPendingIds(current => {
-        const next = new Set(current);
-        next.delete(itemId);
-        return next;
-      });
-      const latestItem = shoppingStore.value.snapshot?.items.find(item => item.id === itemId);
-      if (!latestItem) return;
-      void shoppingStore.checkOff(latestItem).then(result => {
-        if (!result.ok) { report(result, ''); return; }
-        app.toast(`${itemName} checked off`, {
-          icon: 'check',
-          ms: 5000,
-          undo: () => {
-            void shoppingStore.undoCheckOff(latestItem).then(undoResult => report(undoResult, `${itemName} restored`));
-          },
-        });
-      });
-    }, delay);
-    return cancel;
-  }
-
-  function cancelPending(id: string) {
-    pendingCancels.current.get(id)?.();
-    pendingCancels.current.delete(id);
-    setPendingIds(current => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
+  async function checkOff(item: GroceryItem) {
+    if (shoppingStore.value.saving) return;
+    setCheckingId(item.id);
+    const result = await shoppingStore.checkOff(item);
+    setCheckingId(null);
+    if (!result.ok) { report(result, ''); return; }
+    app.toast(`${item.name} checked off`, {
+      icon: 'check',
+      ms: 5000,
+      undo: () => { void shoppingStore.undoCheckOff(item).then(undoResult => report(undoResult, `${item.name} restored`)); },
     });
   }
 
-  function checkOff(item: GroceryItem) {
-    if (pendingCancels.current.has(item.id)) {
-      cancelPending(item.id);
-      app.toast(`${item.name} kept on the list`, { ms: 1800 });
-      return;
-    }
-    const cancel = scheduleCheckOff(item.id, item.name);
-    pendingCancels.current.set(item.id, cancel);
-    setPendingIds(current => new Set([...current, item.id]));
-  }
-
   async function clearList() {
-    if (!items.length) return;
-    clearPendingChecks();
+    if (!items.length || shoppingStore.value.saving) return;
     setConfirmingClear(false);
     const result = await shoppingStore.clear();
     report(result, 'List cleared. Items are available in the dropdown.');
@@ -208,29 +185,32 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
 
   const currentStore = storeFilter === 'all' ? null : stores.find(store => store.id === storeFilter) ?? null;
   const filterTabs = [{ id: 'all', name: 'All' }, ...stores];
+  const filterUsesDropdown = stores.length > 5 || stores.reduce((length, store) => length + store.name.length, 0) > 70;
   const filteredUsuals = usuals.filter(usual => storeFilter === 'all' || usual.preferredStoreId === storeFilter || !usual.preferredStoreId);
   const pendingUsual = usuals.find(usual => usual.id === pendingUsualId) ?? null;
 
   return <div class={styles.shop}>
     <header class={styles.header}>
-      <div class={styles.heading}><div class="label">Shared household list</div><h1 class="serif">Shopping</h1></div>
-      <div class={styles.summary}><b>{filteredItems.length}</b> items</div>
+      <div class={styles.heading}><h1 class="serif">Shopping</h1><span class={styles.summary}>{filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'}</span></div>
       <div class={styles.headerActions}>
         <button type="button" onClick={() => app.openFloatingView({ kind: 'manage-stores' })}>Manage Stores</button>
         <button type="button" onClick={() => app.openFloatingView({ kind: 'manage-usuals' })}>Manage Usuals</button>
         {confirmingClear ? <div class={styles.clearConfirmation} role="group" aria-label="Confirm clear shopping list">
           <span>Clear {items.length} items? They will stay in the item dropdown.</span>
           <button type="button" onClick={() => setConfirmingClear(false)}>Keep list</button>
-          <button type="button" class={styles.confirmClearButton} onClick={() => void clearList()}>Clear all</button>
-        </div> : <button type="button" class={styles.clearButton} disabled={!items.length}
+          <button type="button" class={styles.confirmClearButton} disabled={state.saving} onClick={() => void clearList()}>Clear all</button>
+        </div> : <button type="button" class={styles.clearButton} disabled={!items.length || state.saving}
           onClick={() => setConfirmingClear(true)}>Clear list</button>}
       </div>
     </header>
 
     {state.error && <p class={styles.error} role="alert">{errorText(state.error)} <button type="button" onClick={() => void shoppingStore.load()}>Try again</button></p>}
     <nav class={styles.storeFilters} aria-label="Filter by store">
-      {filterTabs.map(store => <button type="button" class={storeFilter === store.id ? styles.storeActive : styles.store}
-        aria-pressed={storeFilter === store.id} key={store.id} onClick={() => { setStoreFilter(store.id); setPendingUsualId(null); }}>
+      {filterUsesDropdown ? <ShoppingSelect label="Filter by Store" value={storeFilter}
+        options={filterTabs.map(store => ({ value: store.id, label: store.name }))}
+        onChange={id => { setStoreFilter(id); setPendingUsualId(null); setPageIndex(0); }} />
+        : filterTabs.map(store => <button type="button" class={storeFilter === store.id ? styles.storeActive : styles.store}
+        aria-pressed={storeFilter === store.id} key={store.id} onClick={() => { setStoreFilter(store.id); setPendingUsualId(null); setPageIndex(0); }}>
         {store.name}<span>{store.id === 'all' ? items.length : items.filter(item => item.storeId === store.id).length}</span>
       </button>)}
       <span class={styles.filterSpacer} />
@@ -240,16 +220,16 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
     <div class={styles.content}>
       <section class={styles.listPanel} ref={list} aria-label="Active Shopping items">
         {state.loading && !snapshot ? <p class={styles.empty}>Loading list…</p> : null}
-        {snapshot && filteredItems.length === 0 && <p class={styles.empty}>Your shopping list is clear.<br /><span>Choose an item from your list or add one below.</span></p>}
-        {categories.map(group => {
-          const rows = filteredItems.filter(item => item.category === group);
+        {snapshot && filteredItems.length === 0 && <p class={styles.empty}>Your shopping list is clear.<br /><span>Use Add an item or choose a Usual.</span></p>}
+        {[...new Set(pageItems.map(item => item.category))].map(group => {
+          const rows = pageItems.filter(item => item.category === group);
           if (!rows.length) return null;
           return <section class={styles.category} key={group}>
             <h2><span>{group}</span><span>{rows.length}</span></h2>
-            <ul>{rows.map(item => <li class={`${styles.row}${pendingIds.has(item.id) ? ` ${styles.rowChecking}` : ''}${flashId === item.id ? ` ${styles.rowFlash}` : ''}`}
+            <ul>{rows.map(item => <li class={`${styles.row}${checkingId === item.id ? ` ${styles.rowChecking}` : ''}${flashId === item.id ? ` ${styles.rowFlash}` : ''}`}
               data-item-id={item.id} key={item.id}>
-              <button type="button" class={styles.checkButton} data-check={item.id} aria-label={pendingIds.has(item.id) ? `Cancel check-off for ${item.name}` : `Check off ${item.name}`}
-                aria-pressed={pendingIds.has(item.id)} onClick={() => checkOff(item)}>
+              <button type="button" class={styles.checkButton} data-check={item.id} aria-label={`Check off ${item.name}`}
+                disabled={state.saving} onClick={() => void checkOff(item)}>
                 <span class={styles.checkBox}><Icon name="check" size={20} /></span>
                 <span class={styles.itemCopy}><b>{item.name}</b>{storeFilter === 'all' && <small>{storeName(item.storeId)}</small>}</span>
               </button>
@@ -261,55 +241,49 @@ export function ShoppingView({ app, active }: { app: Dashboard; active: boolean 
             </li>)}</ul>
           </section>;
         })}
+        {pages.length > 1 && <nav class={styles.pages} aria-label="Shopping list pages">
+          <button class={formStyles.button} type="button" disabled={currentPage === 0} onClick={() => setPageIndex(currentPage - 1)}>Previous</button>
+          <span aria-live="polite">{currentPage + 1} of {pages.length}</span>
+          <button class={formStyles.button} type="button" disabled={currentPage + 1 === pages.length} onClick={() => setPageIndex(currentPage + 1)}>Next</button>
+        </nav>}
       </section>
 
-      <aside class={styles.side}>
+      <aside class={styles.side} ref={composer} aria-label="Add shopping items">
         <form class={styles.addPanel} onSubmit={addNew}>
-          <label for="shopping-entry">Add an item</label>
-          <input id="shopping-entry" value={query} autocomplete="off" placeholder="Type an item…" onInput={event => { setQuery(event.currentTarget.value); }} />
+          <h2>Add an item</h2>
+          <label class={formStyles.field} for="shopping-entry">Item name
+            <input class={formStyles.control} id="shopping-entry" value={query} autocomplete="off" enterkeyhint="done" placeholder="Type an item…" onInput={event => { setQuery(event.currentTarget.value); }} />
+          </label>
           <div class={styles.fieldRow}>
-            <label>Category<select aria-label="Category" value={category} onChange={event => setCategory(event.currentTarget.value)}>
-              {[...new Set([...categories, ...catalog.map(item => item.category)])].map(value => <option value={value}>{value}</option>)}
-            </select></label>
-            <label>Store<select aria-label="Store" value={addStoreId} onChange={event => setAddStoreId(event.currentTarget.value)}>
-              <option value="">No store</option>{stores.map(store => <option value={store.id}>{store.name}</option>)}
-            </select></label>
+            <ShoppingSelect label="Category" value={category} options={shoppingCategoryOptions([...new Set([...categories, ...catalog.map(item => item.category)])])} onChange={setCategory} />
+            <ShoppingSelect label="Store" value={addStoreId} options={shoppingStoreOptions(stores)} onChange={setAddStoreId} />
           </div>
-          <button class={styles.addButton} type="submit" disabled={!query.trim() || state.saving}>Add to list</button>
-          {query.trim() && <div class={styles.recyclable} aria-label="Recyclable items">
-            <p class="label">Reusable items</p>
-            {suggestions.length ? suggestions.map(item => <button type="button" key={item.id} onClick={() => void addRecyclable(item)}>
-              <span><b>{item.name}</b><small>{item.category}</small></span><Icon name="plus" size={20} />
-            </button>) : <span class={styles.noSuggestion}>No matching saved item</span>}
-          </div>}
+          <button class={`${formStyles.button} ${formStyles.primary}`} type="submit" disabled={!query.trim() || state.saving}>Add to list</button>
+          {suggestions.length > 0 && <ShoppingSelect label="Saved matches" placeholder="Choose a saved item" value=""
+            options={suggestions.map(item => ({ value: item.id, label: item.name }))}
+            onChange={id => { const item = suggestions.find(candidate => candidate.id === id); if (item && !state.saving) void addRecyclable(item); }} />}
         </form>
 
         <section class={styles.usualsPanel} aria-labelledby="usuals-title">
-          <header><div><p class="label">Quick add</p><h2 id="usuals-title">Usuals</h2></div><span>{filteredUsuals.length}</span></header>
-          {filteredUsuals.length ? <div class={styles.usuals}>{filteredUsuals.map(usual => {
+          <header><h2 id="usuals-title">Usuals</h2><span>{filteredUsuals.length}</span></header>
+          {pendingUsual && <div class={styles.usualStorePrompt} role="group" aria-label={`Choose a Store for ${pendingUsual.name}`}>
+            <ShoppingSelect id="usual-quick-add-store" label={`Choose a Store for ${pendingUsual.name}`} value={pendingUsualStoreId}
+              options={shoppingStoreOptions(stores, 'Select a Store')} onChange={setPendingUsualStoreId} />
+            {!stores.length && <p class={styles.noUsuals}>Add a Store in Manage Stores first.</p>}
+            <div>
+              <button class={formStyles.button} type="button" onClick={() => { setPendingUsualId(null); setPendingUsualStoreId(''); }}>Cancel</button>
+              <button class={`${formStyles.button} ${formStyles.primary}`} type="button" disabled={!pendingUsualStoreId || state.saving}
+                onClick={() => void addUsual(pendingUsual.id, pendingUsualStoreId)}>Add to Store</button>
+            </div>
+          </div>}
+          {filteredUsuals.length ? <div class={styles.usuals} role="group" aria-label="Usual items">{filteredUsuals.map(usual => {
             const activeItem = items.find(item => item.name.toLocaleLowerCase() === usual.name.toLocaleLowerCase());
             return <button type="button" class={styles.usual} key={usual.id} onClick={() => void addUsual(usual.id)}>
               <b>{usual.name}</b><small>{activeItem ? `On list · quantity ${activeItem.quantity}` : usual.category}</small>
             </button>;
           })}</div> : <p class={styles.noUsuals}>Add repeat items in Manage Usuals.</p>}
-          {pendingUsual && <div class={styles.usualStorePrompt} role="group" aria-label={`Choose a Store for ${pendingUsual.name}`}>
-              <label for="usual-quick-add-store">Choose a Store for {pendingUsual.name}</label>
-              <select id="usual-quick-add-store" value={pendingUsualStoreId}
-                onChange={event => setPendingUsualStoreId(event.currentTarget.value)}>
-                <option value="">Select a Store</option>{stores.map(store => <option value={store.id}>{store.name}</option>)}
-              </select>
-              <div>
-                <button type="button" onClick={() => { setPendingUsualId(null); setPendingUsualStoreId(''); }}>Cancel</button>
-                <button type="button" disabled={!pendingUsualStoreId || state.saving}
-                  onClick={() => void addUsual(pendingUsual.id, pendingUsualStoreId)}>Add to Store</button>
-              </div>
-          </div>}
         </section>
       </aside>
     </div>
   </div>;
-}
-
-export function shoppingCategoryOptions(snapshot: ShoppingSnapshot | null): readonly string[] {
-  return [...new Set([...categories, ...(snapshot?.recyclable.map(item => item.category) ?? [])])];
 }

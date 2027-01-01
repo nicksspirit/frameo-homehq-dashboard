@@ -1,0 +1,55 @@
+.field {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.control {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 12px;
+  scroll-margin-block: 8px;
+  border: 1px solid #958c7c;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  font: 500 16px var(--sans);
+}
+
+input.control::placeholder { color: #6d665b; }
+.control:focus { border-color: var(--shopping-accent, #345446); }
+.control:focus-visible, .button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.button {
+  min-width: 44px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  scroll-margin-block: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.primary {
+  border-color: var(--shopping-accent, #345446);
+  background: var(--shopping-accent, #345446);
+  color: white;
+}
+
+.button:disabled { border-color: var(--line); background: var(--paper-2); color: #6d665b; cursor: default; }
+@media (hover: hover) {
+  .button:not(:disabled):hover { border-color: var(--shopping-accent, #345446); }
+  .primary:not(:disabled):hover { background: #284438; }
+}

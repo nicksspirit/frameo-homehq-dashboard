@@ -1,10 +1,14 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { shoppingStore } from '../shopping-store';
 import type { Dashboard } from '../calendar-types';
 import styles from './shopping-management.module.css';
+import formStyles from './shopping-form.module.css';
 import { useKeyboardSafeSurface } from './shopping-keyboard';
+import { ShoppingSelect, shoppingCategoryOptions, shoppingStoreOptions } from './shopping-fields';
 
 const categories = ['Produce', 'Bakery', 'Meat & Fish', 'Dairy & Eggs', 'Pantry', 'Frozen', 'Snacks', 'Household', 'Other'];
+const primaryButton = `${formStyles.button} ${formStyles.primary}`;
 
 function errorText(error: { kind: string; status?: number } | null) {
   if (!error) return '';
@@ -15,6 +19,18 @@ function errorText(error: { kind: string; status?: number } | null) {
 
 function ResultNotice({ error, success }: { error: { kind: string; status?: number } | null; success: string }) {
   return error ? <p class={styles.error} role="alert">{errorText(error)}</p> : success ? <p class={styles.success} role="status">{success}</p> : null;
+}
+
+function ShoppingManagementPanel({ title, app, children }: { title: string; app: Dashboard; children: ComponentChildren }) {
+  const panel = useRef<HTMLElement>(null);
+  useKeyboardSafeSurface(panel);
+  return <section ref={panel} class={styles.panel}>
+    <header class={styles.header}>
+      <h2 class="serif">{title}</h2>
+      <button type="button" class={formStyles.button} onClick={() => app.closeSheet()}>Done</button>
+    </header>
+    <div class={styles.body}>{children}</div>
+  </section>;
 }
 
 export function ManageStores({ app }: { app: Dashboard }) {
@@ -33,24 +49,18 @@ export function ManageStores({ app }: { app: Dashboard }) {
     if (result.ok) app.toast(message, { icon: 'check' });
   }
 
-  const panel = useRef<HTMLElement>(null);
-  useKeyboardSafeSurface(panel);
+  const editInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (editingId) editInput.current?.focus(); }, [editingId]);
 
-  return <section ref={panel} class={styles.panel}>
-    <header class={styles.header}>
-      <div>
-        <p class="label">Shopping</p>
-        <h2 class="serif">Manage Stores</h2>
-        <p>Add, rename, or remove the places where you shop.</p>
-      </div>
-    </header>
-    <div class={styles.body}>
+  return <ShoppingManagementPanel title="Manage Stores" app={app}>
       <form class={styles.form} onSubmit={event => { event.preventDefault(); const name = newName.trim(); if (!name) return;
         void shoppingStore.addStore(name).then(result => { void save(result, `${name} added`); if (result.ok) setNewName(''); }); }}>
-        <label for="new-store">Add a Store</label>
+        <h3>Add a Store</h3>
         <div class={styles.formRow}>
-          <input id="new-store" value={newName} maxlength={80} placeholder="Store name" onInput={event => setNewName(event.currentTarget.value)} />
-          <button type="submit" disabled={!newName.trim() || state.saving}>Add Store</button>
+          <label class={formStyles.field} for="new-store">Store name
+            <input class={formStyles.control} id="new-store" value={newName} maxlength={80} enterkeyhint="done" onInput={event => setNewName(event.currentTarget.value)} />
+          </label>
+          <button class={primaryButton} type="submit" disabled={!newName.trim() || state.saving}>Add Store</button>
         </div>
       </form>
       <div class={styles.sectionHeading}>
@@ -71,9 +81,13 @@ export function ManageStores({ app }: { app: Dashboard }) {
         </div>
       </div> : editingId === store.id ? <form class={styles.formRow} onSubmit={event => { event.preventDefault();
         void shoppingStore.renameStore(store, editName.trim()).then(result => { void save(result, 'Store renamed'); if (result.ok) setEditingId(null); }); }}>
-        <input aria-label={`Rename ${store.name}`} value={editName} maxlength={80} onInput={event => setEditName(event.currentTarget.value)} />
-        <button type="submit" disabled={!editName.trim() || state.saving}>Save</button>
-        <button type="button" class={styles.quietButton} onClick={() => setEditingId(null)}>Cancel</button>
+        <label class={formStyles.field}>Store name
+          <input ref={editInput} class={formStyles.control} aria-label={`Rename ${store.name}`} value={editName} maxlength={80} enterkeyhint="done" onInput={event => setEditName(event.currentTarget.value)} />
+        </label>
+        <div class={styles.rowActions}>
+          <button type="button" class={formStyles.button} onClick={() => setEditingId(null)}>Cancel</button>
+          <button class={primaryButton} type="submit" disabled={!editName.trim() || state.saving}>Save</button>
+        </div>
       </form> : <>
         <b>{store.name}</b><div class={styles.rowActions}>
           <button type="button" onClick={() => { setEditingId(store.id); setEditName(store.name); }}>Rename</button>
@@ -83,11 +97,7 @@ export function ManageStores({ app }: { app: Dashboard }) {
       </li>)}</ul>
       {!stores.length && <p class={styles.empty}>No Stores yet. Add the first Store above.</p>}
       <ResultNotice error={error} success={success} />
-    </div>
-    <footer class={styles.footer}>
-      <button type="button" class={styles.close} onClick={() => app.closeSheet()}>Done</button>
-    </footer>
-  </section>;
+  </ShoppingManagementPanel>;
 }
 
 export function ManageUsuals({ app }: { app: Dashboard }) {
@@ -103,6 +113,8 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
   const [error, setError] = useState<{ kind: string; status?: number } | null>(null);
   const [success, setSuccess] = useState('');
   const categoryList = [...new Set([...categories, ...(snapshot?.recyclable.map(item => item.category) ?? [])])];
+  const categoryOptions = shoppingCategoryOptions(categoryList);
+  const storeOptions = shoppingStoreOptions(snapshot?.stores ?? []);
 
   async function save(result: Awaited<ReturnType<typeof shoppingStore.addStore>>, message: string) {
     setError(result.ok ? null : result.error);
@@ -110,33 +122,21 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
     if (result.ok) app.toast(message, { icon: 'check' });
   }
 
-  const panel = useRef<HTMLElement>(null);
-  useKeyboardSafeSurface(panel);
+  const editInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (editingId) editInput.current?.focus(); }, [editingId]);
 
-  return <section ref={panel} class={styles.panel}>
-    <header class={styles.header}>
-      <div>
-        <p class="label">Shopping</p>
-        <h2 class="serif">Manage Usuals</h2>
-        <p>Save repeat items for faster shopping-list updates.</p>
-      </div>
-    </header>
-    <div class={styles.body}>
+  return <ShoppingManagementPanel title="Manage Usuals" app={app}>
       <form class={styles.usualForm} onSubmit={event => { event.preventDefault(); const cleanName = name.trim(); if (!cleanName) return;
         void shoppingStore.addUsual(cleanName, category, storeId || null).then(result => { void save(result, `${cleanName} added to Usuals`); if (result.ok) setName(''); }); }}>
-        <label for="usual-name">Add a Usual</label>
-        <input id="usual-name" value={name} maxlength={120} placeholder="Item name" onInput={event => setName(event.currentTarget.value)} />
+        <h3>Add a Usual</h3>
+        <label class={formStyles.field} for="usual-name">Item name
+          <input class={formStyles.control} id="usual-name" value={name} maxlength={120} enterkeyhint="done" onInput={event => setName(event.currentTarget.value)} />
+        </label>
         <div class={styles.fieldRow}>
-          <label for="usual-category">Category
-            <select id="usual-category" aria-label="Usual category" value={category} onChange={event => setCategory(event.currentTarget.value)}>{categoryList.map(value => <option value={value}>{value}</option>)}</select>
-          </label>
-          <label for="usual-store">Preferred Store
-            <select id="usual-store" aria-label="Usual preferred Store" value={storeId} onChange={event => setStoreId(event.currentTarget.value)}>
-              <option value="">No store</option>{(snapshot?.stores ?? []).map(store => <option value={store.id}>{store.name}</option>)}
-            </select>
-          </label>
+          <ShoppingSelect id="usual-category" label="Category" accessibleLabel="Usual category" value={category} options={categoryOptions} onChange={setCategory} />
+          <ShoppingSelect id="usual-store" label="Preferred Store" accessibleLabel="Usual preferred Store" value={storeId} options={storeOptions} onChange={setStoreId} />
+          <button class={primaryButton} type="submit" disabled={!name.trim() || state.saving}>Add Usual</button>
         </div>
-        <button type="submit" disabled={!name.trim() || state.saving}>Add Usual</button>
       </form>
       <div class={styles.sectionHeading}>
         <h3>Saved Usuals</h3>
@@ -156,13 +156,19 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
         </div>
       </div> : editingId === usual.id ? <form class={styles.editForm} onSubmit={event => { event.preventDefault();
         void shoppingStore.updateUsual(usual, edit.name.trim(), edit.category, edit.storeId || null).then(result => { void save(result, 'Usual updated'); if (result.ok) setEditingId(null); }); }}>
-        <input aria-label="Usual name" value={edit.name} maxlength={120} onInput={event => setEdit({ ...edit, name: event.currentTarget.value })} />
-        <select aria-label="Usual category" value={edit.category} onChange={event => setEdit({ ...edit, category: event.currentTarget.value })}>{categoryList.map(value => <option value={value}>{value}</option>)}</select>
-        <select aria-label="Usual preferred Store" value={edit.storeId} onChange={event => setEdit({ ...edit, storeId: event.currentTarget.value })}>
-          <option value="">No store</option>{(snapshot?.stores ?? []).map(store => <option value={store.id}>{store.name}</option>)}
-        </select>
-        <div class={styles.rowActions}><button type="submit" disabled={!edit.name.trim() || state.saving}>Save</button>
-          <button type="button" class={styles.quietButton} onClick={() => setEditingId(null)}>Cancel</button></div>
+        <label class={formStyles.field}>Item name
+          <input ref={editInput} class={formStyles.control} aria-label="Usual name" value={edit.name} maxlength={120} enterkeyhint="done" onInput={event => setEdit({ ...edit, name: event.currentTarget.value })} />
+        </label>
+        <div class={styles.fieldRow}>
+          <ShoppingSelect label="Category" accessibleLabel="Edit Usual category" value={edit.category} options={categoryOptions}
+            onChange={category => setEdit(current => ({ ...current, category }))} />
+          <ShoppingSelect label="Preferred Store" accessibleLabel="Edit Usual preferred Store" value={edit.storeId} options={storeOptions}
+            onChange={storeId => setEdit(current => ({ ...current, storeId }))} />
+          <div class={styles.rowActions}>
+            <button type="button" class={formStyles.button} onClick={() => setEditingId(null)}>Cancel</button>
+            <button class={primaryButton} type="submit" disabled={!edit.name.trim() || state.saving}>Save</button>
+          </div>
+        </div>
       </form> : <>
         <span><b>{usual.name}</b><small>{usual.category} · {(snapshot?.stores ?? []).find(store => store.id === usual.preferredStoreId)?.name ?? 'No store'}</small></span>
         <div class={styles.rowActions}>
@@ -173,9 +179,5 @@ export function ManageUsuals({ app }: { app: Dashboard }) {
       </li>)}</ul>
       {!usuals.length && <p class={styles.empty}>No Usuals yet. Add a repeat item above.</p>}
       <ResultNotice error={error} success={success} />
-    </div>
-    <footer class={styles.footer}>
-      <button type="button" class={styles.close} onClick={() => app.closeSheet()}>Done</button>
-    </footer>
-  </section>;
+  </ShoppingManagementPanel>;
 }

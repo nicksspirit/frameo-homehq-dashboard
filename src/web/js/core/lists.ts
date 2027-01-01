@@ -60,6 +60,31 @@ export function filterShoppingItems(
   return items.filter(item => selectedStore === 'all' || item.storeId === selectedStore);
 }
 
+export function paginateShoppingItems(items: readonly GroceryItem[], categoryOrder: readonly string[], height: number, dimensions: { row: number; group: number; controls: number }) {
+  const order = [...new Set([...categoryOrder, ...items.map(item => item.category)])];
+  const sorted = order.flatMap(category => items.filter(item => item.category === category));
+  const { row: rowHeight, group: categoryHeight, controls } = dimensions;
+  const fullHeight = sorted.length * rowHeight + new Set(sorted.map(item => item.category)).size * categoryHeight;
+  if (fullHeight <= height) return [sorted];
+
+  const pages: GroceryItem[][] = [[]];
+  const available = Math.max(rowHeight + categoryHeight, height - controls);
+  let used = 0;
+  let previousCategory: string | undefined;
+  for (const item of sorted) {
+    const cost = rowHeight + (previousCategory === item.category ? 0 : categoryHeight);
+    if (used > 0 && used + cost > available) {
+      pages.push([]);
+      used = categoryHeight + rowHeight;
+    } else {
+      used += cost;
+    }
+    pages[pages.length - 1].push(item);
+    previousCategory = item.category;
+  }
+  return pages;
+}
+
 export function storeExists(stores: readonly GroceryStore[], storeId: string): boolean {
   return stores.some(store => store.id === storeId);
 }

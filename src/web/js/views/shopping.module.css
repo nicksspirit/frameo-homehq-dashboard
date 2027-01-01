@@ -1,32 +1,32 @@
-.shop { --shop-forest: #345446; --shop-soft: #e8ede8; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 16px; color: var(--ink); }
-.header { flex: none; display: flex; align-items: center; gap: 20px; min-height: 82px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.heading { margin-right: auto; }
-.header h1 { font-size: clamp(42px, 4vw, 56px); line-height: .95; }
-.summary { color: var(--mute); font-size: 17px; white-space: nowrap; }
-.summary b { color: var(--ink); font-size: 30px; font-variant-numeric: tabular-nums; }
+.shop { --shopping-accent: #345446; --shop-soft: #e8ede8; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; color: var(--ink); }
+.header { flex: none; display: flex; align-items: center; gap: 16px; min-height: 68px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-right: auto; }
+.header h1 { font-size: 52px; line-height: .95; }
+.summary { color: var(--ink-2); font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .headerActions { display: flex; gap: 8px; }
 .headerActions button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
-.headerActions button:hover { border-color: var(--shop-forest); color: var(--shop-forest); }
+.headerActions button:hover { border-color: var(--shopping-accent); color: var(--shopping-accent); }
 .headerActions .clearButton { border-color: transparent; background: transparent; color: var(--mute); }
 .headerActions button:disabled { opacity: .45; }
 .clearConfirmation { display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--ink); font-size: 13px; }
 .clearConfirmation span { max-width: 230px; color: var(--mute); }
 .clearConfirmation button { min-height: 44px; }
 .clearConfirmation .confirmClearButton { border-color: var(--alert); background: var(--alert); color: white; }
-.storeFilters { flex: none; display: flex; align-items: center; gap: 8px; min-height: 50px; overflow-x: auto; padding: 2px 2px 5px; }
+.storeFilters { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 50px; padding: 2px 2px 5px; }
 .store, .storeActive { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 15px; border: 1px solid transparent; border-radius: 999px; background: var(--paper-2); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
-.store:hover { border-color: var(--shop-forest); }
+.store:hover { border-color: var(--shopping-accent); }
 .store span, .storeActive span { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .75; }
-.storeActive { background: var(--shop-forest); color: white; }
+.storeActive { background: var(--shopping-accent); color: white; }
 .filterSpacer { flex: 1; }
 .filterContext { color: var(--mute); font-size: 14px; white-space: nowrap; }
-.content { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(340px, .8fr); gap: 20px; }
-.listPanel { min-width: 0; min-height: 0; overflow-y: auto; padding: 0 8px 30px 0; }
-.category { margin: 0 0 16px; padding: 12px 16px 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
-.category h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: 0 0 10px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.content { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 410px); grid-template-rows: minmax(0, 1fr); gap: 20px; }
+.listPanel { min-width: 0; min-height: 0; overflow: clip; }
+.category { margin: 0 0 10px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.category h2 { display: flex; justify-content: space-between; align-items: center; height: 38px; margin: 0; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.pages { display: flex; align-items: center; justify-content: flex-end; gap: 10px; height: 54px; }
 .category h2 span:last-child { color: var(--mute); font-variant-numeric: tabular-nums; }
 .category ul { list-style: none; margin: 0; padding: 0; }
-.row { display: flex; align-items: center; min-height: 66px; padding: 4px; border-bottom: 1px solid var(--line); transition: background-color 160ms ease; }
+.row { display: flex; align-items: center; height: 66px; padding: 4px; border-bottom: 1px solid var(--line); transition: background-color 160ms ease; }
 .row:last-child { border-bottom: 0; }
 .rowFlash { background: rgb(var(--warm-rgb) / .45); }
 .checkButton { min-width: 0; min-height: 54px; flex: 1; display: flex; align-items: center; gap: 12px; text-align: left; }
@@ -38,61 +38,52 @@
 .quantity button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
 .quantity button:disabled { opacity: .35; }
 .quantity .num { min-width: 20px; text-align: center; font-size: 20px; }
-.rowChecking .checkBox { border-color: var(--shop-forest); background: var(--shop-forest); color: white; }
+.rowChecking .checkBox { border-color: var(--shopping-accent); background: var(--shopping-accent); color: white; }
 .rowChecking .itemCopy b { color: var(--mute); text-decoration: line-through; }
 .rowChecking .quantity { opacity: .4; }
 .empty { padding: 50px 18px; color: var(--mute); text-align: center; font: 400 29px/1.2 var(--serif); }
 .empty span { font: 400 15px/1.4 var(--sans); }
-.side { min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding-bottom: 16px; }
-.addPanel, .usualsPanel { padding: 20px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); box-shadow: 0 4px 16px rgb(17 17 17 / 4%); }
-.addPanel { display: flex; flex-direction: column; gap: 10px; }
-.addPanel > label { color: var(--ink); font: 400 26px/1.1 var(--serif); }
-.addPanel > input { min-height: 54px; width: 100%; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 18px; }
-.fieldRow { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-.fieldRow label { display: flex; flex-direction: column; gap: 4px; color: var(--mute); font-size: 12px; font-weight: 700; }
-.fieldRow select { width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
-.addButton { min-height: 48px; border-radius: 999px; background: var(--shop-forest); color: white; font-size: 15px; font-weight: 700; }
-.addButton:disabled { opacity: .45; }
-.recyclable { display: flex; flex-direction: column; gap: 3px; max-height: 184px; overflow-y: auto; }
-.recyclable p { margin: 2px 3px; }
-.recyclable button { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
-.recyclable button span { display: flex; flex-direction: column; gap: 2px; }
-.recyclable button b { font-size: 15px; }
-.recyclable button small { color: var(--mute); font-size: 12px; }
-.noSuggestion { padding: 8px; color: var(--mute); font-size: 13px; }
-.usualsPanel { display: flex; flex: 1; min-height: 170px; flex-direction: column; gap: 10px; }
+.side {
+  min-height: 0;
+  max-height: min(100%, var(--homehq-surface-height, 100%));
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--card);
+}
+.addPanel { flex: none; display: grid; gap: 12px; padding: 18px; background: var(--shop-soft); }
+.addPanel h2, .usualsPanel h2 { margin: 0; font: 400 31px/1 var(--serif); }
+.fieldRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.usualsPanel { min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 16px; border-top: 1px solid var(--line); }
 .usualsPanel header { display: flex; align-items: baseline; justify-content: space-between; }
-.usualsPanel header p { margin: 0 0 3px; }
-.usualsPanel header h2 { margin: 0; font: 400 30px/1 var(--serif); }
-.usualsPanel header > span { color: var(--mute); font-size: 14px; }
-.usuals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.usual { min-height: 62px; padding: 9px 11px; border: 1px solid transparent; border-radius: 11px; background: var(--paper); text-align: left; }
-.usual:hover { border-color: #aebcaf; background: var(--shop-soft); }
-.usual b, .usual small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usualsPanel header > span { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.usuals { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 8px; overflow-y: auto; overscroll-behavior: contain; padding: 3px; margin: -3px; }
+.usual { min-height: 54px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); text-align: left; }
+.usual:hover { border-color: var(--shopping-accent); background: var(--shop-soft); }
+.usual b, .usual small { display: block; overflow-wrap: anywhere; }
 .usual b { font-size: 15px; }
-.usual small { margin-top: 4px; color: var(--mute); font-size: 11px; }
-.noUsuals { margin: auto 0; color: var(--mute); font-size: 14px; }
-.usualStorePrompt { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.usualStorePrompt label { font-size: 14px; font-weight: 700; }
-.usualStorePrompt select { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
-.usualStorePrompt > div { display: flex; justify-content: flex-end; gap: 8px; }
-.usualStorePrompt button { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 700; }
-.usualStorePrompt button:last-child { border-color: var(--shop-forest); background: var(--shop-forest); color: white; }
-.usualStorePrompt button:disabled { opacity: .45; }
-.usualStorePrompt button:focus-visible,
-.usualStorePrompt select:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.usual small { margin-top: 3px; color: var(--ink-2); font-size: 13px; }
+.noUsuals { color: var(--ink-2); font-size: 14px; }
+.usualStorePrompt { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.usualStorePrompt > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .error { flex: none; margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--alert); color: white; font-size: 14px; }
 .error button { min-height: 38px; margin-left: 6px; padding: 0 10px; border-radius: 999px; background: white; color: var(--ink); }
 .headerActions button:focus-visible, .store:focus-visible, .storeActive:focus-visible, .checkButton:focus-visible,
-.quantity button:focus-visible, .addPanel input:focus-visible, .fieldRow select:focus-visible,
-.addButton:focus-visible, .recyclable button:focus-visible, .usual:focus-visible, .error button:focus-visible {
+.quantity button:focus-visible, .usual:focus-visible, .error button:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 @media (max-width: 1050px) {
   .header { flex-wrap: wrap; }
-  .headerActions { width: 100%; }
-  .content { grid-template-columns: 1fr; overflow-y: auto; }
-  .side { overflow: visible; }
+  .headerActions { width: 100%; flex-wrap: wrap; }
+  .clearConfirmation { flex-wrap: wrap; justify-content: flex-start; }
+  .content { grid-template-columns: minmax(0, 1fr) minmax(275px, .8fr); gap: 12px; }
 }
+.shop:has(.side[data-keyboard-constrained]) { gap: 0; }
+.shop:has(.side[data-keyboard-constrained]) .header, .shop:has(.side[data-keyboard-constrained]) .storeFilters { display: none; }
+.side[data-keyboard-constrained] .addPanel { padding: 10px 12px; gap: 7px; }
+.side[data-keyboard-constrained] .addPanel h2 { display: none; }
 @media (prefers-reduced-motion: reduce) { .row { transition: none; } }

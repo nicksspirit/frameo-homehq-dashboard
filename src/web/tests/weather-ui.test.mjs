@@ -1430,14 +1430,21 @@ test('To-do surfaces API failures and retries without losing the selected date',
   });
 });
 
-test('Shopping supports Stores, quantities, cancellable check-off, Undo, and recyclable clear', async () => {
+async function selectShoppingOption(browser, selector, label) {
+  await browser.waitFor(`document.querySelector(${JSON.stringify(selector)})`);
+  await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await browser.waitFor(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].some(option => option.textContent.trim() === ${JSON.stringify(label)})`);
+  await browser.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(option => option.textContent.trim() === ${JSON.stringify(label)}).click()`);
+}
+
+test('Shopping supports Stores, quantities, persisted check-off, Undo, and recyclable clear', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
     await browser.waitFor("document.querySelector('#view-shopping [data-item-id=catalog-bananas]')");
     await browser.evaluate(`(() => { const input = document.querySelector('#shopping-entry'); input.value = 'Croissants'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await browser.evaluate(`(() => { const select = document.querySelector('#view-shopping select[aria-label="Category"]'); select.value = 'Bakery'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await browser.evaluate(`(() => { const select = document.querySelector('#view-shopping select[aria-label="Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await selectShoppingOption(browser, '#view-shopping [aria-label="Category"]', 'Bakery');
+    await selectShoppingOption(browser, '#view-shopping [aria-label="Store"]', 'Whole Foods');
     await browser.clickText('Add to list', '#view-shopping');
     await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Croissants'))");
     const croissantId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Croissants')).dataset.itemId");
@@ -1445,20 +1452,14 @@ test('Shopping supports Stores, quantities, cancellable check-off, Undo, and rec
 
     await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [aria-label="Increase Croissants quantity"]').click()`);
     await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num')?.textContent === '2'`);
+    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]:enabled')`);
     await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
-    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
-    await browser.waitFor("document.querySelector('#view-shopping [data-item-id=catalog-croissants]')");
-    assert.equal(fixture.calls.some(call => call.path === '/api/shopping/items/check' && call.search.includes(croissantId)), false);
-
-    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [data-check]').click()`);
-    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] [aria-label="Increase Croissants quantity"]').click()`);
-    await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num')?.textContent === '3'`);
     await waitForFixtureCall(fixture, call => call.path === '/api/shopping/items/check' && call.search.includes(croissantId));
     await browser.waitFor(`!document.querySelector('#view-shopping [data-item-id="${croissantId}"]')`);
     await browser.waitFor("document.querySelector('#toasts button')?.textContent.trim() === 'Undo'");
     await browser.clickText('Undo', '#stage');
     await browser.waitFor(`document.querySelector('#view-shopping [data-item-id="${croissantId}"]')`);
-    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num').textContent`), '3');
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${croissantId}"] .num').textContent`), '2');
     assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#view-shopping [data-item-id="${croissantId}"] [aria-label="Decrease Croissants quantity"]')).width`), '44px');
 
     await browser.clickText('Manage Stores', '#view-shopping');
@@ -1480,23 +1481,105 @@ test('Shopping supports Stores, quantities, cancellable check-off, Undo, and rec
     assert.equal(fixture.listState().shopping.stores.some(store => store.name === 'Neighborhood Market'), false);
     await browser.clickText('Done', '#floating-dialog');
 
+    await browser.waitFor("[...document.querySelectorAll('#view-shopping button:enabled')].some(button => button.textContent.trim() === 'Clear list')");
     await browser.clickText('Clear list', '#view-shopping');
     await browser.waitFor("document.querySelector('#view-shopping [role=group][aria-label=\"Confirm clear shopping list\"]')");
     await browser.clickText('Clear all', '#view-shopping');
     await browser.waitFor("document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear')");
     assert.equal(fixture.listState().shopping.items.length, 0);
     await browser.evaluate(`(() => { const input = document.querySelector('#shopping-entry'); input.value = 'Croissants'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await browser.waitFor(`document.querySelector('#view-shopping [aria-label="Recyclable items"]')?.textContent.includes('Croissants')`);
-    await browser.clickText('Croissants', '#view-shopping');
+    await selectShoppingOption(browser, '#view-shopping [aria-label="Saved matches"]', 'Croissants');
     await browser.waitFor("[...document.querySelectorAll('#view-shopping [data-item-id]')].some(row => row.textContent.includes('Croissants'))");
-    const readdedId = await browser.evaluate("[...document.querySelectorAll('#view-shopping [data-item-id]')].find(row => row.textContent.includes('Croissants')).dataset.itemId");
-    const checksBeforeClear = fixture.calls.filter(call => call.path === '/api/shopping/items/check' && call.search.includes(readdedId)).length;
-    await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="${readdedId}"] [data-check]').click()`);
-    await browser.clickText('Clear list', '#view-shopping');
-    await browser.clickText('Clear all', '#view-shopping');
-    await browser.waitFor("document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear')");
-    await new Promise(resolve => setTimeout(resolve, 1300));
-    assert.equal(fixture.calls.filter(call => call.path === '/api/shopping/items/check' && call.search.includes(readdedId)).length, checksBeforeClear);
+  });
+});
+
+test('Shopping keeps both panels static while Usual items and open dropdowns scroll', async () => {
+  const fixture = await startFixture();
+  const stores = Array.from({ length: 40 }, (_, index) => ({ id: `store-${index}`, name: `Market ${index + 1}` }));
+  const items = Array.from({ length: 20 }, (_, index) => ({ id: `item-${index}`, name: `Produce item ${index + 1}`,
+    category: 'Produce', quantity: 1, storeId: stores[0].id }));
+  const usuals = Array.from({ length: 32 }, (_, index) => ({ id: `usual-${index}`, name: `Usual item ${index + 1}`,
+    category: 'Produce', preferredStoreId: null }));
+  fixture.setListState({ items, stores, usuals });
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.waitFor("document.querySelector('#view-shopping [aria-label=\"Usual items\"]')?.scrollHeight > 500");
+    const surface = await browser.evaluate(`(() => {
+      const grid = document.querySelector('#view-shopping [aria-label="Usual items"]');
+      const aside = grid.closest('aside');
+      const list = document.querySelector('[aria-label="Active Shopping items"]');
+      const formTop = document.querySelector('#shopping-entry').getBoundingClientRect().top;
+      grid.scrollTop = grid.scrollHeight;
+      aside.scrollTop = 100;
+      list.scrollTop = 100;
+      return { usualsMoved: grid.scrollTop > 0, static: aside.scrollTop === 0 && list.scrollTop === 0,
+        formStill: formTop === document.querySelector('#shopping-entry').getBoundingClientRect().top };
+    })()`);
+    assert.deepEqual(surface, { usualsMoved: true, static: true, formStill: true });
+    await browser.clickText('Next', '[aria-label="Shopping list pages"]');
+    assert.equal(await browser.evaluate(`document.querySelector('#view-shopping [data-item-id="item-0"]') === null`), true);
+
+    await browser.evaluate(`document.querySelector('#view-shopping [aria-label="Store"]').click()`);
+    await browser.waitFor("document.querySelector('[role=listbox][aria-label=Store]')");
+    const menu = await browser.evaluate(`(() => {
+      const trigger = document.querySelector('#view-shopping [aria-label="Store"]');
+      const popup = document.querySelector('[role=listbox][aria-label=Store]');
+      const bounds = popup.getBoundingClientRect();
+      const chevron = trigger.querySelector('svg').getBoundingClientRect();
+      return { fit: bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.right <= innerWidth,
+        scroll: popup.scrollHeight > popup.clientHeight,
+        gap: chevron.left - trigger.querySelector('span').getBoundingClientRect().right };
+    })()`);
+    assert.deepEqual(menu, { fit: true, scroll: true, gap: 8 });
+    await browser.evaluate(`document.querySelector('#view-shopping [aria-label="Store"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))`);
+    await browser.waitFor("document.querySelector('[role=listbox][aria-label=Store]').scrollTop > 0");
+    await browser.evaluate(`document.querySelector('#view-shopping [aria-label="Store"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    await browser.waitFor("document.querySelector('#view-shopping [aria-label=Store]').textContent.trim() === 'Market 40'");
+
+    await browser.clickText('Manage Usuals', '#view-shopping');
+    await selectShoppingOption(browser, '#usual-store', 'Market 40');
+    await browser.waitFor("document.querySelector('#usual-store').textContent.trim() === 'Market 40'");
+  });
+});
+
+test('Shopping form controls remain reachable above the on-screen keyboard', async () => {
+  const fixture = await startFixture();
+  await withFixtureDashboard(fixture, async browser => {
+    await browser.clickText('Shopping', 'nav');
+    await browser.evaluate(`(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 });
+      document.querySelector('#shopping-entry').focus();
+      visualViewport.dispatchEvent(new Event('resize'));
+    })()`);
+    await browser.waitFor(`(() => {
+      const input = document.querySelector('#shopping-entry');
+      const surface = input.closest('aside').getBoundingClientRect();
+      return document.activeElement === input && input.getBoundingClientRect().bottom <= surface.bottom && surface.bottom <= 360;
+    })()`);
+    assert.equal(await browser.evaluate(`(() => {
+      const button = document.querySelector('#shopping-entry').form.querySelector('[type="submit"]');
+      button.scrollIntoView({ block: 'nearest' });
+      return button.getBoundingClientRect().bottom < visualViewport.height;
+    })()`), true);
+
+    await browser.evaluate(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`);
+    await browser.waitFor("!document.querySelector('#view-shopping aside').hasAttribute('data-keyboard-constrained')");
+    await browser.clickText('Manage Usuals', '#view-shopping');
+    await browser.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 });
+      document.querySelector('#usual-name').focus(); visualViewport.dispatchEvent(new Event('resize'));`);
+    await browser.waitFor(`(() => {
+      const input = document.querySelector('#usual-name');
+      const dialog = document.querySelector('#floating-dialog');
+      return dialog.open && dialog.getBoundingClientRect().bottom <= 360 && document.activeElement === input;
+    })()`);
+    const buttons = await browser.evaluate(`(() => {
+      const dialog = document.querySelector('#floating-dialog');
+      return ['Done', 'Add Usual'].map(text => [...dialog.querySelectorAll('button')]
+        .find(button => button.textContent.trim() === text).getBoundingClientRect().bottom);
+    })()`);
+    assert.ok(buttons.every(bottom => bottom < 360));
+    await browser.clickText('Done', '#floating-dialog');
+    await browser.waitFor("!document.querySelector('#floating-dialog').open");
   });
 });
 
@@ -1505,10 +1588,8 @@ test('Shopping manages Usuals, preserves its filter and input, and shares data w
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
     await browser.clickText('Manage Usuals', '#view-shopping');
-    await browser.waitFor("document.querySelector('#floating-dialog select[aria-label=\"Usual preferred Store\"] option[value=store-whole-foods]')");
     await browser.evaluate(`(() => { const input = document.querySelector('#usual-name'); input.value = 'Oat milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await browser.evaluate(`(() => { const select = document.querySelector('#floating-dialog select[aria-label="Usual preferred Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await browser.waitFor("document.querySelector('#floating-dialog select[aria-label=\"Usual preferred Store\"]')?.value === 'store-whole-foods'");
+    await selectShoppingOption(browser, '#usual-store', 'Whole Foods');
     await browser.clickText('Add Usual', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Oat milk')");
     const usual = fixture.listState().shopping.usuals.find(item => item.name === 'Oat milk');
@@ -1524,8 +1605,10 @@ test('Shopping manages Usuals, preserves its filter and input, and shares data w
     await browser.waitFor("document.querySelector('#floating-dialog [role=group][aria-label*=\"Remove Oat drink\"]')");
     await browser.clickText('Remove Usual', '#floating-dialog');
     await waitForFixtureCondition(() => !fixture.listState().shopping.usuals.some(usual => usual.name === 'Oat drink'));
+    await browser.waitFor("!document.querySelector('#floating-dialog [role=group][aria-label*=\"Remove Oat drink\"]')");
     await browser.evaluate(`(() => { const input = document.querySelector('#usual-name'); input.value = 'Oat milk'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await browser.evaluate(`(() => { const select = document.querySelector('#floating-dialog select[aria-label="Usual preferred Store"]'); select.value = 'store-whole-foods'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await selectShoppingOption(browser, '#usual-store', 'Whole Foods');
+    await browser.waitFor("document.querySelector('#usual-name').form.querySelector('button[type=submit]:enabled')");
     await browser.clickText('Add Usual', '#floating-dialog');
     await browser.waitFor("document.querySelector('#floating-dialog').textContent.includes('Oat milk')");
     const persistedUsual = fixture.listState().shopping.usuals.find(item => item.name === 'Oat milk');
@@ -1590,11 +1673,7 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
     await browser.screenshot(join(tmpdir(), 'homehq-usability-shopping-store-choice.png'));
     assert.equal(fixture.listState().shopping.items.some(item => item.name === 'Oat milk'), false);
 
-    await browser.evaluate(`(() => {
-      const select = document.querySelector('#usual-quick-add-store');
-      select.value = 'store-grocer';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await selectShoppingOption(browser, '#usual-quick-add-store', 'FreshCo');
     await browser.clickText('Add to Store', '#view-shopping');
     await waitForFixtureCondition(() => fixture.listState().shopping.items.some(item => item.name === 'Oat milk'));
     assert.equal(fixture.listState().shopping.items.find(item => item.name === 'Oat milk').storeId, 'store-grocer');
@@ -1602,20 +1681,23 @@ test('Shopping Usual quick adds use a selected Store, a preferred Store, or requ
   });
 });
 
-test('Shopping check-off timer pauses while the page is hidden', async () => {
+test('Shopping check-off persists in the Store list after leaving and reloading', async () => {
   const fixture = await startFixture();
   await withFixtureDashboard(fixture, async browser => {
     await browser.clickText('Shopping', 'nav');
     await browser.waitFor("document.querySelector('#view-shopping [data-item-id=catalog-bananas]')");
+    await browser.clickText('FreshCo', '#view-shopping nav');
     await browser.evaluate("document.querySelector('#view-shopping [data-item-id=catalog-bananas] [data-check]').click()");
     await browser.clickText('Calendar', 'nav');
-    await browser.evaluate('window.homeHQHiddenUntil = Date.now() + 1500');
-    await browser.waitFor('Date.now() >= window.homeHQHiddenUntil');
-    assert.equal(fixture.listState().shopping.items.some(item => item.id === 'catalog-bananas'), true);
-    assert.equal(fixture.calls.some(call => call.path === '/api/shopping/items/check' && call.search.includes('catalog-bananas')), false);
-    await browser.clickText('Shopping', 'nav');
     await waitForFixtureCall(fixture, call => call.path === '/api/shopping/items/check' && call.search.includes('catalog-bananas'));
-    await browser.waitFor("!document.querySelector('#view-shopping [data-item-id=catalog-bananas]')");
+    await waitForFixtureCondition(() => !fixture.listState().shopping.items.some(item => item.id === 'catalog-bananas'));
+    await browser.send('Page.reload', { ignoreCache: true });
+    await browser.waitFor("document.querySelector('nav [data-go=shopping]')");
+    await browser.clickText('Shopping', 'nav');
+    await browser.waitFor("document.querySelector('#view-shopping [aria-label=\"Filter by store\"]').textContent.includes('FreshCo')");
+    await browser.clickText('FreshCo', '#view-shopping nav');
+    await browser.waitFor("document.querySelector('#view-shopping').textContent.includes('Your shopping list is clear')");
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('#view-shopping [data-item-id=catalog-bananas]'))"), false);
   });
 });
 

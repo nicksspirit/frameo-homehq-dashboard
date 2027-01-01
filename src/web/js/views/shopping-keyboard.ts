@@ -1,6 +1,5 @@
 import { useEffect } from 'preact/hooks';
 
-const MIN_VISIBLE_HEIGHT = 280;
 const VIEWPORT_MARGIN = 12;
 
 type SurfaceRef = { current: HTMLElement | null };
@@ -8,17 +7,23 @@ type SurfaceRef = { current: HTMLElement | null };
 function visibleViewport(): { height: number; top: number } {
   const viewport = window.visualViewport;
   return {
-    height: Math.max(MIN_VISIBLE_HEIGHT, Math.min(window.innerHeight, viewport?.height ?? window.innerHeight)),
+    height: Math.min(window.innerHeight, viewport?.height ?? window.innerHeight),
     top: Math.max(0, viewport?.offsetTop ?? 0),
   };
 }
 
-function fitDialogToViewport(surface: HTMLElement): void {
+function fitSurfaceToViewport(surface: HTMLElement): void {
   const { height, top } = visibleViewport();
   surface.style.setProperty('--homehq-visible-height', `${height}px`);
 
   const dialog = surface.closest('dialog');
-  if (!dialog) return;
+  if (!dialog) {
+    surface.toggleAttribute('data-keyboard-constrained', height < 520 && surface.contains(document.activeElement));
+    const bounds = surface.getBoundingClientRect();
+    const scale = surface.offsetWidth ? bounds.width / surface.offsetWidth : 1;
+    surface.style.setProperty('--homehq-surface-height', `${Math.max(0, (top + height - bounds.top - VIEWPORT_MARGIN) / (scale || 1))}px`);
+    return;
+  }
 
   dialog.style.position = 'fixed';
   dialog.style.left = '50%';
@@ -26,7 +31,7 @@ function fitDialogToViewport(surface: HTMLElement): void {
   dialog.style.bottom = 'auto';
   dialog.style.margin = '0';
   dialog.style.transform = 'translateX(-50%)';
-  dialog.style.maxHeight = `${Math.max(MIN_VISIBLE_HEIGHT, height - VIEWPORT_MARGIN * 2)}px`;
+  dialog.style.maxHeight = `${Math.max(0, height - VIEWPORT_MARGIN * 2)}px`;
   dialog.style.overflow = 'hidden';
 }
 
@@ -44,15 +49,15 @@ function keepFocusedControlVisible(surface: HTMLElement): void {
   }
 }
 
-export function useKeyboardSafeSurface(surfaceRef: SurfaceRef): void {
+export function useKeyboardSafeSurface(surfaceRef: SurfaceRef, active = true): void {
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface) return;
+    if (!surface || !active) return;
 
     let frame = 0;
     const update = () => {
       frame = 0;
-      fitDialogToViewport(surface);
+      fitSurfaceToViewport(surface);
       keepFocusedControlVisible(surface);
     };
     const scheduleUpdate = () => {
@@ -73,6 +78,8 @@ export function useKeyboardSafeSurface(surfaceRef: SurfaceRef): void {
       window.removeEventListener('resize', scheduleUpdate);
       surface.removeEventListener('focusin', scheduleUpdate);
       if (frame) cancelAnimationFrame(frame);
+      surface.style.removeProperty('--homehq-surface-height');
+      surface.removeAttribute('data-keyboard-constrained');
 
       const dialog = surface.closest('dialog');
       if (dialog) {
@@ -86,5 +93,5 @@ export function useKeyboardSafeSurface(surfaceRef: SurfaceRef): void {
         dialog.style.removeProperty('overflow');
       }
     };
-  }, [surfaceRef]);
+  }, [surfaceRef, active]);
 }
