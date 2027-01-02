@@ -16,12 +16,14 @@ final class DashboardApiDispatcher {
   private final DashboardServer.PhotoUploadActions upload;
   private final DashboardServer.SettingsActions settings;
   private final DashboardServer.WeatherActions weather;
+  private final ScriptureEndpoint scripture;
   private final String imageToken;
 
   DashboardApiDispatcher(DashboardServer.CalendarActions calendar, DashboardServer.TodoActions todo,
       DashboardServer.ShoppingActions shopping,
       DashboardServer.PhotoActions photos, DashboardServer.PhotoUploadActions upload,
-      DashboardServer.SettingsActions settings, DashboardServer.WeatherActions weather, String imageToken) {
+      DashboardServer.SettingsActions settings, DashboardServer.WeatherActions weather,
+      DashboardServer.Assets assets, String imageToken) {
     this.calendar = Objects.requireNonNull(calendar, "calendar");
     this.todo = Objects.requireNonNull(todo, "todo");
     this.shopping = Objects.requireNonNull(shopping, "shopping");
@@ -29,6 +31,7 @@ final class DashboardApiDispatcher {
     this.upload = Objects.requireNonNull(upload, "upload");
     this.settings = Objects.requireNonNull(settings, "settings");
     this.weather = Objects.requireNonNull(weather, "weather");
+    this.scripture = new ScriptureEndpoint(assets);
     this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
   }
 
@@ -48,6 +51,8 @@ final class DashboardApiDispatcher {
       case CALENDAR_REFRESH:
         calendar.refresh("1".equals(query.get("manual")));
         return ok(calendar.state());
+      case SCRIPTURE_LIST: return scripture.page(query);
+      case SCRIPTURE_WEEKLY: return scripture.weekly(query);
       case PHOTOS: return ok(photos.read(imageToken));
       case PHOTO_FAVOURITE: return favourite(query);
       case PHOTO_DELETE: return delete(query);

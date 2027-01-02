@@ -1,4 +1,4 @@
-import { weeklyScripture } from '../scripture';
+import { retryScripture, scriptureState } from '../scripture';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { memo } from 'preact/compat';
 import { ClockWarning, NoticeboardWeather } from '../weather-ui';
@@ -108,14 +108,19 @@ function ListPreviews({ app }: { app: Dashboard }) {
   const checklist = tasksStore.value.checklist;
   const tasks = checklist?.active ?? [];
   const shopping = shoppingStore.value;
-  const verse = weeklyScripture(dashboardClock.value);
+  const { status, selection, stale } = scriptureState.value;
+  const verse = selection?.passage;
   const groceries = shopping.items.filter(item => !("done" in item && item.done));
   return <section class={styles.register}>
     <section class={styles.group}>
       <header class={styles.groupHeading}><h2>Weekly Scripture</h2>
         <button type="button" onClick={() => app.go('scripture')}>Open verse</button>
       </header>
-      <p class={styles.verse}>{verse.text}</p><p class={styles.verseReference}>{verse.reference} · NIV</p>
+      {verse && <><p class={styles.verse}>{verse.text}</p><p class={styles.verseReference}>{verse.reference} · {verse.translation}</p></>}
+      {stale && <p role="status">Last known verse. The current verse is unavailable.</p>}
+      {!verse && status === 'loading' && <p role="status">Loading weekly Scripture…</p>}
+      {status === 'empty' && <p role="status">No weekly Scripture is available.</p>}
+      {status === 'error' && <p role="status">Weekly Scripture could not be loaded. <button type="button" onClick={retryScripture}>Retry</button></p>}
     </section>
     <div class={styles.divider} aria-hidden="true"><span /></div>
     <section class={styles.group}>

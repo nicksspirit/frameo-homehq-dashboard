@@ -588,6 +588,169 @@
         } ]
       }
     },
+    "/api/scripture" : {
+      "get" : {
+        "tags" : [ "scripture" ],
+        "summary" : "List Scripture passages in collection order",
+        "operationId" : "listScripture",
+        "parameters" : [ {
+          "name" : "offset",
+          "in" : "query",
+          "description" : "Nonnegative decimal offset. Defaults to 0.",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "description" : "Page size from 1 through 100. Defaults to 20.",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^-?[0-9]+$",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScripturePage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid query or unavailable Scripture collection",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScriptureError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Invalid query or unavailable Scripture collection",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScriptureError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
+    "/api/scripture/weekly" : {
+      "get" : {
+        "tags" : [ "scripture" ],
+        "summary" : "Read the passage for the current local Monday-to-Sunday week",
+        "operationId" : "getWeeklyScripture",
+        "responses" : {
+          "200" : {
+            "description" : "Successful JSON response",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScriptureWeekly"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Invalid query or unavailable Scripture collection",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScriptureError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Empty HTTP error response",
+            "content" : {
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "Invalid query or unavailable Scripture collection",
+            "content" : {
+              "application/json; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScriptureError"
+                }
+              },
+              "text/plain; charset=utf-8" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmptyError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HomeHQSession" : [ ]
+        } ]
+      }
+    },
     "/api/photos" : {
       "get" : {
         "tags" : [ "photos" ],
@@ -3675,6 +3838,99 @@
             } ]
           }
         }
+      },
+      "ScripturePassage" : {
+        "required" : [ "id", "reference", "text", "translation" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "translation" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ScripturePage" : {
+        "required" : [ "collectionVersion", "limit", "nextOffset", "offset", "passages", "total" ],
+        "type" : "object",
+        "properties" : {
+          "collectionVersion" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "offset" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "limit" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nextOffset" : {
+            "oneOf" : [ {
+              "type" : "integer",
+              "format" : "int32"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "passages" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ScripturePassage"
+            }
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ScriptureWeekly" : {
+        "required" : [ "collectionVersion", "passage", "weekStart" ],
+        "type" : "object",
+        "properties" : {
+          "collectionVersion" : {
+            "type" : "string"
+          },
+          "weekStart" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "passage" : {
+            "$ref" : "#/components/schemas/ScripturePassage"
+          }
+        },
+        "additionalProperties" : false
+      },
+      "ScriptureError" : {
+        "required" : [ "error" ],
+        "type" : "object",
+        "properties" : {
+          "error" : {
+            "required" : [ "code", "message" ],
+            "type" : "object",
+            "properties" : {
+              "code" : {
+                "type" : "string",
+                "enum" : [ "invalid_query", "scripture_unavailable" ]
+              },
+              "message" : {
+                "type" : "string"
+              }
+            },
+            "additionalProperties" : false
+          }
+        },
+        "additionalProperties" : false
       },
       "PhotosResponse" : {
         "required" : [ "error", "loading", "photos" ],

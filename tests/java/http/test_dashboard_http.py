@@ -1,6 +1,8 @@
 import json
 import http.client
 import pathlib
+import subprocess
+import tempfile
 import unittest
 from urllib.parse import urlsplit
 
@@ -17,6 +19,8 @@ API_OPERATIONS = (
     ("POST", "/api/weather/location/select"),
     ("GET", "/api/calendar"),
     ("POST", "/api/calendar/refresh"),
+    ("GET", "/api/scripture"),
+    ("GET", "/api/scripture/weekly"),
     ("GET", "/api/photos"),
     ("POST", "/api/photos/favourite"),
     ("POST", "/api/photos/delete"),
@@ -54,6 +58,55 @@ class DashboardHttpContractTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.server_context.__exit__(None, None, None)
+
+    def test_scripture_pages_and_weekly_contract(self):
+        status, _, _ = self.server.request("GET", "/api/scripture")
+        self.assertEqual(status, 403)
+
+        def read(path):
+            status, headers, body = self.server.request("GET", path, self.server.api_headers())
+            self.server.validate_response("GET", path, status, headers, body)
+            return status, json.loads(body)
+
+        status, first = read("/api/scripture")
+        self.assertEqual(status, 200)
+        self.assertEqual((first["collectionVersion"], first["total"], first["offset"], first["limit"],
+                          first["nextOffset"]), ("1", 54, 0, 20, 20))
+        status, last = read("/api/scripture?offset=40&limit=20")
+        self.assertEqual((status, len(last["passages"]), last["nextOffset"]), (200, 14, None))
+        status, empty = read("/api/scripture?offset=54")
+        self.assertEqual((status, empty["passages"], empty["nextOffset"]), (200, [], None))
+        status, weekly = read("/api/scripture/weekly")
+        self.assertEqual(status, 200)
+        self.assertEqual(weekly["collectionVersion"], "1")
+        self.assertIn(weekly["passage"], first["passages"] + last["passages"]
+                      + read("/api/scripture?offset=20&limit=20")[1]["passages"])
+        self.assertRegex(weekly["weekStart"], r"^\d{4}-\d{2}-\d{2}$")
+
+        for path in ("/api/scripture?offset=-1", "/api/scripture?limit=0", "/api/scripture?limit=101",
+                     "/api/scripture?offset=9999999999", "/api/scripture?unknown=1",
+                     "/api/scripture/weekly?date=2026-01-01"):
+            with self.subTest(path=path):
+                status, body = read(path)
+                self.assertEqual(status, 400)
+                self.assertEqual(body["error"]["code"], "invalid_query")
+
+    def test_scripture_selection_matches_original_across_calendar_boundaries(self):
+        subprocess.run(["java", "-classpath", self.server.classpath,
+                        "com.amoah.homehq.scripture.ScripturePolicyContract"], check=True)
+
+    def test_scripture_invalid_asset_is_a_controlled_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            asset = pathlib.Path(directory) / "invalid.json"
+            asset.write_text('{"schemaVersion":2,"collectionVersion":"1","passages":[]}', encoding="utf-8")
+            with JavaHttpFixture(scripture_asset=asset) as server:
+                for path in ("/api/scripture", "/api/scripture/weekly"):
+                    status, headers, body = server.request("GET", path, server.api_headers())
+                    self.assertEqual(status, 500)
+                    self.assertEqual(json.loads(body)["error"]["code"], "scripture_unavailable")
+                    server.validate_response("GET", path, status, headers, body)
+                status, _, _ = server.request("GET", "/api/weather", server.api_headers())
+                self.assertEqual(status, 200)
 
     def test_json_operations_keep_their_paths_methods_and_wire_shapes(self):
         requests = (

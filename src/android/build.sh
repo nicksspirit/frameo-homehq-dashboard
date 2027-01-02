@@ -31,6 +31,7 @@ for license in biweekly commons-codec google-rfc-2445; do
 done
 unzip -p "${DEPS[1]}" LICENSES > build/assets/licenses/vinnie.txt
 python3 ../../scripts/stage-calendar-source.py ../../.env build/assets/provisioning/calendar-url
+python3 ../../scripts/stage-scripture.py ../scripture/passages.v1.json build/assets/scripture/passages.v1.json
 python3 ../../scripts/stage-photos.py "${HOMEHQ_PHOTO_SOURCE:-../../data/Photos-1-001}" build/assets/photos
 cp "${DEPS[0]}" build/biweekly-text.jar
 # The calendar uses the text reader. Removing the JSON adapters avoids optional Jackson dependencies.

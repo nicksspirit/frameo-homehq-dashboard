@@ -119,7 +119,10 @@ public final class OpenApiGenerator {
           && ("400".equals(status) || "404".equals(status) || "409".equals(status));
       boolean shoppingOutcome = path.startsWith("/api/shopping")
           && ("400".equals(status) || "404".equals(status) || "409".equals(status));
-      responses.addApiResponse(status, todoOutcome ? todoErrorResponse()
+      boolean scriptureOutcome = path.startsWith("/api/scripture")
+          && ("400".equals(status) || "500".equals(status));
+      responses.addApiResponse(status, scriptureOutcome ? scriptureErrorResponse()
+          : todoOutcome ? todoErrorResponse()
           : shoppingOutcome ? shoppingErrorResponse() : response("EmptyError"));
     }
 
@@ -160,6 +163,13 @@ public final class OpenApiGenerator {
     content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref("ShoppingError")));
     content.addMediaType("text/plain; charset=utf-8", new MediaType().schema(ref("EmptyError")));
     return new ApiResponse().description("Invalid, missing, or conflicting Shopping operation").content(content);
+  }
+
+  private static ApiResponse scriptureErrorResponse() {
+    Content content = new Content();
+    content.addMediaType("application/json; charset=utf-8", new MediaType().schema(ref("ScriptureError")));
+    content.addMediaType("text/plain; charset=utf-8", new MediaType().schema(ref("EmptyError")));
+    return new ApiResponse().description("Invalid query or unavailable Scripture collection").content(content);
   }
 
   private static Schema<?> parameterSchema(String schema) {
@@ -219,6 +229,19 @@ public final class OpenApiGenerator {
         property("start", oneOf(string(), longInteger())), property("end", oneOf(string(), longInteger())),
         property("allDay", bool()), property("color", nullableString()), property("location", nullableString()),
         property("notes", nullableString())), "id", "title", "start", "end", "allDay", "color", "location", "notes"));
+    components.addSchemas("ScripturePassage", required(closed(object(property("id", string()),
+        property("reference", string()), property("translation", string()), property("text", string()))),
+        "id", "reference", "translation", "text"));
+    components.addSchemas("ScripturePage", required(closed(object(property("collectionVersion", string()),
+        property("total", integer()), property("offset", integer()), property("limit", integer()),
+        property("nextOffset", nullable(integer())), property("passages", array(ref("ScripturePassage"))))),
+        "collectionVersion", "total", "offset", "limit", "nextOffset", "passages"));
+    components.addSchemas("ScriptureWeekly", required(closed(object(property("collectionVersion", string()),
+        property("weekStart", string().format("date")), property("passage", ref("ScripturePassage")))),
+        "collectionVersion", "weekStart", "passage"));
+    ObjectSchema scriptureError = required(closed(object(property("code", string()._enum(
+        Arrays.asList("invalid_query", "scripture_unavailable"))), property("message", string()))), "code", "message");
+    components.addSchemas("ScriptureError", required(closed(object(property("error", scriptureError))), "error"));
     components.addSchemas("PhotosResponse", required(closed(object(property("photos", array(ref("Photo"))),
         property("loading", bool()), property("error", nullableString()))),
         "photos", "loading", "error"));

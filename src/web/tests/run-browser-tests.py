@@ -56,7 +56,7 @@ def main() -> int:
             pattern = environment.get("HOMEHQ_BROWSER_TEST_PATTERN")
             if pattern:
                 test_command.extend(["--test-name-pattern", pattern])
-            test_command.extend(["tests/css-production.test.mjs", "tests/weather-ui.test.mjs"])
+            test_command.extend(["tests/css-production.test.mjs", "tests/weather-ui.test.mjs", "tests/scripture-ui.test.mjs"])
             run(test_command, env=environment)
     except subprocess.CalledProcessError as failure:
         return failure.returncode or 1
