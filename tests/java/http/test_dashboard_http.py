@@ -91,6 +91,29 @@ class DashboardHttpContractTests(unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertEqual(body["error"]["code"], "invalid_query")
 
+    def test_scripture_rejects_ambiguous_query_fields(self):
+        paths = (
+            "/api/scripture?bogus",
+            "/api/scripture/weekly?date",
+            "/api/scripture?offset=0&offset=1",
+            "/api/scripture?limit=1&",
+            "/api/scripture?=1",
+        )
+
+        for path in paths:
+            with self.subTest(path=path):
+                status, _, body = self.server.request("GET", path, self.server.api_headers())
+
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)["error"]["code"], "invalid_query")
+
+    def test_scripture_accepts_empty_queries(self):
+        for path in ("/api/scripture?", "/api/scripture/weekly?"):
+            with self.subTest(path=path):
+                status, _, _ = self.server.request("GET", path, self.server.api_headers())
+
+                self.assertEqual(status, 200)
+
     def test_scripture_selection_matches_original_across_calendar_boundaries(self):
         subprocess.run(["java", "-classpath", self.server.classpath,
                         "com.amoah.homehq.scripture.ScripturePolicyContract"], check=True)

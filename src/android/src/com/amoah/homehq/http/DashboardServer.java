@@ -217,7 +217,10 @@ public final class DashboardServer implements AutoCloseable {
       status(output, "403 Forbidden");
       return;
     }
-    Result<Map<String, String>, QueryValueDecoder.Error> parsedQuery = HttpRequestParser.query(uri.getRawQuery());
+    boolean scripture = "/api/scripture".equals(uri.getRawPath())
+        || "/api/scripture/weekly".equals(uri.getRawPath());
+    Result<Map<String, String>, QueryValueDecoder.Error> parsedQuery =
+        HttpRequestParser.query(uri.getRawQuery(), scripture);
     if (!parsedQuery.isOk()) {
       status(output, "400 Bad Request");
       return;

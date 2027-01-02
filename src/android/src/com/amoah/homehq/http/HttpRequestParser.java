@@ -49,10 +49,17 @@ final class HttpRequestParser {
   }
 
   static Result<Map<String, String>, QueryValueDecoder.Error> query(String text) {
+    return query(text, false);
+  }
+
+  static Result<Map<String, String>, QueryValueDecoder.Error> query(String text, boolean requireUniqueFields) {
     Map<String, String> values = new HashMap<>();
-    if (text == null) return Result.ok(Collections.unmodifiableMap(values));
-    for (String field : text.split("&")) {
+    if (text == null || text.isEmpty()) return Result.ok(Collections.unmodifiableMap(values));
+    for (String field : text.split("&", requireUniqueFields ? -1 : 0)) {
       String[] pair = field.split("=", 2);
+      if (requireUniqueFields && (pair.length != 2 || pair[0].isEmpty() || values.containsKey(pair[0]))) {
+        return Result.ok(Collections.singletonMap("", ""));
+      }
       if (pair.length != 2) continue;
       Result<String, QueryValueDecoder.Error> value = QueryValueDecoder.decodePercentEncoded(pair[1]);
       if (!value.isOk()) return Result.err(value.error);
