@@ -6,6 +6,7 @@ import java.util.TimeZone;
 
 public final class CalendarProjectionContract {
   public static void main(String[] args) throws Exception {
+    verifyPeriodDates();
     TimeZone zone = TimeZone.getTimeZone("America/New_York");
     Calendar from = Calendar.getInstance(zone);
     from.clear();
@@ -33,6 +34,26 @@ public final class CalendarProjectionContract {
         "daily recurrence follows spring DST transition");
     check(third.startMillis - second.startMillis == 24L * 60 * 60 * 1000,
         "daily recurrence returns to a 24-hour interval");
+  }
+
+  private static void verifyPeriodDates() throws Exception {
+    TimeZone zone = TimeZone.getTimeZone("UTC");
+    Calendar start = Calendar.getInstance(zone);
+    start.clear();
+    start.set(2025, Calendar.JANUARY, 1);
+    Calendar end = (Calendar) start.clone();
+    end.add(Calendar.DATE, 7);
+    String source = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+        + "BEGIN:VEVENT\r\nUID:period\r\nDTSTART:20250101T140000Z\r\n"
+        + "DURATION:PT1H\r\nRDATE;VALUE=PERIOD:20250103T140000Z/20250103T170000Z,"
+        + "20250104T140000Z/PT2H\r\nSUMMARY:Period\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    List<CalendarOccurrence> events = new CalendarEvents(source, zone)
+        .project(start.getTimeInMillis(), end.getTimeInMillis());
+    check(events.size() == 3, "period dates add two occurrences");
+    check(find(events, "Period", 1).endMillis - find(events, "Period", 1).startMillis
+        == 3L * 60 * 60 * 1000, "period explicit end is preserved");
+    check(find(events, "Period", 2).endMillis - find(events, "Period", 2).startMillis
+        == 2L * 60 * 60 * 1000, "period duration is preserved");
   }
 
   private static CalendarOccurrence find(List<CalendarOccurrence> values, String title) {
