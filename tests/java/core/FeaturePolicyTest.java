@@ -11,6 +11,7 @@ public final class FeaturePolicyTest {
     enforcesFavouriteLimitWithoutBlockingRemoval();
     validatesPhotoUploadLimits();
     schedulesWeatherRefreshFromExplicitInputs();
+    boundsWeatherConnectionRetries();
   }
 
   private static void validatesPhotoIdsAndDeletionSeeding() {
@@ -54,6 +55,16 @@ public final class FeaturePolicyTest {
     equal(WeatherPolicy.Action.FETCH, due.action());
     equal(WeatherPolicy.Reason.NOT_DUE, deferred.reason());
     equal(WeatherPolicy.Action.FETCH, manual.action());
+  }
+
+  private static void boundsWeatherConnectionRetries() {
+    long normalInterval = 1_800_000;
+    equal(normalInterval, WeatherPolicy.connectionRetryDelay(0, normalInterval));
+    equal(15_000L, WeatherPolicy.connectionRetryDelay(1, normalInterval));
+    equal(60_000L, WeatherPolicy.connectionRetryDelay(2, normalInterval));
+    equal(180_000L, WeatherPolicy.connectionRetryDelay(3, normalInterval));
+    equal(normalInterval, WeatherPolicy.connectionRetryDelay(4, normalInterval));
+    equal(normalInterval, WeatherPolicy.connectionRetryDelay(5, normalInterval));
   }
 
   private static WeatherPolicy.RefreshInput refreshInput(boolean active, boolean loading,

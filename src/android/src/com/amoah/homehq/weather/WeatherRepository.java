@@ -6,6 +6,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -63,7 +64,8 @@ public final class WeatherRepository implements AutoCloseable {
   private boolean requesting;
   private boolean updatingLocation;
   private boolean searching;
-  private long nextRefreshAt;
+  private long nextRefreshElapsedAt;
+  private final WeatherPolicy.RetrySchedule retries = new WeatherPolicy.RetrySchedule();
   private int generation;
   private boolean closed;
   private WeatherOperationTicket unitTicket;
@@ -92,7 +94,7 @@ public final class WeatherRepository implements AutoCloseable {
       scheduled = null;
       return;
     }
-    if (resumed) nextRefreshAt = 0;
+    if (resumed) nextRefreshElapsedAt = 0;
     schedule();
   }
 
@@ -135,23 +137,34 @@ public final class WeatherRepository implements AutoCloseable {
   }
 
   public synchronized void refresh(boolean manual) {
-    long now = System.currentTimeMillis();
+    long now = SystemClock.elapsedRealtime();
     WeatherPolicy.RefreshInput input = new WeatherPolicy.RefreshInput(
         active && !closed,
         loading,
         manual,
-        nextRefreshAt,
+        nextRefreshElapsedAt,
         now,
         requesting,
         updatingLocation);
     WeatherPolicy.RefreshPlan plan = WeatherPolicy.planRefresh(input);
     if (plan.action() == WeatherPolicy.Action.SKIP) return;
+    retries.beginRequest();
     requesting = true;
     snapshot = null;
     error = null;
     schedule();
     int operation = ++generation;
-    worker.execute(() -> updateWeather(operation, now));
+    long attemptAt = System.currentTimeMillis();
+    worker.execute(() -> updateWeather(operation, attemptAt));
+  }
+
+  public synchronized void networkAvailable() {
+    if (closed || !active || updatingLocation) return;
+    boolean connectionFailed = error != null && INTERNET.equals(published.failureCategory);
+    if (retries.onNetworkAvailable(loading || requesting, connectionFailed)) {
+      nextRefreshElapsedAt = 0;
+      schedule();
+    }
   }
 
   public synchronized void updateLocation(OperationCallback callback) {
@@ -435,6 +448,7 @@ public final class WeatherRepository implements AutoCloseable {
         if (closed) return;
         loading = false;
         error = failure.publicMessage;
+        nextRefreshElapsedAt = nextFailureAttempt(failure.category);
         recordFailure(failure.category, failure.technical);
         schedule();
       }
@@ -495,7 +509,7 @@ public final class WeatherRepository implements AutoCloseable {
       if (closed || operation != generation) return;
       snapshot = null;
       error = failure.publicMessage;
-      nextRefreshAt = System.currentTimeMillis() + REFRESH_INTERVAL_MS;
+      nextRefreshElapsedAt = nextFailureAttempt(failure.category);
       recordFailure(failure.category, failure.technical);
       requesting = false;
       schedule();
@@ -504,9 +518,10 @@ public final class WeatherRepository implements AutoCloseable {
 
   private synchronized void publish(WeatherSnapshot weather, Location location, long attemptAt) {
     if (closed) return;
+    retries.afterSuccess();
     snapshot = weather;
     error = null;
-    nextRefreshAt = attemptAt + REFRESH_INTERVAL_MS;
+    nextRefreshElapsedAt = SystemClock.elapsedRealtime() + REFRESH_INTERVAL_MS;
     ContentValues values = new ContentValues();
     values.put("last_success_at", attemptAt);
     values.put("last_attempt_at", attemptAt);
@@ -515,6 +530,11 @@ public final class WeatherRepository implements AutoCloseable {
     values.put("failure_at", 0);
     database.getWritableDatabase().update("weather_preferences", values, "id=1", null);
     published = new State(published, published.location, attemptAt, attemptAt, null, null);
+  }
+
+  private long nextFailureAttempt(String category) {
+    return retries.afterFailure(INTERNET.equals(category), SystemClock.elapsedRealtime(),
+        REFRESH_INTERVAL_MS);
   }
 
   private synchronized void recordFailure(String category, String detail) {
@@ -613,8 +633,8 @@ public final class WeatherRepository implements AutoCloseable {
     if (scheduled != null) scheduled.cancel(false);
     scheduled = null;
     if (closed || !active || loading) return;
-    long now = System.currentTimeMillis();
-    long delay = Math.max(0, nextRefreshAt - now);
+    long now = SystemClock.elapsedRealtime();
+    long delay = Math.max(0, nextRefreshElapsedAt - now);
     scheduled = worker.schedule(() -> refresh(false), delay, TimeUnit.MILLISECONDS);
   }
 
@@ -791,7 +811,8 @@ public final class WeatherRepository implements AutoCloseable {
       } catch (WeatherFailure failure) {
         throw failure;
       } catch (IOException failure) {
-        throw new WeatherFailure(INTERNET, "Weather service unavailable.", failure.toString());
+        String category = WeatherPolicy.isConnectionFailure(failure) ? INTERNET : UNAVAILABLE;
+        throw new WeatherFailure(category, "Weather service unavailable.", failure.toString());
       } catch (JSONException | RuntimeException failure) {
         throw new WeatherFailure(UNAVAILABLE, "Weather service unavailable.", failure.toString());
       }
@@ -850,7 +871,7 @@ public final class WeatherRepository implements AutoCloseable {
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/json");
         int status = connection.getResponseCode();
-        if (status != 200) throw new IOException("Provider HTTP " + status);
+        WeatherPolicy.requireSuccessfulResponse(status);
         try (InputStream input = connection.getInputStream()) {
           ByteArrayOutputStream bytes = new ByteArrayOutputStream();
           byte[] buffer = new byte[8192];

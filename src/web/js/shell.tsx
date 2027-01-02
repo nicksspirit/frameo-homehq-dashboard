@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { dashboardClock } from './dashboard-clock';
+import { displaySchedule } from './display-settings';
 import type { Dashboard } from './calendar-types';
 import { transitionShell, initialShellState, type PageView, type ShellState } from './core/shell-state';
 import { initialClockGestureState, transitionClockGesture } from './core/clock-gesture';
@@ -193,13 +194,16 @@ function DashboardShell({ app }: { app: Dashboard }) {
       >
       <Screensaver app={app} screen="ambient" />
     </button>}
-    {state.displayMode === 'night' && <button ref={nightLayer} id="night" type="button" class={styles.nightLayer} aria-label="Open Night dashboard"
+    {state.displayMode === 'night' && <><button ref={nightLayer} id="night" type="button" class={styles.nightLayer} aria-label="Open Night dashboard"
       onClick={() => app.wakeNight()}
       onKeyDown={event => {
         if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
         event.preventDefault();
         app.wakeNight();
-      }}><Screensaver app={app} screen="night" /></button>}
+      }}><Screensaver app={app} screen="night" /></button>
+      <button type="button" class={styles.showNightPhotos} onClick={() => app.showPhotosForNight()}>
+        Show photos · {displaySchedule.value.manualAmbientMinutes} min
+      </button></>}
   </div>;
 }
 

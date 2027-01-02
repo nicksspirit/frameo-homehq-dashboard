@@ -39,6 +39,7 @@ import type { DisplayMode, FloatingView, PageView, ToastIcon } from './core/shel
 export interface Dashboard {
   mode: DisplayMode;
   now(): Date;
+  elapsedNow(): number;
   dayStart(date: Date): Date;
   addDays(date: Date, days: number): Date;
   sameDay(left: Date, right: Date): boolean;
@@ -49,6 +50,7 @@ export interface Dashboard {
   resetIdle(): void;
   setMode(mode: DisplayMode): void;
   openScreensaver(): void;
+  showPhotosForNight(): void;
   wakeAmbient(): void;
   wakeNight(): void;
   openFloatingView(view: FloatingView): void;

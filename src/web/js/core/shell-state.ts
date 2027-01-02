@@ -22,6 +22,7 @@ export interface ShellState {
   floatingView: FloatingView;
   displayMode: DisplayMode;
   idleSeconds: number;
+  manualAmbientUntil: number | null;
   toast: { message: string; tone: string; icon?: ToastIcon; undo?: () => void } | null;
 }
 
@@ -30,9 +31,10 @@ export type ShellAction =
   | { type: 'open-floating'; view: FloatingView }
   | { type: 'close-floating' }
   | { type: 'set-display'; mode: DisplayMode }
+  | { type: 'start-manual-ambient'; until: number }
   | { type: 'wake-ambient' }
   | { type: 'wake-night' }
-  | { type: 'idle-tick'; scheduledMode: 'ambient' | 'night'; homeAfter: number; saverAfter: number; photoUploadActive?: boolean }
+  | { type: 'idle-tick'; scheduledMode: 'ambient' | 'night'; now?: number; homeAfter: number; saverAfter: number; photoUploadActive?: boolean }
   | { type: 'activity' }
   | { type: 'toast'; toast: ShellState['toast'] };
 
@@ -41,6 +43,7 @@ export const initialShellState: ShellState = {
   floatingView: { kind: 'none' },
   displayMode: 'day',
   idleSeconds: 0,
+  manualAmbientUntil: null,
   toast: null,
 };
 
@@ -56,15 +59,23 @@ export function transitionShell(state: ShellState, action: ShellAction): ShellSt
       return {
         ...state,
         displayMode: action.mode,
+        manualAmbientUntil: null,
         ...(action.mode === 'ambient' || action.mode === 'night'
           ? { pageView: 'home' as const, floatingView: { kind: 'none' } as const }
           : {}),
       };
+    case 'start-manual-ambient':
+      return { ...state, pageView: 'home', displayMode: 'ambient', floatingView: { kind: 'none' },
+        idleSeconds: 0, manualAmbientUntil: action.until };
     case 'wake-ambient':
-      return { ...state, pageView: 'home', displayMode: 'day', floatingView: { kind: 'none' }, idleSeconds: 0 };
+      return { ...state, pageView: 'home', displayMode: 'day', floatingView: { kind: 'none' }, idleSeconds: 0, manualAmbientUntil: null };
     case 'wake-night':
       return { ...state, displayMode: 'nightdash', floatingView: { kind: 'none' }, idleSeconds: 0 };
     case 'idle-tick': {
+      if (state.manualAmbientUntil !== null) {
+        if (action.now !== undefined && action.now < state.manualAmbientUntil) return state;
+        state = { ...state, manualAmbientUntil: null };
+      }
       if (action.photoUploadActive && state.floatingView.kind === 'photo-upload' && state.displayMode === 'day') {
         return state.idleSeconds ? { ...state, idleSeconds: 0 } : state;
       }

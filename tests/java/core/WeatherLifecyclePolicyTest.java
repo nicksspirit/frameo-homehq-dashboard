@@ -2,6 +2,7 @@ package com.amoah.homehq.weather;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class WeatherLifecyclePolicyTest {
@@ -14,6 +15,100 @@ public final class WeatherLifecyclePolicyTest {
     operationTicketCancelsAfterShutdown();
     cancellationIsATypedFailure();
     locationOutcomesClassifyTimeoutAndInternet();
+    providerResponsesDoNotTriggerConnectionRetries();
+    startupRecoversAfterConnectionReturns();
+    clockRollbackDoesNotDelayRecovery();
+    networkReturnRetriesOnlyFailedConnections();
+  }
+
+  private static void networkReturnRetriesOnlyFailedConnections() {
+    WeatherPolicy.RetrySchedule retries = new WeatherPolicy.RetrySchedule();
+    long now = 100_000;
+    long interval = 1_800_000;
+    equal(false, retries.onNetworkAvailable(false, false), "healthy weather needs no retry");
+    equal(true, retries.onNetworkAvailable(false, true), "failed connection retries on return");
+    retries.beginRequest();
+    equal(false, retries.onNetworkAvailable(true, false), "in-flight request is not duplicated");
+    equal(now, retries.afterFailure(true, now, interval), "in-flight failure retries after network returns");
+    retries.beginRequest();
+    equal(now + 60_000, retries.afterFailure(true, now, interval), "repeated failure uses bounded delay");
+    retries.beginRequest();
+    retries.onNetworkAvailable(true, false);
+    equal(now + interval, retries.afterFailure(false, now, interval), "provider failure does not retry on network return");
+    retries.beginRequest();
+    retries.onNetworkAvailable(true, false);
+    retries.afterSuccess();
+    equal(now + 15_000, retries.afterFailure(true, now, interval), "success clears pending network retry");
+  }
+
+  private static void clockRollbackDoesNotDelayRecovery() {
+    WeatherPolicy.RetrySchedule retries = new WeatherPolicy.RetrySchedule();
+    long elapsedAtFailure = 100_000;
+    long wallAtFailure = 1_800_000_000_000L;
+    long deadline = retries.afterFailure(true, elapsedAtFailure, 1_800_000);
+    long wallAtRetry = wallAtFailure - 3_600_000;
+    long elapsedAtRetry = elapsedAtFailure + 15_000;
+    equal(true, wallAtRetry < wallAtFailure, "the wall clock moved backward");
+    equal(WeatherPolicy.Action.FETCH, refreshPlan(true, false, deadline, elapsedAtRetry).action(),
+        "elapsed time makes the retry due after a wall clock rollback");
+  }
+
+  private static void startupRecoversAfterConnectionReturns() {
+    WeatherPolicy.RetrySchedule retries = new WeatherPolicy.RetrySchedule();
+    long normalInterval = 1_800_000;
+    long now = 1_000_000;
+    long deadline = retries.afterFailure(true, now, normalInterval);
+    equal(now + 15_000, deadline, "startup connection failure schedules the first retry");
+    equal(WeatherPolicy.Reason.NOT_DUE, refreshPlan(true, false, deadline, deadline - 1).reason(),
+        "retry waits until its deadline");
+    equal(WeatherPolicy.Action.FETCH, refreshPlan(true, false, deadline, deadline).action(),
+        "retry runs when due");
+    now = deadline;
+    deadline = retries.afterFailure(true, now, normalInterval);
+    equal(now + 60_000, deadline, "second connection failure delays the retry");
+    now = deadline;
+    deadline = retries.afterFailure(true, now, normalInterval);
+    equal(now + 180_000, deadline, "third connection failure delays the retry");
+    equal(WeatherPolicy.Reason.INACTIVE, refreshPlan(false, false, deadline, deadline).reason(),
+        "paused dashboard does not retry");
+    equal(WeatherPolicy.Reason.LOADING, refreshPlan(true, true, deadline, deadline).reason(),
+        "loading dashboard does not retry");
+    now = deadline;
+    deadline = retries.afterFailure(true, now, normalInterval);
+    equal(now + normalInterval, deadline, "persistent failures use the normal interval");
+    retries.afterSuccess();
+    equal(now + 15_000, retries.afterFailure(true, now, normalInterval),
+        "successful recovery resets the retry sequence");
+    equal(now + normalInterval, retries.afterFailure(false, now, normalInterval),
+        "provider failure uses the normal interval");
+    equal(now + 15_000, retries.afterFailure(true, now, normalInterval),
+        "provider failure resets the connection retry sequence");
+  }
+
+  private static WeatherPolicy.RefreshPlan refreshPlan(boolean active, boolean loading,
+      long deadline, long now) {
+    return WeatherPolicy.planRefresh(new WeatherPolicy.RefreshInput(active, loading, false,
+        deadline, now, false, false));
+  }
+
+  private static void providerResponsesDoNotTriggerConnectionRetries() {
+    try {
+      WeatherPolicy.requireSuccessfulResponse(200);
+    } catch (WeatherPolicy.ProviderResponseException failure) {
+      throw new AssertionError("A successful response must be accepted", failure);
+    }
+    for (int status : new int[]{404, 429, 500, 503}) {
+      try {
+        WeatherPolicy.requireSuccessfulResponse(status);
+        throw new AssertionError("An unsuccessful response must be rejected");
+      } catch (WeatherPolicy.ProviderResponseException failure) {
+        equal(false, WeatherPolicy.isConnectionFailure(failure), "provider response is not a connection failure");
+        equal("Provider HTTP " + status, failure.getMessage(), "provider status is retained");
+      }
+    }
+    equal(true, WeatherPolicy.isConnectionFailure(new UnknownHostException()), "DNS failure can retry");
+    equal(true, WeatherPolicy.isConnectionFailure(new SocketTimeoutException()), "timeout can retry");
+    equal(true, WeatherPolicy.isConnectionFailure(new IOException()), "transport failure can retry");
   }
 
   private static void lookupOwnsWritesOnlyWhileActiveAndCurrent() {

@@ -236,6 +236,11 @@ function QuickSettings({ app, active }: { app: Dashboard; active: boolean }) {
         <section class={styles.settingField}><label for="night-start">Night display</label><p>Time to switch to the dim clock display.</p>
           <input id="night-start" type="time" required value={draft.night} onInput={event => setDraft({ ...draft, night: event.currentTarget.value })} />
         </section>
+        <section class={styles.settingField}><label for="manual-ambient-minutes">Night photo duration</label>
+          <p>Minutes to show photos after you select Show photos at night.</p>
+          <input id="manual-ambient-minutes" type="number" min="1" max="120" required value={draft.manualAmbientMinutes || ''}
+            onInput={event => setDraft({ ...draft, manualAmbientMinutes: Number(event.currentTarget.value) })} />
+        </section>
       </div>
       <footer class={styles.quickSettingsSave}><p><strong>Local time</strong> Times follow the Frameo’s time zone.</p>
         <div><button type="submit" class={`${styles.pButton} p-button ${styles.settingsPrimary}`}>Save display</button>

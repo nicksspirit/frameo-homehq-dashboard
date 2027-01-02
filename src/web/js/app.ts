@@ -1,4 +1,4 @@
-import { scheduledMode, screensaverDelay } from './display-settings';
+import { displaySchedule, scheduledMode, screensaverDelay } from './display-settings';
 import { startIdleClock, type IdleScheduler } from './core/idle';
 import { mountDashboardShell, dispatchShell, currentShellState } from './shell';
 import { dashboardClock } from './dashboard-clock';
@@ -13,11 +13,13 @@ const runtimeSetters = new WeakMap<Dashboard, (now: Date) => void>();
 
 export function createDashboard(): Dashboard {
   let runtimeNow = () => new Date();
+  let elapsedNow = () => performance.now();
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   const app: Dashboard = {
     mode: 'day',
     now: () => runtimeNow(),
+    elapsedNow: () => elapsedNow(),
     dayStart(date) { const result = new Date(date); result.setHours(0, 0, 0, 0); return result; },
     addDays(date, count) { const result = new Date(date); result.setDate(result.getDate() + count); return result; },
     sameDay(left, right) {
@@ -46,6 +48,11 @@ export function createDashboard(): Dashboard {
       app.resetIdle();
       app.setMode(scheduledMode(app.now()));
     },
+    showPhotosForNight() {
+      const until = app.elapsedNow() + displaySchedule.value.manualAmbientMinutes * 60000;
+      dispatchShell({ type: 'start-manual-ambient', until });
+      app.mode = currentShellState().displayMode;
+    },
     wakeAmbient() { dispatchShell({ type: 'wake-ambient' }); app.mode = currentShellState().displayMode; },
     wakeNight() { dispatchShell({ type: 'wake-night' }); app.mode = currentShellState().displayMode; },
     openFloatingView(view) { dispatchShell({ type: 'open-floating', view }); },
@@ -66,7 +73,10 @@ export function createDashboard(): Dashboard {
       rel(date) { const difference = Math.round((app.dayStart(date).getTime() - app.dayStart(app.now()).getTime()) / 864e5); return difference === 0 ? 'Today' : difference === 1 ? 'Tomorrow' : difference === -1 ? 'Yesterday' : days[date.getDay()]; },
     },
   };
-  runtimeSetters.set(app, now => { runtimeNow = () => new Date(now); });
+  runtimeSetters.set(app, now => {
+    runtimeNow = () => new Date(now);
+    elapsedNow = () => now.getTime();
+  });
 
   return app;
 }
@@ -85,7 +95,7 @@ export function startDashboard(app: Dashboard, idleScheduler?: IdleScheduler) {
       dashboardClock.value = now;
     }
     const previousPage = currentShellState().pageView;
-    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), homeAfter: 60,
+    dispatchShell({ type: 'idle-tick', scheduledMode: scheduledMode(now), now: app.elapsedNow(), homeAfter: 60,
       saverAfter: screensaverDelay(), photoUploadActive: frameUploadIsActive() });
     const state = currentShellState();
     app.mode = state.displayMode;

@@ -10,6 +10,7 @@ import { onHostSessionReady } from '../host-session';
 import { shellState } from '../shell';
 import { dashboardClock } from '../dashboard-clock';
 import { greetingAt, greetingSettings } from '../greeting-settings';
+import { initialClockGestureState, transitionClockGesture } from '../core/clock-gesture';
 import styles from './noticeboard.module.css';
 
 
@@ -150,6 +151,10 @@ function ListPreviews({ app }: { app: Dashboard }) {
 }
 
 export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Dashboard; active: boolean }) {
+  const clockGesture = useRef(initialClockGestureState);
+  const clockPointer = useRef<number | null>(null);
+  const clockPressedAt = useRef(0);
+  const clockReady = useRef(false);
   const lastActiveClock = useRef(app.now());
   const now = active ? dashboardClock.value : lastActiveClock.current;
   if (active) lastActiveClock.current = now;
@@ -171,8 +176,47 @@ export const Noticeboard = memo(function Noticeboard({ app, active }: { app: Das
       <section class={styles.feature} aria-label="Today at a glance">
         <header class={styles.clock}>
           <button type="button" class={styles.clockTime} data-testid="today-clock" title="Double-tap to start the screensaver"
-            onDblClick={() => app.openScreensaver()}
-            onClick={event => { if (event.detail === 0) app.openScreensaver(); }}>
+            onPointerDown={event => {
+              if (event.button === 0 && event.isPrimary) {
+                clockReady.current = false;
+                clockPointer.current = event.pointerId;
+                clockPressedAt.current = performance.now();
+              }
+            }}
+            onPointerUp={event => {
+              if (clockPointer.current !== event.pointerId) return;
+              clockPointer.current = null;
+              const now = performance.now();
+              if (now - clockPressedAt.current >= 800) {
+                clockGesture.current = initialClockGestureState;
+                return;
+              }
+              const transition = transitionClockGesture(clockGesture.current, { type: 'tap', now });
+              clockGesture.current = transition.state;
+              clockReady.current = transition.effect === 'open-screensaver';
+            }}
+            onPointerCancel={() => {
+              clockPointer.current = null;
+              clockGesture.current = initialClockGestureState;
+              clockReady.current = false;
+            }}
+            onPointerLeave={() => {
+              if (clockPointer.current !== null) {
+                clockPointer.current = null;
+                clockGesture.current = initialClockGestureState;
+              }
+            }}
+            onKeyDown={event => {
+              if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return;
+              event.preventDefault();
+              app.openScreensaver();
+            }}
+            onClick={event => {
+              if (event.detail === 0 || clockReady.current) {
+                clockReady.current = false;
+                app.openScreensaver();
+              }
+            }}>
             {app.fmt.time(now, false)}<span>{app.fmt.ampm(now)}</span>
           </button>
           {greeting && <p class={styles.greeting} data-testid="noticeboard-greeting">

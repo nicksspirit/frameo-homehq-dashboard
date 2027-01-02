@@ -44,6 +44,7 @@ Replace the legacy frontend with one strict-TypeScript Preact and `@preact/signa
 - Enter Ambient or Night after the configured screensaver delay. The default delay is 2 minutes.
 - Return from Night Dashboard to the scheduled Screensaver after 20 seconds of idle time.
 - Use Ambient during the configured daytime hours and Night during the configured nighttime hours. Apply the schedule on entry and while the Screensaver is active.
+- Offer Show photos on the Night screensaver. Keep Ambient active for the saved Night photo duration, which defaults to 30 minutes and accepts 1–120 minutes. At the end of the duration, apply the current schedule. Waking Ambient cancels the temporary duration and returns to Today.
 - Preserve immediate touch navigation, keyboard activation, URL hashes, the long-press clock control, double-tap Screensaver entry, and the exit path to the Frameo launcher or Android settings.
 
 ### State boundaries

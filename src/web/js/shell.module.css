@@ -152,6 +152,8 @@
 .ambientLayer, .nightLayer { position: absolute; z-index: 70; inset: 0; width: 100%; height: 100%; }
 .ambientLayer { background: #000; color: #fff; cursor: pointer; }
 .nightLayer { display: grid; place-items: center; border: 0; background: #000; color: #fff; cursor: pointer; }
+.showNightPhotos { position: absolute; z-index: 71; right: 24px; bottom: 24px; min-height: 48px; padding: 0 18px; border: 1px solid #a33327; border-radius: 8px; background: #160807; color: #e85b48; font-size: 16px; cursor: pointer; }
+.showNightPhotos:focus-visible { outline: 2px solid #e85b48; outline-offset: 3px; }
 .ambientLayer:focus-visible, .nightLayer:focus-visible { outline: 3px solid var(--alert); outline-offset: -6px; }
 
 .dialogClose {

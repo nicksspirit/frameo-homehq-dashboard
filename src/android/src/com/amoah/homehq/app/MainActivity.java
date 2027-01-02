@@ -38,6 +38,7 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
@@ -132,6 +133,8 @@ public class MainActivity extends Activity {
   private volatile ClockRepository.ClockStatus clockStatus;
   private ClockStatusWorker clockWorker;
   private boolean wifiWasConnected;
+  private boolean weatherNetworkValidated;
+  private boolean weatherNetworkCallbackRegistered;
   private String settingsReturnPage;
   private Button menuButton;
   private Thread bootanimThread;
@@ -205,6 +208,37 @@ public class MainActivity extends Activity {
       handler.post(retry);
     }
   };
+
+  private final ConnectivityManager.NetworkCallback weatherNetworkCallback =
+      new ConnectivityManager.NetworkCallback() {
+        @Override public void onAvailable(Network network) {
+          handler.post(MainActivity.this::updateWeatherConnectivity);
+        }
+
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
+          handler.post(MainActivity.this::updateWeatherConnectivity);
+        }
+
+        @Override public void onLost(Network network) {
+          handler.post(MainActivity.this::updateWeatherConnectivity);
+        }
+      };
+
+  private boolean weatherInternetValidated() {
+    ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    if (manager == null) return false;
+    Network active = manager.getActiveNetwork();
+    NetworkCapabilities capabilities = active == null ? null : manager.getNetworkCapabilities(active);
+    return capabilities != null && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+  }
+
+  private void updateWeatherConnectivity() {
+    if (!weatherNetworkCallbackRegistered) return;
+    boolean validated = weatherInternetValidated();
+    if (resumed && validated && !weatherNetworkValidated && weather != null) weather.networkAvailable();
+    weatherNetworkValidated = validated;
+  }
 
   // While the sign-in page is up, check every few seconds whether the frame is online yet.
   private final Runnable portalCheck = this::checkPortal;
@@ -433,6 +467,12 @@ public class MainActivity extends Activity {
     IntentFilter connectivity = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
     connectivity.addAction(Intent.ACTION_TIME_CHANGED); // network time arrived after a power cut
     registerReceiver(networkChange, connectivity);
+    ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+    if (manager != null) {
+      manager.registerNetworkCallback(new NetworkRequest.Builder()
+          .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), weatherNetworkCallback);
+      weatherNetworkCallbackRegistered = true;
+    }
   }
 
   @Override
@@ -448,6 +488,7 @@ public class MainActivity extends Activity {
     wifiWasConnected = wifiConnected();
     calendar.active(true);
     weather.active(true);
+    weatherNetworkValidated = weatherInternetValidated();
     refreshClockStatus(false);
     calendar.refresh(false, false);
     web.resumeTimers();
@@ -1327,6 +1368,11 @@ public class MainActivity extends Activity {
   protected void onDestroy() {
     removeReturnButton();
     unregisterReceiver(networkChange);
+    if (weatherNetworkCallbackRegistered) {
+      weatherNetworkCallbackRegistered = false;
+      ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+      if (manager != null) manager.unregisterNetworkCallback(weatherNetworkCallback);
+    }
     handler.removeCallbacksAndMessages(null);
     rebindHandler.removeCallbacks(checkNavigationBinding);
     portalWorker.shutdownNow();

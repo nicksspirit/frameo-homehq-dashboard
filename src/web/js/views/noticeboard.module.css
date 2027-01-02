@@ -34,7 +34,7 @@
   background: var(--p-accent);
 }
 .clock { display: flex; justify-content: center; padding-bottom: 18px; border-bottom: 1px solid rgb(248 247 243 / 28%); }
-.clockTime { font-size: clamp(48px, 6vw, 76px); font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1; text-align: center; }
+.clockTime { font-size: clamp(48px, 6vw, 76px); font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1; text-align: center; touch-action: manipulation; }
 .clockTime span { margin-left: 8px; font-size: 20px; font-weight: 700; letter-spacing: .01em; }
 .clockTime:focus-visible { outline-color: var(--p-paper); }
 .withGreeting { overflow-y: auto; }

@@ -12,6 +12,8 @@ devices = { cmd = "adb devices -l", help = "List connected ADB devices" }
 test = { sequence = ["test-web-core", "test-java-core", "test-java-http", "test-photo-upload-http", "_test-integration", "test-web-browser", "test-photo-upload-ui"], help = "Run web core, Java core, Java HTTP, integration, and browser tests" }
 test-web-core = { cmd = "node --experimental-strip-types --test tests/core.test.mjs", cwd = "src/web", help = "Run pure web core tests without a DOM or Vite" }
 test-java-core = { cmd = "python3 -m unittest discover -s tests/java/core -p test_java_core.py -v", help = "Run Java functional core tests on the host JVM" }
+test-weather = { sequence = ["test-java-core", "_test-weather-integration"], help = "Run Java core and weather integration checks" }
+_test-weather-integration = { cmd = "python3 -m unittest discover -s tests/integration -p test_weather*.py -v" }
 test-web-browser = { cmd = "npm test", cwd = "src/web", help = "Run dashboard browser tests" }
 test-photo-upload-ui = { cmd = "node --test tests/photo-upload-ui.test.mjs", cwd = "src/web", help = "Run the phone photo upload checks in headless Playwright Chromium" }
 test-photo-upload-http = { cmd = "python3 -m unittest discover -s tests/java/upload -v", help = "Run the temporary upload listener and multipart HTTP checks" }
