@@ -8,13 +8,21 @@ The project keeps its no-Gradle build. The team does not add Gradle or Spotless 
 
 ## Status
 
-Proposed. The first tool install waits for the upstream JDK 27 fix or for an owner-approved supported JDK runtime.
+Proposed. The owner selected a portable JDK 21 on Windows for the formatter path. Tool installation, hook verification, and the initial formatting baseline remain pending.
 
 ## Context
 
 The Android build is shell-and-CLI based. Existing external tools use checked-in lock files and verified downloads. The team wants repeatable commands and integration checks rather than broad unit-test infrastructure.
 
-palantir-java-format 2.103.0 is the newest public release. Published releases fail on the host JDK 27 with the known `JCCompilationUnit.endPositions` fault. Upstream PR 1786 contains the fix and remains unmerged.
+The earlier JDK 27 trial of palantir-java-format 2.103.0 failed with the known `JCCompilationUnit.endPositions` fault. Upstream PR 1786 contains the fix in the recorded investigation.
+
+## Windows formatter runtime
+
+Use a portable JDK 21 archive for the planned palantir-java-format 2.103.0 CLI pin. The formatter supports JDK 21. The local formatter trial used JDK 17, so verify JDK 21 with the actual runner before closing the runtime issue.
+
+The planned runner interface is `JAVA_FORMAT_JAVA`, set for the current process to the full path of `bin/java.exe` in the extracted JDK. Keep the normal Android build Java environment unchanged. See [Java formatting](../agents/java-formatting.md) for the installation and verification sequence.
+
+Record the tested JDK version, formatter version, and initial formatting commit here when the work is complete.
 
 ## Consequences
 
