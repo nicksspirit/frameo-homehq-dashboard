@@ -99,7 +99,7 @@ public final class DashboardServer implements AutoCloseable {
     this.photos = Objects.requireNonNull(photos, "photos");
     this.sessionToken = Objects.requireNonNull(sessionToken, "sessionToken");
     this.imageToken = Objects.requireNonNull(imageToken, "imageToken");
-    this.dispatcher = new DashboardApiDispatcher(calendar, todo, shopping, photos, upload, settingsActions, weatherActions, imageToken);
+    this.dispatcher = new DashboardApiDispatcher(calendar, todo, shopping, photos, upload, settingsActions, weatherActions, assets, imageToken);
     this.requestedPort = port;
   }
 
@@ -225,7 +225,7 @@ public final class DashboardServer implements AutoCloseable {
     Map<String, String> query = parsedQuery.value;
     try {
       DashboardApiDispatcher.Response response = dispatcher.dispatch(method, uri.getRawPath(), query);
-      if (!"200 OK".equals(response.status())) {
+      if (response.body() == null) {
         status(output, response.status());
         return;
       }

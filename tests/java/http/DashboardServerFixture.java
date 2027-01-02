@@ -47,6 +47,10 @@ public final class DashboardServerFixture {
     DashboardServer server = new DashboardServer(
         name -> {
           if (name.equals("openapi.json")) return new java.io.FileInputStream("src/android/openapi.json");
+          if (name.equals("scripture/passages.v1.json")) {
+            String override = System.getenv("HOMEHQ_TEST_SCRIPTURE_ASSET");
+            return new java.io.FileInputStream(override == null ? "src/scripture/passages.v1.json" : override);
+          }
           if (name.equals("site/index.html")) return bytes("<main>contract fixture</main>");
           if (name.equals("site/app.js")) return bytes("window.fixture = true;");
           if (name.equals("site/app.txt")) return bytes("fixture text");

@@ -12,8 +12,9 @@ OPENAPI_CLASSPATH = ROOT / "src/android/.deps/openapi/classpath"
 
 
 class JavaHttpFixture:
-    def __init__(self, trusted_now_ms=1772236800000):
+    def __init__(self, trusted_now_ms=1772236800000, scripture_asset=None):
         self.trusted_now_ms = trusted_now_ms
+        self.scripture_asset = scripture_asset
 
     def __enter__(self):
         self.directory = tempfile.TemporaryDirectory(prefix="homehq-http-contract-")
@@ -27,6 +28,8 @@ class JavaHttpFixture:
              str(ROOT / "src/android/src/com/amoah/homehq/http/HttpRequestParser.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardRouteCatalog.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/DashboardApiDispatcher.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/http/ScriptureEndpoint.java"),
+             str(ROOT / "src/android/src/com/amoah/homehq/scripture/ScripturePolicy.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/PhotoUploadServer.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/http/PhotoUploadMultipart.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/photos/PhotoUploadFailure.java"),
@@ -39,6 +42,7 @@ class JavaHttpFixture:
              str(ROOT / "src/android/src/com/amoah/homehq/core/Result.java"),
              str(ROOT / "src/android/src/com/amoah/homehq/core/QueryValueDecoder.java"),
              str(ROOT / "tools/openapi/OpenApiResponseValidator.java"),
+             str(pathlib.Path(__file__).with_name("ScripturePolicyContract.java")),
              str(pathlib.Path(__file__).parent / "android/database/SQLException.java"),
              str(pathlib.Path(__file__).with_name("DashboardServerFixture.java"))],
             check=True,
@@ -51,6 +55,8 @@ class JavaHttpFixture:
             ["java", "-classpath", self.classpath,
              "com.amoah.homehq.DashboardServerFixture", str(self.trusted_now_ms), str(output)],
             cwd=ROOT,
+            env={**os.environ, **({"HOMEHQ_TEST_SCRIPTURE_ASSET": str(self.scripture_asset)}
+                                  if self.scripture_asset is not None else {})},
             stdout=subprocess.PIPE,
             stderr=self.log_file,
             text=True,

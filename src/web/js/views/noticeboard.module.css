@@ -116,5 +116,5 @@
   .shoppingRow { grid-template-columns: minmax(0, 1fr) 42px 60px; gap: 8px; }
 }
 
-.verse { margin: 14px 0 6px; font: 400 20px/1.4 var(--serif); }
+.verse { margin: 14px 0 6px; font: 400 24px/1.35 var(--serif); overflow-wrap: anywhere; }
 .verseReference { margin: 0; color: var(--p-accent); font-size: 15px; font-weight: 700; }

@@ -19,6 +19,8 @@ final class DashboardRouteCatalog {
     WEATHER_SELECT,
     CALENDAR,
     CALENDAR_REFRESH,
+    SCRIPTURE_LIST,
+    SCRIPTURE_WEEKLY,
     PHOTOS,
     PHOTO_FAVOURITE,
     PHOTO_DELETE,
@@ -153,6 +155,14 @@ final class DashboardRouteCatalog {
           "HomeHQSession")),
       route(new RouteDefinition("POST", "/api/calendar/refresh", "refreshCalendar", "Request a calendar refresh",
           "CalendarResponse", Arrays.asList(MANUAL), "HomeHQSession")),
+      route(new RouteDefinition("GET", "/api/scripture", "listScripture", "List Scripture passages in collection order",
+          "ScripturePage", Arrays.asList(
+              new Parameter("offset", "Nonnegative decimal offset. Defaults to 0.", false, "IntegerString"),
+              new Parameter("limit", "Page size from 1 through 100. Defaults to 20.", false, "IntegerString")),
+          "HomeHQSession")),
+      route(new RouteDefinition("GET", "/api/scripture/weekly", "getWeeklyScripture",
+          "Read the passage for the current local Monday-to-Sunday week",
+          "ScriptureWeekly", Collections.emptyList(), "HomeHQSession")),
       route(new RouteDefinition("GET", "/api/photos", "getPhotos", "Read photo library state",
           "PhotosResponse", Collections.emptyList(), "HomeHQSession")),
       route(new RouteDefinition("POST", "/api/photos/favourite", "setPhotoFavourite", "Set a photo favourite",
@@ -279,6 +289,8 @@ final class DashboardRouteCatalog {
       case "selectWeatherPlace": return Handler.WEATHER_SELECT;
       case "getCalendar": return Handler.CALENDAR;
       case "refreshCalendar": return Handler.CALENDAR_REFRESH;
+      case "listScripture": return Handler.SCRIPTURE_LIST;
+      case "getWeeklyScripture": return Handler.SCRIPTURE_WEEKLY;
       case "getPhotos": return Handler.PHOTOS;
       case "setPhotoFavourite": return Handler.PHOTO_FAVOURITE;
       case "deletePhoto": return Handler.PHOTO_DELETE;
